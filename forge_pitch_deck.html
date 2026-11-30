@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FORGE — Next-Gen Gym Intelligence Pitch Deck</title>
+    <!-- Premium Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;800&family=Outfit:wght@300;400;600;800&family=Plus+Jakarta+Sans:wght@300;400;600;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --bg-primary: #0A0A0A;
+            --bg-secondary: #111111;
+            --bg-card: rgba(22, 22, 22, 0.7);
+            --border: rgba(255, 255, 255, 0.08);
+            
+            --accent-gold: #F59E0B;
+            --accent-purple: #8B5CF6;
+            --accent-blue: #38BDF8;
+            
+            --text-primary: #F5F5F5;
+            --text-secondary: #A3A3A3;
+            --text-muted: #525252;
+            
+            --font-outfit: 'Outfit', sans-serif;
+            --font-mono: 'JetBrains Mono', monospace;
+            --font-sans: 'Plus Jakarta Sans', sans-serif;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+
+        body {
+            background-color: var(--bg-primary);
+            color: var(--text-primary);
+            font-family: var(--font-sans);
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        /* Gradient background glows */
+        .glow-bg {
+            position: absolute;
+            width: 600px;
+            height: 600px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(245, 158, 11, 0.08) 0%, rgba(0,0,0,0) 70%);
+            top: -200px;
+            right: -200px;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .glow-bg-2 {
+            position: absolute;
+            width: 800px;
+            height: 800px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(139, 92, 246, 0.05) 0%, rgba(0,0,0,0) 80%);
+            bottom: -300px;
+            left: -300px;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 30px 60px;
+            z-index: 10;
+        }
+
+        .logo {
+            font-family: var(--font-mono);
+            font-size: 24px;
+            font-weight: 800;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+        }
+
+        .logo span {
+            background: linear-gradient(135deg, var(--accent-gold), #EF4444);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .badge-live {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            font-weight: 600;
+            background: rgba(245, 158, 11, 0.1);
+            color: var(--accent-gold);
+            padding: 6px 12px;
+            border-radius: 20px;
+            border: 1px solid rgba(245, 158, 11, 0.2);
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        /* Presentation Slides Container */
+        .slides-container {
+            flex: 1;
+            position: relative;
+            width: 100%;
+            max-width: 1400px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 60px;
+            z-index: 5;
+        }
+
+        .slide {
+            position: absolute;
+            width: calc(100% - 120px);
+            opacity: 0;
+            transform: translateX(100px);
+            transition: all 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+            pointer-events: none;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 60px;
+            align-items: center;
+        }
+
+        .slide.active {
+            opacity: 1;
+            transform: translateX(0);
+            pointer-events: all;
+        }
+
+        .slide.previous {
+            opacity: 0;
+            transform: translateX(-100px);
+        }
+
+        /* Slide Content Styling */
+        .slide-left {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .slide-num {
+            font-family: var(--font-mono);
+            color: var(--accent-gold);
+            font-size: 14px;
+            font-weight: 600;
+            letter-spacing: 0.2em;
+        }
+
+        .slide-title {
+            font-family: var(--font-outfit);
+            font-size: 52px;
+            font-weight: 800;
+            line-height: 1.1;
+            text-transform: uppercase;
+            letter-spacing: -0.02em;
+        }
+
+        .slide-title span {
+            background: linear-gradient(135deg, var(--accent-gold), var(--accent-purple));
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        .slide-desc {
+            color: var(--text-secondary);
+            font-size: 18px;
+            line-height: 1.6;
+            margin-bottom: 10px;
+        }
+
+        .slide-bullets {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        .bullet-item {
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            font-size: 16px;
+            color: var(--text-primary);
+        }
+
+        .bullet-icon {
+            font-family: var(--font-mono);
+            color: var(--accent-gold);
+            font-weight: 800;
+            margin-top: 2px;
+        }
+
+        /* Interactive Card Mockups (Right Side) */
+        .slide-right {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            perspective: 1000px;
+        }
+
+        .mockup-container {
+            width: 100%;
+            max-width: 540px;
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 20px;
+            padding: 30px;
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.6), 0 0 100px rgba(245, 158, 11, 0.03);
+            backdrop-filter: blur(10px);
+            transition: all 0.5s ease;
+            transform: rotateY(-5deg) rotateX(5deg);
+        }
+
+        .mockup-container:hover {
+            transform: rotateY(0deg) rotateX(0deg) translateY(-5px);
+            border-color: rgba(245, 158, 11, 0.3);
+            box-shadow: 0 30px 60px rgba(0, 0, 0, 0.7), 0 0 120px rgba(245, 158, 11, 0.06);
+        }
+
+        .mockup-img {
+            width: 100%;
+            max-height: 380px;
+            object-fit: cover;
+            object-position: top;
+            border-radius: 12px;
+            border: 1px solid var(--border);
+            box-shadow: 0 20px 40px rgba(0,0,0,0.6);
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        .mockup-img:hover {
+            transform: scale(1.03);
+            border-color: var(--accent-gold);
+            box-shadow: 0 20px 50px rgba(245, 158, 11, 0.15);
+        }
+
+        /* Mockup elements */
+        .mockup-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 24px;
+            padding-bottom: 16px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .mockup-header-title {
+            font-family: var(--font-mono);
+            font-size: 14px;
+            font-weight: 800;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+        }
+
+        .mockup-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+
+        .mockup-card {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        .mockup-card-label {
+            font-family: var(--font-mono);
+            font-size: 11px;
+            color: var(--text-secondary);
+            text-transform: capitalize;
+        }
+
+        .mockup-card-val {
+            font-family: var(--font-mono);
+            font-size: 20px;
+            font-weight: 800;
+        }
+
+        .mockup-card-footer {
+            font-size: 11px;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            margin-top: 4px;
+        }
+
+        .mockup-list {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        .mockup-list-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 12px 16px;
+        }
+
+        .mockup-list-title {
+            font-weight: 600;
+            font-size: 14px;
+        }
+
+        .mockup-list-sub {
+            font-size: 11px;
+            color: var(--text-secondary);
+            font-family: var(--font-mono);
+        }
+
+        /* Specific Visual Mockups */
+        .title-slide-content {
+            grid-column: 1 / -1;
+            text-align: center;
+            max-width: 900px;
+            margin: 0 auto;
+        }
+
+        .title-slide-content .slide-title {
+            font-size: 72px;
+            margin-bottom: 24px;
+        }
+
+        .title-slide-content .slide-desc {
+            font-size: 22px;
+            color: var(--text-secondary);
+            max-width: 700px;
+            margin: 0 auto 40px;
+        }
+
+        /* Footer Controls */
+        footer {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 30px 60px;
+            z-index: 10;
+            border-top: 1px solid var(--border);
+        }
+
+        .controls {
+            display: flex;
+            gap: 16px;
+        }
+
+        .btn-ctrl {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            color: var(--text-primary);
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+
+        .btn-ctrl:hover {
+            background: rgba(255, 255, 255, 0.05);
+            border-color: var(--accent-gold);
+            color: var(--accent-gold);
+            transform: scale(1.05);
+        }
+
+        .progress-dots {
+            display: flex;
+            gap: 10px;
+        }
+
+        .dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: var(--text-muted);
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .dot.active {
+            background: var(--accent-gold);
+            width: 24px;
+            border-radius: 4px;
+        }
+
+        .tag-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 3px 8px;
+            border-radius: 12px;
+            font-size: 10px;
+            font-weight: 700;
+            font-family: var(--font-mono);
+            text-transform: uppercase;
+        }
+
+        .tag-pill-success {
+            background: rgba(34, 197, 94, 0.1);
+            color: #22C55E;
+        }
+        
+        .tag-pill-danger {
+            background: rgba(239, 68, 68, 0.1);
+            color: #EF4444;
+        }
+        
+        .tag-pill-purple {
+            background: rgba(139, 92, 246, 0.1);
+            color: #8B5CF6;
+        }
+
+        /* Keyboard Hint styling */
+        .keyboard-hint {
+            font-family: var(--font-mono);
+            font-size: 12px;
+            color: var(--text-muted);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .key-cap {
+            background: var(--bg-secondary);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: 2px 6px;
+            box-shadow: 0 2px 0 var(--border);
+        }
+    </style>
+</head>
+<body>
+    <div class="glow-bg"></div>
+    <div class="glow-bg-2"></div>
+
+    <header>
+        <div class="logo">FORGE <span>INTELLIGENCE</span></div>
+        <div class="badge-live">Product Showcase</div>
+    </header>
+
+    <div class="slides-container">
+        
+        <!-- Slide 1: Welcome -->
+        <div class="slide active" id="slide-1">
+            <div class="title-slide-content">
+                <div class="slide-num">INTRODUCING FORGE</div>
+                <h1 class="slide-title">Next-Gen Gym<br><span>Intelligence Platform</span></h1>
+                <p class="slide-desc">A beautiful, ultra-high-density software system bringing absolute structural alignment and technical precision to gym operations, trainer coordination, and member engagement.</p>
+                <div style="display: flex; justify-content: center; gap: 20px;">
+                    <div class="badge-live" style="background: rgba(139, 92, 246, 0.1); border-color: rgba(139, 92, 246, 0.2); color: #A78BFA;">Owner Dashboard</div>
+                    <div class="badge-live" style="background: rgba(56, 189, 248, 0.1); border-color: rgba(56, 189, 248, 0.2); color: #7DD3FC;">Trainer Hub</div>
+                    <div class="badge-live" style="background: rgba(245, 158, 11, 0.1); border-color: rgba(245, 158, 11, 0.2); color: #FBBF24;">Member Dashboard</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 2: The Problem -->
+        <div class="slide" id="slide-2">
+            <div class="slide-left">
+                <div class="slide-num">THE CHALLENGE</div>
+                <h1 class="slide-title">Legacy Gym Software <span>Is Broken</span></h1>
+                <p class="slide-desc">Modern fitness businesses fail to sustain high member retention and staff alignment due to fragmented, outdated, and low-density management tools.</p>
+                <div class="slide-bullets">
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Cluttered & Slow UIs:</strong> Bloated alert banners and messy navigation push down core data metrics.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Disjointed Ecosystems:</strong> Owners have no direct, quick link to blast targeted messages to expiring members.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Silent Members:</strong> Traditional logs fail to motivate members or track real personal training milestones.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="slide-right">
+                <div class="mockup-container" style="border-color: rgba(239, 68, 68, 0.2);">
+                    <div class="mockup-header">
+                        <span class="mockup-header-title" style="color: #EF4444;">Legacy UI Mess</span>
+                        <span class="tag-pill tag-pill-danger">CRITICAL ISSUE</span>
+                    </div>
+                    <div style="background: rgba(239, 68, 68, 0.05); padding: 16px; border-radius: 10px; border: 1px dashed rgba(239, 68, 68, 0.2); display: flex; flex-direction: column; gap: 10px;">
+                        <p style="font-size: 13px; color: #EF4444; font-family: var(--font-mono);">[!] DANGER: System load is high. Database lagging.</p>
+                        <p style="font-size: 13px; color: #EF4444; font-family: var(--font-mono);">[!] ATTENTION: 12 Banners pushing dashboard content off-screen.</p>
+                        <p style="font-size: 12px; color: var(--text-secondary);">Redundant clicks required to find basic revenue projections and trainer metrics.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Slide 3: The Solution -->
+        <div class="slide" id="slide-3">
+            <div class="slide-left">
+                <div class="slide-num">THE SOLUTION</div>
+                <h1 class="slide-title">Forge <span>Unified System</span></h1>
+                <p class="slide-desc">An elegant, modern glassmorphic solution that standardizes layouts, establishes clean casing guides, and applies a technical monospace style system.</p>
+                <div class="slide-bullets">
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Smart Intelligence:</strong> High-density cards feature context-aware micro-badges, eliminating ugly header banners.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Absolute Alignment:</strong> Global typography (className="font-mono") and standardized layout baselines across all modules.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Operational Velocity:</strong> Real-time state syncing, instant Quick Send push triggers, and zero lag.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="slide-right">
+                <img src="public/owner_dashboard.png" alt="Forge Owner Dashboard" class="mockup-img" style="max-height: 380px;">
+            </div>
+        </div>
+
+        <!-- Slide 4: Owner Dashboard -->
+        <div class="slide" id="slide-4">
+            <div class="slide-left">
+                <div class="slide-num">MODULE 01</div>
+                <h1 class="slide-title">Owner <span>Dashboard</span></h1>
+                <p class="slide-desc">Maximum administrative control. Track real-time cashflow projections, schedule personal training, and fire instantaneous pushes.</p>
+                <div class="slide-bullets">
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Quick Send Message:</strong> Target all, active, expiring, or PT-exclusive client rosters immediately.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Action Feed Sidebar:</strong> Vertical timeline with action points, replacing bloated alerts.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Standardized Heights:</strong> Every single button, select, and input box aligned to a strict 42px baseline.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="slide-right">
+                <img src="public/owner_dashboard.png" alt="Forge Owner Dashboard" class="mockup-img" style="max-height: 380px;">
+            </div>
+        </div>
+
+        <!-- Slide 5: Trainer Hub -->
+        <div class="slide" id="slide-5">
+            <div class="slide-left">
+                <div class="slide-num">MODULE 02</div>
+                <h1 class="slide-title">Trainer <span>Hub</span></h1>
+                <p class="slide-desc">Keep trainers focused on clients. A dedicated operational workspace providing robust client management and scheduling tools.</p>
+                <div class="slide-bullets">
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Client Roster:</strong> High-density grid showing training goals, progress trends, and status indicators.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>AI Suggested Assignments:</strong> Smart workout suggestions and diet builders loaded instantly.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Trainer Attendance:</strong> One-tap visual shift calendars with clock-in/clock-out tracking.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="slide-right">
+                <img src="public/trainer_dashboard.png" alt="Forge Trainer Hub" class="mockup-img" style="max-height: 380px;">
+            </div>
+        </div>
+
+        <!-- Slide 6: Member Dashboard -->
+        <div class="slide" id="slide-6">
+            <div class="slide-left">
+                <div class="slide-num">MODULE 03</div>
+                <h1 class="slide-title">Member <span>Dashboard</span></h1>
+                <p class="slide-desc">Drive consistent fitness habits. An intuitive mobile-friendly space built around visual progression, calendar tracking, and gym challenges.</p>
+                <div class="slide-bullets">
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Today's Routine:</strong> Simple checklists to track workouts, reps, and target weights.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Live Leaderboard:</strong> Dynamic community ranking showing XP and earned gym badges.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>Direct Trainer Bookings:</strong> Instant personal session reservation on a unified system calendar.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="slide-right">
+                <img src="public/member_dashboard.png" alt="Forge Member Dashboard" class="mockup-img" style="max-height: 380px;">
+            </div>
+        </div>
+
+        <!-- Slide 7: Customer ROI -->
+        <div class="slide" id="slide-7">
+            <div class="slide-left">
+                <div class="slide-num">BUSINESS RESULTS</div>
+                <h1 class="slide-title">Empower Your <span>Gym Growth</span></h1>
+                <p class="slide-desc">Investing in Forge translates directly into increased gym revenue, higher coach productivity, and highly active fitness members.</p>
+                <div class="slide-bullets">
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>+18% Membership Renewals:</strong> Smart context reminders prevent unexpected account expirations.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>+24% Coach Schedule Booking:</strong> Effortless unified reservation calendars fill trainers' client hours.</div>
+                    </div>
+                    <div class="bullet-item">
+                        <span class="bullet-icon">↳</span>
+                        <div><strong>99.9% Operating Uptime:</strong> Secure local state storage prevents training interruption.</div>
+                    </div>
+                </div>
+            </div>
+            <div class="slide-right">
+                <div class="mockup-container" style="border-color: rgba(34, 197, 94, 0.2);">
+                    <div class="mockup-header">
+                        <span class="mockup-header-title">Gym ROI metrics</span>
+                        <span class="tag-pill tag-pill-success">PROJECTIONS</span>
+                    </div>
+                    <div class="mockup-grid">
+                        <div class="mockup-card">
+                            <span class="mockup-card-label">PT Bookings</span>
+                            <span class="mockup-card-val" style="color: #22C55E;">+24%</span>
+                        </div>
+                        <div class="mockup-card">
+                            <span class="mockup-card-label">Retention</span>
+                            <span class="mockup-card-val" style="color: #22C55E;">+18%</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <footer>
+        <div class="keyboard-hint">
+            <span>Use</span>
+            <span class="key-cap">←</span>
+            <span class="key-cap">→</span>
+            <span>or</span>
+            <span class="key-cap">Space</span>
+            <span>to navigate</span>
+        </div>
+        
+        <div class="progress-dots" id="dots-container">
+            <!-- Dynamically populated -->
+        </div>
+
+        <div class="controls">
+            <button class="btn-ctrl" id="btn-prev">←</button>
+            <button class="btn-ctrl" id="btn-next">→</button>
+        </div>
+    </footer>
+
+    <script>
+        const slides = document.querySelectorAll('.slide');
+        const dotsContainer = document.getElementById('dots-container');
+        const btnPrev = document.getElementById('btn-prev');
+        const btnNext = document.getElementById('btn-next');
+        let currentSlide = 0;
+
+        // Generate slide indicator dots dynamically
+        slides.forEach((_, idx) => {
+            const dot = document.createElement('div');
+            dot.classList.add('dot');
+            if (idx === 0) dot.classList.add('active');
+            dot.addEventListener('click', () => goToSlide(idx));
+            dotsContainer.appendChild(dot);
+        });
+
+        const dots = document.querySelectorAll('.dot');
+
+        function updateSlides() {
+            slides.forEach((slide, idx) => {
+                slide.classList.remove('active', 'previous');
+                if (idx === currentSlide) {
+                    slide.classList.add('active');
+                } else if (idx < currentSlide) {
+                    slide.classList.add('previous');
+                }
+            });
+
+            dots.forEach((dot, idx) => {
+                dot.classList.toggle('active', idx === currentSlide);
+            });
+        }
+
+        function nextSlide() {
+            if (currentSlide < slides.length - 1) {
+                currentSlide++;
+                updateSlides();
+            }
+        }
+
+        function prevSlide() {
+            if (currentSlide > 0) {
+                currentSlide--;
+                updateSlides();
+            }
+        }
+
+        function goToSlide(index) {
+            currentSlide = index;
+            updateSlides();
+        }
+
+        // Navigation controls
+        btnNext.addEventListener('click', nextSlide);
+        btnPrev.addEventListener('click', prevSlide);
+
+        // Keyboard controls
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') {
+                nextSlide();
+            } else if (e.key === 'ArrowLeft') {
+                prevSlide();
+            }
+        });
+    </script>
+</body>
+</html>

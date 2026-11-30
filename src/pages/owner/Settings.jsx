@@ -1,29 +1,68 @@
 import { useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
-import { Save } from 'lucide-react'
+import { Save, CheckCircle2, Plus, Trash2 } from 'lucide-react'
+
+const STORAGE_KEY = 'forge_settings'
+
+function loadSettings(defaultGymName) {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY)
+        if (raw) return JSON.parse(raw)
+    } catch {
+        // ignore storage errors
+    }
+    return {
+        gymName: defaultGymName || 'Iron Peak Gym',
+        currency: 'INR (₹)',
+        logoUrl: '',
+        theme: 'dark',
+        tiers: [
+            { id: 1, name: 'Basic', price: '1500', features: 'Access to gym equipment' },
+            { id: 2, name: 'Standard', price: '2500', features: 'Equipment + Group Classes' },
+            { id: 3, name: 'Premium (PT)', price: '6000', features: 'All access + Personal Trainer' }
+        ]
+    }
+}
 
 export default function Settings() {
     const { user } = useAuth()
-    
-    const [gymName, setGymName] = useState(user?.gymName || 'Iron Peak Gym')
-    const [currency, setCurrency] = useState('INR (₹)')
-    const [theme, setTheme] = useState('dark')
+    const initial = loadSettings(user?.gymName)
 
-    const [tiers, setTiers] = useState([
-        { id: 1, name: 'Basic', price: '1500', features: 'Access to gym equipment' },
-        { id: 2, name: 'Standard', price: '2500', features: 'Equipment + Group Classes' },
-        { id: 3, name: 'Premium (PT)', price: '6000', features: 'All access + Personal Trainer' }
-    ])
+    const [gymName, setGymName] = useState(initial.gymName)
+    const [currency, setCurrency] = useState(initial.currency)
+    const [logoUrl, setLogoUrl] = useState(initial.logoUrl || '')
+    const [theme, setTheme] = useState(initial.theme || 'dark')
+    const [tiers, setTiers] = useState(initial.tiers)
+    const [savedToast, setSavedToast] = useState(false)
+
+    const handleAddTier = () => {
+        setTiers(prev => [
+            ...prev,
+            { id: Date.now(), name: 'New Tier', price: '3000', features: 'Gym access' }
+        ])
+    }
+
+    const handleRemoveTier = (id) => {
+        if (tiers.length <= 1) return
+        setTiers(prev => prev.filter(t => t.id !== id))
+    }
 
     const handleSave = (e) => {
         e.preventDefault()
-        // In a real app, this would dispatch an update to the backend/context
-        alert('Settings saved successfully!')
+        const payload = { gymName, currency, logoUrl, theme, tiers }
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
+        } catch {
+            // ignore storage errors
+        }
+        document.documentElement.setAttribute('data-theme', theme)
+        setSavedToast(true)
+        setTimeout(() => setSavedToast(false), 2500)
     }
 
     return (
         <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: 800 }}>
-            <div className="od-header">
+            <div className="page-header">
                 <div>
                     <h1 className="od-title">
                         <span className="font-mono" style={{ fontWeight: 800 }}>SYSTEM</span>{' '}
@@ -31,12 +70,19 @@ export default function Settings() {
                     </h1>
                     <p className="od-sub">Configure your gym's core details</p>
                 </div>
-                <button className="btn btn-primary" onClick={handleSave}>
-                    <Save size={18} /> Save Changes
-                </button>
+                <div className="page-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    {savedToast && (
+                        <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <CheckCircle2 size={14} /> Saved
+                        </span>
+                    )}
+                    <button className="btn btn-primary btn-sm" onClick={handleSave}>
+                        <Save size={16} /> Save Changes
+                    </button>
+                </div>
             </div>
 
-            <form className="card-flat" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
+            <form className="card-flat" onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
                 <div>
                     <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)', color: 'var(--accent)' }}>General Details</h3>
                     <div className="grid-2">
@@ -56,7 +102,12 @@ export default function Settings() {
                     </div>
                     <div className="rev-fg" style={{ marginTop: 'var(--space-4)' }}>
                         <label className="rev-fg-label">Gym Logo URL</label>
-                        <input className="input" placeholder="https://example.com/logo.png" />
+                        <input
+                            className="input"
+                            placeholder="https://example.com/logo.png"
+                            value={logoUrl}
+                            onChange={e => setLogoUrl(e.target.value)}
+                        />
                     </div>
                 </div>
 
@@ -71,7 +122,7 @@ export default function Settings() {
                                     <label className="rev-fg-label" style={{ fontSize: 10 }}>Tier Name</label>
                                     <input className="input" value={tier.name} onChange={e => {
                                         const newTiers = [...tiers]
-                                        newTiers[index].name = e.target.value
+                                        newTiers[index] = { ...newTiers[index], name: e.target.value }
                                         setTiers(newTiers)
                                     }} />
                                 </div>
@@ -79,7 +130,7 @@ export default function Settings() {
                                     <label className="rev-fg-label" style={{ fontSize: 10 }}>Monthly Price</label>
                                     <input className="input" type="number" value={tier.price} onChange={e => {
                                         const newTiers = [...tiers]
-                                        newTiers[index].price = e.target.value
+                                        newTiers[index] = { ...newTiers[index], price: e.target.value }
                                         setTiers(newTiers)
                                     }} />
                                 </div>
@@ -87,15 +138,26 @@ export default function Settings() {
                                     <label className="rev-fg-label" style={{ fontSize: 10 }}>Features (comma separated)</label>
                                     <input className="input" value={tier.features} onChange={e => {
                                         const newTiers = [...tiers]
-                                        newTiers[index].features = e.target.value
+                                        newTiers[index] = { ...newTiers[index], features: e.target.value }
                                         setTiers(newTiers)
                                     }} />
                                 </div>
-                                <button type="button" className="btn btn-secondary" style={{ padding: '8px 12px', borderColor: 'var(--danger)', color: 'var(--danger)' }}>✕</button>
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary"
+                                    style={{ padding: '8px 12px', borderColor: 'var(--danger)', color: 'var(--danger)' }}
+                                    onClick={() => handleRemoveTier(tier.id)}
+                                    disabled={tiers.length <= 1}
+                                    title="Remove tier"
+                                >
+                                    <Trash2 size={14} />
+                                </button>
                             </div>
                         ))}
                     </div>
-                    <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 'var(--space-3)' }}>+ Add Tier</button>
+                    <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 'var(--space-3)' }} onClick={handleAddTier}>
+                        <Plus size={14} /> Add Tier
+                    </button>
                 </div>
 
                 <div style={{ height: 1, background: 'var(--border)' }} />

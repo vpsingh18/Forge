@@ -1,0 +1,360 @@
+-- =============================================================================
+-- Forge Gym Management — Supabase PostgreSQL Schema & Row-Level Security (RLS)
+-- Run this entire script in the Supabase SQL Editor (Dashboard -> SQL Editor).
+-- =============================================================================
+
+-- Enable UUID generation
+create extension if not exists "pgcrypto";
+
+-- -----------------------------------------------------------------------------
+-- 1. Profiles (1-to-1 with auth.users)
+-- -----------------------------------------------------------------------------
+create table if not exists public.profiles (
+    id uuid primary key references auth.users(id) on delete cascade,
+    role text not null check (role in ('owner', 'trainer', 'member')),
+    name text not null,
+    email text unique not null,
+    gym_name text default 'Forge Fitness Hub',
+    avatar_url text,
+    created_at timestamptz not null default now()
+);
+
+-- Auto-create profile row when a new auth user signs up (uses user_metadata)
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+    insert into public.profiles (id, role, name, email, gym_name)
+    values (
+        new.id,
+        coalesce(new.raw_user_meta_data->>'role', 'member'),
+        coalesce(new.raw_user_meta_data->>'name', split_part(new.email, '@', 1)),
+        new.email,
+        coalesce(new.raw_user_meta_data->>'gym_name', 'Forge Fitness Hub')
+    )
+    on conflict (id) do nothing;
+    return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+    after insert on auth.users
+    for each row execute function public.handle_new_user();
+
+-- Helper function to read current user's role cleanly in RLS policies
+create or replace function public.current_user_role()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select role from public.profiles where id = auth.uid();
+$$;
+
+-- -----------------------------------------------------------------------------
+-- 2. Trainers
+-- -----------------------------------------------------------------------------
+create table if not exists public.trainers (
+    id uuid primary key default gen_random_uuid(),
+    profile_id uuid unique references public.profiles(id) on delete set null,
+    name text not null,
+    email text unique not null,
+    phone text,
+    specialization text default 'General Conditioning',
+    experience integer default 0,
+    rating numeric(2,1) default 4.8,
+    certifications text[] default '{}',
+    status text not null default 'active' check (status in ('active', 'inactive')),
+    join_date date not null default current_date,
+    sessions_this_month integer not null default 0,
+    created_at timestamptz not null default now()
+);
+
+-- -----------------------------------------------------------------------------
+-- 3. Members
+-- -----------------------------------------------------------------------------
+create table if not exists public.members (
+    id uuid primary key default gen_random_uuid(),
+    profile_id uuid unique references public.profiles(id) on delete set null,
+    trainer_id uuid references public.trainers(id) on delete set null,
+    name text not null,
+    email text unique not null,
+    phone text,
+    age integer,
+    weight numeric(5,2),
+    height numeric(5,2),
+    goal text default 'General Fitness',
+    membership_type text not null default 'regular' check (membership_type in ('regular', 'pt')),
+    status text not null default 'active' check (status in ('active', 'expiring', 'expired')),
+    join_date date not null default current_date,
+    expiry_date date,
+    amount_paid numeric(10,2) default 0,
+    streak integer not null default 0,
+    total_workouts integer not null default 0,
+    points integer not null default 0,
+    badges text[] default '{}',
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_members_trainer on public.members(trainer_id);
+create index if not exists idx_members_expiry on public.members(expiry_date);
+
+-- -----------------------------------------------------------------------------
+-- 4. Workout Programs & Member Workouts
+-- -----------------------------------------------------------------------------
+create table if not exists public.programs (
+    id uuid primary key default gen_random_uuid(),
+    name text not null,
+    goal text,
+    level text,
+    days jsonb not null default '[]'::jsonb,
+    created_by uuid references public.profiles(id) on delete set null,
+    created_at timestamptz not null default now()
+);
+
+create table if not exists public.workouts (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid not null references public.members(id) on delete cascade,
+    trainer_id uuid references public.trainers(id) on delete set null,
+    name text not null,
+    day text,
+    exercises jsonb not null default '[]'::jsonb,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_workouts_member on public.workouts(member_id);
+
+-- -----------------------------------------------------------------------------
+-- 5. Diet Plans (PT Members)
+-- -----------------------------------------------------------------------------
+create table if not exists public.diets (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid unique not null references public.members(id) on delete cascade,
+    trainer_id uuid references public.trainers(id) on delete set null,
+    target_calories integer not null default 2400,
+    target_protein integer not null default 160,
+    target_carbs integer not null default 260,
+    target_fat integer not null default 70,
+    meals jsonb not null default '[]'::jsonb,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+
+-- -----------------------------------------------------------------------------
+-- 6. PT Sessions
+-- -----------------------------------------------------------------------------
+create table if not exists public.sessions (
+    id uuid primary key default gen_random_uuid(),
+    trainer_id uuid references public.trainers(id) on delete set null,
+    member_id uuid references public.members(id) on delete cascade,
+    client_name text not null,
+    date date not null,
+    time_from text not null,
+    time_to text,
+    notes text,
+    status text not null default 'Pending' check (status in ('Pending', 'Confirmed', 'Cancelled')),
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_sessions_date on public.sessions(date);
+create index if not exists idx_sessions_member on public.sessions(member_id);
+
+-- -----------------------------------------------------------------------------
+-- 7. Body Composition Progress Logs & Photos
+-- -----------------------------------------------------------------------------
+create table if not exists public.progress_logs (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid not null references public.members(id) on delete cascade,
+    date date not null default current_date,
+    weight numeric(5,2),
+    bmi numeric(4,1),
+    body_fat numeric(4,1),
+    fat_free_weight numeric(5,2),
+    visceral_fat integer,
+    muscle_mass numeric(5,2),
+    bone_mass numeric(4,2),
+    body_water numeric(4,1),
+    metabolic_age integer,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_progress_member_date on public.progress_logs(member_id, date);
+
+create table if not exists public.progress_photos (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid not null references public.members(id) on delete cascade,
+    photo_url text not null,
+    caption text,
+    taken_at date not null default current_date,
+    created_at timestamptz not null default now()
+);
+
+-- -----------------------------------------------------------------------------
+-- 8. Attendance (Client QR Check-ins & Trainer Shifts)
+-- -----------------------------------------------------------------------------
+create table if not exists public.client_attendance (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid not null references public.members(id) on delete cascade,
+    member_name text not null,
+    date date not null default current_date,
+    time text not null,
+    marked_by uuid references public.trainers(id) on delete set null,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_client_att_member on public.client_attendance(member_id, date);
+
+create table if not exists public.trainer_attendance (
+    id uuid primary key default gen_random_uuid(),
+    trainer_id uuid not null references public.trainers(id) on delete cascade,
+    date date not null default current_date,
+    check_in text,
+    check_out text,
+    status text default 'Present',
+    created_at timestamptz not null default now(),
+    unique (trainer_id, date)
+);
+
+-- -----------------------------------------------------------------------------
+-- 9. Notifications, Messages & Gym Settings
+-- -----------------------------------------------------------------------------
+create table if not exists public.notifications (
+    id uuid primary key default gen_random_uuid(),
+    title text not null,
+    message text not null,
+    audience text not null default 'all',
+    channel text not null default 'Push Notification',
+    recipient_count integer not null default 0,
+    sent_by uuid references public.profiles(id) on delete set null,
+    sent_at timestamptz not null default now()
+);
+
+create table if not exists public.messages (
+    id uuid primary key default gen_random_uuid(),
+    sender_id uuid not null references public.profiles(id) on delete cascade,
+    receiver_id uuid not null references public.profiles(id) on delete cascade,
+    content text not null,
+    sent_at timestamptz not null default now()
+);
+
+create index if not exists idx_messages_pair on public.messages(sender_id, receiver_id, sent_at);
+
+create table if not exists public.gym_settings (
+    id uuid primary key default gen_random_uuid(),
+    owner_id uuid unique references public.profiles(id) on delete cascade,
+    gym_name text not null default 'Iron Peak Gym',
+    currency text not null default 'INR (₹)',
+    logo_url text,
+    theme text not null default 'dark',
+    tiers jsonb not null default '[]'::jsonb,
+    updated_at timestamptz not null default now()
+);
+
+-- =============================================================================
+-- 10. Row-Level Security (RLS)
+-- =============================================================================
+alter table public.profiles enable row level security;
+alter table public.trainers enable row level security;
+alter table public.members enable row level security;
+alter table public.programs enable row level security;
+alter table public.workouts enable row level security;
+alter table public.diets enable row level security;
+alter table public.sessions enable row level security;
+alter table public.progress_logs enable row level security;
+alter table public.progress_photos enable row level security;
+alter table public.client_attendance enable row level security;
+alter table public.trainer_attendance enable row level security;
+alter table public.notifications enable row level security;
+alter table public.messages enable row level security;
+alter table public.gym_settings enable row level security;
+
+-- Profiles: users can read/update own profile; owners can read all
+create policy "profiles_select" on public.profiles
+    for select using (id = auth.uid() or public.current_user_role() = 'owner');
+create policy "profiles_update_own" on public.profiles
+    for update using (id = auth.uid());
+
+-- Owners: full access to gym tables
+create policy "owner_all_trainers" on public.trainers
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_members" on public.members
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_programs" on public.programs
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_workouts" on public.workouts
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_diets" on public.diets
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_sessions" on public.sessions
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_progress_logs" on public.progress_logs
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_progress_photos" on public.progress_photos
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_client_attendance" on public.client_attendance
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_trainer_attendance" on public.trainer_attendance
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_notifications" on public.notifications
+    for all using (public.current_user_role() = 'owner');
+create policy "owner_all_settings" on public.gym_settings
+    for all using (public.current_user_role() = 'owner');
+
+-- Trainers & Members read policies
+create policy "authenticated_read_trainers" on public.trainers
+    for select using (auth.role() = 'authenticated');
+
+create policy "member_own_record" on public.members
+    for select using (
+        profile_id = auth.uid()
+        or trainer_id in (select id from public.trainers where profile_id = auth.uid())
+    );
+create policy "member_update_own" on public.members
+    for update using (profile_id = auth.uid());
+
+-- Trainers manage assigned clients' workouts, diets, progress, sessions, attendance
+create policy "trainer_assigned_workouts" on public.workouts
+    for all using (
+        trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        or member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+create policy "trainer_assigned_diets" on public.diets
+    for all using (
+        trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        or member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+create policy "trainer_member_sessions" on public.sessions
+    for all using (
+        trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        or member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+create policy "trainer_member_progress_logs" on public.progress_logs
+    for all using (
+        member_id in (
+            select id from public.members
+            where profile_id = auth.uid()
+               or trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        )
+    );
+
+create policy "trainer_member_client_attendance" on public.client_attendance
+    for all using (
+        public.current_user_role() = 'trainer'
+        or member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+-- Messages: sender or receiver can read/insert
+create policy "messages_own" on public.messages
+    for all using (sender_id = auth.uid() or receiver_id = auth.uid());
+
+-- Notifications: authenticated users can read broadcasts
+create policy "notifications_read_all" on public.notifications
+    for select using (auth.role() = 'authenticated');

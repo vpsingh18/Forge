@@ -204,13 +204,16 @@ export default function Members() {
 
     return (
         <div className="animate-fade-in-up">
-            <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div className="page-header">
                 <div>
                     <h1 className="members-title">MEMBERS</h1>
+                    <p className="od-sub">Manage memberships and member details</p>
                 </div>
-                <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-member-btn">
-                    <Plus size={16} /> Add Member
-                </button>
+                <div className="page-header-actions">
+                    <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-member-btn">
+                        <Plus size={16} /> Add Member
+                    </button>
+                </div>
             </div>
 
             <div className="members-toolbar card-flat" style={{ marginBottom: 'var(--space-6)' }}>

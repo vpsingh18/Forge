@@ -1,84 +1,207 @@
-import { useState } from 'react'
-import { Bell, Send } from 'lucide-react'
+import { useState, useMemo } from 'react'
+import { useApp } from '../../context/AppContext'
+import { daysUntil } from '../../utils/helpers'
+import { Bell, Send, Users, CheckCircle2, Clock } from 'lucide-react'
 
-const PRESET_NOTIFICATIONS = [
-    { title: 'Renewal Reminder', body: 'Your membership expires in 7 days. Renew now to avoid interruption.' },
-    { title: 'New Class Available', body: 'We\'ve added a new morning yoga class. Book your spot today!' },
-    { title: 'Holiday Hours', body: 'The gym will be open 7am–2pm this Sunday. Plan accordingly.' }
+const TEMPLATES = [
+    {
+        label: 'Renewal Reminder',
+        audience: 'expiring',
+        title: 'Membership Renewal Reminder',
+        message: 'Hi! Your Forge Fitness membership is expiring soon. Renew this week to keep your workout streak alive!',
+    },
+    {
+        label: 'Monthly Challenge',
+        audience: 'all',
+        title: 'New Monthly Challenge Live!',
+        message: 'Join the Iron Week Streak challenge in the app and earn +250 bonus leaderboard points.',
+    },
+    {
+        label: 'PT Check-in',
+        audience: 'pt',
+        title: 'Book Your Weekly PT Assessment',
+        message: 'Your weekly body composition check-in is due. Reserve a slot with your trainer in Book Sessions.',
+    },
 ]
 
 export default function Notifications() {
+    const { state, dispatch } = useApp()
+    const [audience, setAudience] = useState('all')
+    const [channel, setChannel] = useState('Push Notification')
     const [title, setTitle] = useState('')
-    const [body, setBody] = useState('')
-    const [target, setTarget] = useState('all')
-    const [sent, setSent] = useState([])
+    const [message, setMessage] = useState('')
+    const [sentToast, setSentToast] = useState(false)
 
-    const handleSend = () => {
-        if (!title.trim() || !body.trim()) return
-        const notification = { title, body, target, sentAt: new Date().toLocaleTimeString() }
-        setSent([notification, ...sent])
+    const recipientCount = useMemo(() => {
+        if (audience === 'all') return state.members.length
+        if (audience === 'pt') return state.members.filter(m => m.membershipType === 'pt').length
+        if (audience === 'expiring') {
+            return state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) <= 30).length
+        }
+        if (audience === 'trainers') return state.trainers.length
+        return 0
+    }, [audience, state.members, state.trainers])
+
+    const applyTemplate = (tpl) => {
+        setAudience(tpl.audience)
+        setTitle(tpl.title)
+        setMessage(tpl.message)
+    }
+
+    const handleSend = (e) => {
+        e.preventDefault()
+        if (!title.trim() || !message.trim()) return
+
+        dispatch({
+            type: 'ADD_NOTIFICATION',
+            payload: {
+                id: `notif-${Date.now()}`,
+                title: title.trim(),
+                message: message.trim(),
+                audience,
+                channel,
+                recipientCount,
+                sentAt: new Date().toLocaleString('en-IN', {
+                    month: 'short',
+                    day: 'numeric',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                }),
+            }
+        })
+
         setTitle('')
-        setBody('')
+        setMessage('')
+        setSentToast(true)
+        setTimeout(() => setSentToast(false), 2500)
+    }
+
+    const audienceLabel = {
+        all: 'All Members',
+        expiring: 'Expiring / Overdue',
+        pt: 'PT Members',
+        trainers: 'All Trainers',
     }
 
     return (
-        <div className="animate-fade-in-up">
+        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
             <div className="page-header">
-                <h1>Notifications</h1>
-                <p>Send announcements to your gym community</p>
+                <div>
+                    <h1 className="od-title">
+                        <span className="font-mono" style={{ fontWeight: 800 }}>PUSH</span>{' '}
+                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>NOTIFICATIONS</span>
+                    </h1>
+                    <p className="od-sub">Broadcast announcements, renewal nudges, and challenge alerts</p>
+                </div>
+                {sentToast && (
+                    <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <CheckCircle2 size={14} /> Broadcast sent to {recipientCount} recipients
+                    </span>
+                )}
             </div>
 
             <div className="grid-2" style={{ alignItems: 'start' }}>
-                <div className="card-flat">
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-6)' }}>Compose Notification</h3>
+                {/* Composer */}
+                <form className="card-flat" onSubmit={handleSend} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <h3 style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <Bell size={18} color="var(--accent)" /> Compose Broadcast
+                        </h3>
+                        <span className="tag tag-info" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Users size={12} /> {recipientCount} recipients
+                        </span>
+                    </div>
 
-                    <div style={{ marginBottom: 'var(--space-4)' }}>
-                        <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 'var(--space-2)' }}>Send To</label>
-                        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                            {['all', 'members', 'trainers'].map(t => (
-                                <button key={t} className={`btn btn-sm ${target === t ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTarget(t)}>
-                                    {t.charAt(0).toUpperCase() + t.slice(1)}
+                    {/* Quick Templates */}
+                    <div>
+                        <label className="rev-fg-label" style={{ display: 'block', marginBottom: 6 }}>Quick Templates</label>
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                            {TEMPLATES.map(tpl => (
+                                <button
+                                    key={tpl.label}
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => applyTemplate(tpl)}
+                                >
+                                    {tpl.label}
                                 </button>
                             ))}
                         </div>
                     </div>
 
-                    <div style={{ marginBottom: 'var(--space-4)' }}>
-                        <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 'var(--space-2)' }}>Title</label>
-                        <input className="input" placeholder="Notification title..." value={title} onChange={e => setTitle(e.target.value)} id="notif-title" />
+                    <div className="grid-2">
+                        <div className="rev-fg">
+                            <label className="rev-fg-label">Audience</label>
+                            <select className="input" value={audience} onChange={e => setAudience(e.target.value)}>
+                                <option value="all">All Members ({state.members.length})</option>
+                                <option value="expiring">Expiring / Overdue</option>
+                                <option value="pt">PT Members Only</option>
+                                <option value="trainers">Trainers ({state.trainers.length})</option>
+                            </select>
+                        </div>
+                        <div className="rev-fg">
+                            <label className="rev-fg-label">Channel</label>
+                            <select className="input" value={channel} onChange={e => setChannel(e.target.value)}>
+                                <option>Push Notification</option>
+                                <option>WhatsApp + SMS</option>
+                                <option>Email</option>
+                            </select>
+                        </div>
                     </div>
 
-                    <div style={{ marginBottom: 'var(--space-6)' }}>
-                        <label style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: 'var(--space-2)' }}>Message</label>
-                        <textarea className="input" placeholder="Write your message..." value={body} onChange={e => setBody(e.target.value)} rows={4} style={{ resize: 'vertical' }} id="notif-body" />
+                    <div className="rev-fg">
+                        <label className="rev-fg-label">Title</label>
+                        <input
+                            className="input"
+                            placeholder="e.g. Weekend Maintenance Notice"
+                            value={title}
+                            onChange={e => setTitle(e.target.value)}
+                            required
+                        />
                     </div>
 
-                    <button className="btn btn-primary" style={{ width: '100%' }} onClick={handleSend} disabled={!title || !body} id="notif-send">
-                        <Send size={16} /> Send Notification
+                    <div className="rev-fg">
+                        <label className="rev-fg-label">Message</label>
+                        <textarea
+                            className="input"
+                            rows={4}
+                            placeholder="Write your announcement..."
+                            value={message}
+                            onChange={e => setMessage(e.target.value)}
+                            required
+                        />
+                    </div>
+
+                    <button type="submit" className="btn btn-primary" disabled={!title.trim() || !message.trim()}>
+                        <Send size={16} /> Send Broadcast
                     </button>
-                </div>
+                </form>
 
-                <div>
-                    <div className="card-flat" style={{ marginBottom: 'var(--space-4)' }}>
-                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Quick Templates</h3>
-                        {PRESET_NOTIFICATIONS.map((n, i) => (
-                            <button key={i} onClick={() => { setTitle(n.title); setBody(n.body) }}
-                                style={{ width: '100%', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', textAlign: 'left', cursor: 'pointer', marginBottom: 'var(--space-2)', transition: 'all var(--transition-fast)' }}>
-                                <p style={{ fontWeight: 600, fontSize: 'var(--text-sm)', marginBottom: 'var(--space-1)' }}>{n.title}</p>
-                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{n.body}</p>
-                            </button>
-                        ))}
+                {/* History */}
+                <div className="card-flat">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
+                        <h3 style={{ fontWeight: 700 }}>Sent History</h3>
+                        <span className="tag tag-info">{state.notifications.length} sent</span>
                     </div>
 
-                    {sent.length > 0 && (
-                        <div className="card-flat">
-                            <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Sent ({sent.length})</h3>
-                            {sent.map((n, i) => (
-                                <div key={i} style={{ padding: 'var(--space-3)', borderBottom: '1px solid var(--border)', display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-start' }}>
-                                    <Bell size={16} style={{ color: 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
-                                    <div>
-                                        <p style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{n.title}</p>
-                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>→ {n.target} · {n.sentAt}</p>
+                    {state.notifications.length === 0 ? (
+                        <div style={{ padding: 'var(--space-10)', textAlign: 'center', color: 'var(--text-muted)' }}>
+                            No notifications sent in this session yet. Use the composer to send your first broadcast.
+                        </div>
+                    ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                            {state.notifications.map(n => (
+                                <div key={n.id} style={{ padding: 'var(--space-4)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', borderLeft: '3px solid var(--accent)' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                                        <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{n.title}</span>
+                                        <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                            <Clock size={11} /> {n.sentAt}
+                                        </span>
+                                    </div>
+                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.5 }}>{n.message}</p>
+                                    <div style={{ display: 'flex', gap: 8 }}>
+                                        <span className="tag tag-info">{audienceLabel[n.audience] || n.audience}</span>
+                                        <span className="tag tag-success">{n.channel} · {n.recipientCount}</span>
                                     </div>
                                 </div>
                             ))}

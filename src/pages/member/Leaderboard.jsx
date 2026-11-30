@@ -1,7 +1,9 @@
 import { useApp } from '../../context/AppContext'
+import { useAuth } from '../../context/AuthContext'
 
 export default function Leaderboard() {
     const { state } = useApp()
+    const { user } = useAuth()
 
     const ranked = [...state.members]
         .sort((a, b) => b.points - a.points)
@@ -42,7 +44,7 @@ export default function Leaderboard() {
             {/* Full Rankings */}
             <div className="card-flat">
                 {ranked.map((m) => {
-                    const isCurrentUser = m.id === 'member-1'
+                    const isCurrentUser = m.id === (user?.id || 'member-1')
                     return (
                         <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4) var(--space-2)', borderBottom: '1px solid var(--border)', background: isCurrentUser ? 'var(--accent-glow)' : 'transparent', borderRadius: isCurrentUser ? 'var(--radius-md)' : 0, transition: 'background var(--transition-fast)' }}>
                             <div style={{ width: 32, textAlign: 'center', fontFamily: 'var(--font-mono)', fontWeight: 700, color: m.rank <= 3 ? '#F59E0B' : 'var(--text-muted)', fontSize: m.rank <= 3 ? 'var(--text-lg)' : 'var(--text-base)' }}>

@@ -58,10 +58,10 @@ export default function Trainers() {
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     const phoneRegex = /^\+?[\d\s-]{10,}$/
-    
+
     const isEmailOk = form.email.trim() !== '' && emailRegex.test(form.email)
     const isPhoneOk = form.phone.trim() === '' || phoneRegex.test(form.phone)
-    
+
     const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format' : ''
     const phoneError = form.phone && !phoneRegex.test(form.phone) ? 'Invalid phone format' : ''
 
@@ -89,14 +89,16 @@ export default function Trainers() {
 
     return (
         <div className="animate-fade-in-up">
-            <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+            <div className="page-header">
                 <div>
                     <h1>Trainers</h1>
-                    <p>{state.trainers.length} trainers on the team</p>
+                    <p>Manage trainers and team members</p>
                 </div>
-                <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-trainer-btn">
-                    <Plus size={16} /> Add Trainer
-                </button>
+                <div className="page-header-actions">
+                    <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-trainer-btn">
+                        <Plus size={16} /> Add Trainer
+                    </button>
+                </div>
             </div>
 
             <div className="grid-3">

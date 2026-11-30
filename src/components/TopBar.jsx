@@ -85,6 +85,13 @@ export default function TopBar() {
                                 </div>
                             </div>
                             <div className="topbar-dropdown-divider" />
+                            <button className="topbar-dropdown-item" onClick={() => {
+                                setDropdownOpen(false)
+                                navigate(`/${user?.role}/settings`)
+                            }}>
+                                <Settings size={15} />
+                                Settings
+                            </button>
                             <button className="topbar-dropdown-item topbar-dropdown-danger" onClick={handleLogout}>
                                 <LogOut size={15} />
                                 Logout

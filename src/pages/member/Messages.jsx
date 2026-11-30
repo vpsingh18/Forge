@@ -1,32 +1,37 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
+import { getInitials } from '../../utils/helpers'
 import { Send } from 'lucide-react'
-
-const INITIAL_MESSAGES = [
-    { id: 1, senderId: 'trainer-1', receiverId: 'member-1', content: 'Hey Arjun! How did push day go today?', sentAt: '2026-03-02' },
-    { id: 2, senderId: 'member-1', receiverId: 'trainer-1', content: 'It was tough but I completed all 5 exercises! The bench press felt much stronger.', sentAt: '2026-03-02' },
-    { id: 3, senderId: 'trainer-1', receiverId: 'member-1', content: 'That\'s great progress! Make sure to rest tomorrow before pull day. Also hydrate well 💪', sentAt: '2026-03-02' },
-    { id: 4, senderId: 'member-1', receiverId: 'trainer-1', content: 'Will do. Should I add any additional cardio on rest days?', sentAt: '2026-03-02' }
-]
 
 export default function Messages() {
     const { user } = useAuth()
     const { state, dispatch } = useApp()
     const [text, setText] = useState('')
-    const [messages, setMessages] = useState(INITIAL_MESSAGES)
+
+    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const myTrainer = (memberData?.trainerId && state.trainers.find(t => t.id === memberData.trainerId)) || state.trainers[0]
+    const memberId = memberData?.id || 'member-1'
+    const trainerId = myTrainer?.id || 'trainer-1'
+
+    const conversation = useMemo(() => {
+        return state.messages.filter(
+            m => (m.senderId === memberId && m.receiverId === trainerId) ||
+                 (m.senderId === trainerId && m.receiverId === memberId)
+        )
+    }, [state.messages, memberId, trainerId])
 
     const handleSend = () => {
         if (!text.trim()) return
         const msg = {
             id: Date.now(),
-            senderId: user?.id || 'member-1',
-            receiverId: 'trainer-1',
+            senderId: memberId,
+            receiverId: trainerId,
             content: text.trim(),
             sentAt: new Date().toISOString().split('T')[0]
         }
-        setMessages(prev => [...prev, msg])
+        dispatch({ type: 'ADD_MESSAGE', payload: msg })
         setText('')
     }
 
@@ -46,23 +51,33 @@ export default function Messages() {
 
             {/* Trainer info bar */}
             <div className="card-flat" style={{ marginBottom: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--gradient-accent)', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>PS</div>
+                <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--gradient-accent)', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>
+                    {getInitials(myTrainer?.name || 'Trainer')}
+                </div>
                 <div>
-                    <p style={{ fontWeight: 700 }}>Priya Sharma</p>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--success)' }}>● Online</p>
+                    <p style={{ fontWeight: 700 }}>{myTrainer?.name || 'Assigned Trainer'}</p>
+                    <p style={{ fontSize: 'var(--text-xs)', color: myTrainer?.status === 'active' ? 'var(--success)' : 'var(--text-muted)' }}>
+                        ● {myTrainer?.status === 'active' ? 'Online' : 'Offline'} · {myTrainer?.specialization || 'Personal Trainer'}
+                    </p>
                 </div>
             </div>
 
             {/* Messages */}
             <div className="card-flat" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', padding: 'var(--space-2)', gap: 'var(--space-1)' }}>
-                    {messages.map(msg => (
-                        <ChatBubble
-                            key={msg.id}
-                            message={msg}
-                            isSender={msg.senderId === (user?.id || 'member-1')}
-                        />
-                    ))}
+                    {conversation.length === 0 ? (
+                        <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
+                            No messages yet. Say hello to {myTrainer?.name || 'your trainer'}!
+                        </div>
+                    ) : (
+                        conversation.map(msg => (
+                            <ChatBubble
+                                key={msg.id}
+                                message={msg}
+                                isSender={msg.senderId === memberId}
+                            />
+                        ))
+                    )}
                 </div>
 
                 {/* Input */}

@@ -1,37 +1,42 @@
-import { NavLink } from 'react-router-dom'
+import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
-import { getInitials } from '../utils/helpers'
+import { getInitials, daysUntil } from '../utils/helpers'
 import {
     LayoutDashboard, Users, Dumbbell, UtensilsCrossed,
     TrendingUp, Bell, UserCircle, Trophy,
     MessageSquare, CalendarCheck, Flame, ChevronLeft,
-    Settings, Target, ChartBar, Camera, Activity, CalendarDays, Key, MapPin
+    Target, ChartBar, Camera, Activity, CalendarDays, Key, MapPin, Database
 } from 'lucide-react'
 import './Sidebar.css'
 
 function buildMenuItems(role, state, user) {
     const memberCount = state.members.length
-    const expiringCount = state.members.filter(m => m.status === 'expiring').length
+    const expiringCount = state.members.filter(m => {
+        if (!m.expiryDate) return false;
+        const d = daysUntil(m.expiryDate);
+        return d <= 30 && d >= -30;
+    }).length
     const trainerData = state.trainers.find(t => t.id === user?.id) || state.trainers[0]
     const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
     const msgCount = state.messages.length
 
     const menus = {
         owner: [
-            { section: 'BUSINESS' },
+            { section: 'Business' },
             { path: '/owner', icon: LayoutDashboard, label: 'Dashboard' },
-            { path: '/owner/members', icon: Users, label: 'Members', badge: String(memberCount) },
             { path: '/owner/revenue', icon: TrendingUp, label: 'Revenue' },
-            { path: '/owner/renewals', icon: Key, label: 'Renewals', badge: expiringCount > 0 ? String(expiringCount) : undefined },
-            { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule' },
-            { section: 'MANAGEMENT' },
-            { path: '/owner/trainers', icon: Dumbbell, label: 'Trainers' },
-            { path: '/owner/facilities', icon: MapPin, label: 'Facilities' },
-            { path: '/owner/notifications', icon: Bell, label: 'Notifications' },
+            { path: '/owner/renewals', icon: Key, label: 'Renewals' },
             { path: '/owner/analytics', icon: ChartBar, label: 'Analytics' },
-            { section: 'SYSTEM' },
-            { path: '/owner/settings', icon: Settings, label: 'Settings' }
+            { section: 'Management' },
+            { path: '/owner/members', icon: Users, label: 'Members' },
+            { path: '/owner/trainers', icon: Dumbbell, label: 'Trainers' },
+            { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule' },
+            { path: '/owner/notifications', icon: Bell, label: 'Notifications' },
+            { path: '/owner/migration', icon: Database, label: 'Data Migration' }
+            // To be added as part of future implementation
+            // { path: '/owner/facilities', icon: MapPin, label: 'Facilities' },
+
         ],
         trainer: [
             { path: '/trainer', icon: LayoutDashboard, label: 'Dashboard' },
@@ -42,19 +47,17 @@ function buildMenuItems(role, state, user) {
             { path: '/trainer/photos', icon: Camera, label: 'Progress Photos' },
         ],
         member: [
-            { section: 'MAIN' },
             { path: '/member', icon: LayoutDashboard, label: 'Dashboard' },
             { path: '/member/workout-log', icon: Dumbbell, label: 'Workouts' },
+            { path: '/member/calories', icon: Activity, label: 'Calories Burnt' },
             { path: '/member/diet', icon: UtensilsCrossed, label: 'Diet Plan' },
+            { path: '/member/attendance', icon: CalendarCheck, label: 'Attendance & QR' },
             { path: '/member/progress', icon: TrendingUp, label: 'My Progress' },
             { path: '/member/book', icon: CalendarDays, label: 'Book Sessions' },
-            { section: 'COMMUNITY' },
             { path: '/member/leaderboard', icon: Trophy, label: 'Leaderboard', badgeText: 'LIVE', badgeType: 'danger' },
             { path: '/member/challenges', icon: Flame, label: 'Challenges' },
             { path: '/member/messages', icon: MessageSquare, label: 'Messages', badge: msgCount > 0 ? String(msgCount) : undefined },
-            { section: 'ACCOUNT' },
-            { path: '/member/profile', icon: UserCircle, label: 'Profile' },
-            { path: '/member/settings', icon: Settings, label: 'Settings' }
+            { path: '/member/profile', icon: UserCircle, label: 'Profile' }
         ]
     }
 
@@ -64,6 +67,7 @@ function buildMenuItems(role, state, user) {
 export default function Sidebar() {
     const { user } = useAuth()
     const { state } = useApp()
+    const navigate = useNavigate()
     const items = buildMenuItems(user?.role, state, user)
 
     // For member: look up assigned trainer from state
@@ -119,7 +123,7 @@ export default function Sidebar() {
                             <p style={{ fontSize: 10, color: 'var(--success)' }}>● {myTrainer.status === 'active' ? 'Active now' : 'Offline'}</p>
                         </div>
                     </div>
-                    <button className="btn btn-secondary btn-sm" style={{ width: '100%', marginTop: 8 }}>
+                    <button className="btn btn-secondary btn-sm" style={{ width: '100%', marginTop: 8 }} onClick={() => navigate('/member/messages')}>
                         <MessageSquare size={12} /> Message Trainer
                     </button>
                 </div>

@@ -1,4 +1,5 @@
-import { createContext, useContext, useState } from 'react'
+import { createContext, useContext, useState, useEffect } from 'react'
+import { supabase, isSupabaseConfigured } from '../lib/supabase'
 
 const AuthContext = createContext(null)
 
@@ -30,10 +31,62 @@ const DEMO_USERS = {
     }
 }
 
+async function fetchProfileUser(authUser) {
+    if (!authUser) return null
+    const meta = authUser.user_metadata || {}
+    const { data: profile } = await supabase
+        .from('profiles')
+        .select('id, role, name, email, gym_name, avatar_url')
+        .eq('id', authUser.id)
+        .maybeSingle()
+
+    return {
+        id: authUser.id,
+        email: profile?.email || authUser.email,
+        name: profile?.name || meta.name || authUser.email?.split('@')[0] || 'User',
+        role: profile?.role || meta.role || 'member',
+        gymName: profile?.gym_name || meta.gym_name || 'Forge Fitness Hub',
+        avatar: profile?.avatar_url || null,
+    }
+}
+
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null)
-    const [isLoading, setIsLoading] = useState(false)
+    const [isLoading, setIsLoading] = useState(isSupabaseConfigured)
 
+    useEffect(() => {
+        if (!isSupabaseConfigured || !supabase) {
+            setIsLoading(false)
+            return
+        }
+
+        let mounted = true
+        supabase.auth.getSession().then(async ({ data: { session } }) => {
+            if (!mounted) return
+            if (session?.user) {
+                const profileUser = await fetchProfileUser(session.user)
+                if (mounted) setUser(profileUser)
+            }
+            if (mounted) setIsLoading(false)
+        })
+
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+            if (!mounted) return
+            if (session?.user) {
+                const profileUser = await fetchProfileUser(session.user)
+                if (mounted) setUser(profileUser)
+            } else {
+                setUser(null)
+            }
+        })
+
+        return () => {
+            mounted = false
+            subscription.unsubscribe()
+        }
+    }, [])
+
+    // Local demo login fallback when Supabase is not configured
     const login = (role) => {
         setIsLoading(true)
         setTimeout(() => {
@@ -42,12 +95,81 @@ export function AuthProvider({ children }) {
         }, 600)
     }
 
-    const logout = () => {
+    const signIn = async (email, password) => {
+        if (!isSupabaseConfigured || !supabase) {
+            return { user: null, error: 'Supabase is not configured.' }
+        }
+        const { data, error } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+        })
+        if (error) return { user: null, error: error.message }
+        const profileUser = await fetchProfileUser(data.user)
+        setUser(profileUser)
+        return { user: profileUser, error: null }
+    }
+
+    const signUp = async ({ email, password, name, role = 'member', gymName = 'Forge Fitness Hub' }) => {
+        if (!isSupabaseConfigured || !supabase) {
+            return { user: null, needsEmailConfirmation: false, error: 'Supabase is not configured.' }
+        }
+        const { data, error } = await supabase.auth.signUp({
+            email: email.trim(),
+            password,
+            options: {
+                data: {
+                    name: name.trim(),
+                    role,
+                    gym_name: gymName.trim() || 'Forge Fitness Hub',
+                },
+            },
+        })
+        if (error) return { user: null, needsEmailConfirmation: false, error: error.message }
+        if (!data.session) {
+            return { user: null, needsEmailConfirmation: true, error: null }
+        }
+
+        // After successful signup, also insert into the role-specific table so the
+        // owner can see trainers/members without them needing to be manually added.
+        const userId = data.user.id
+        const cleanEmail = email.trim()
+        const cleanName = name.trim()
+
+        if (role === 'trainer') {
+            await supabase.from('trainers').upsert({
+                profile_id: userId,
+                name: cleanName,
+                email: cleanEmail,
+                specialization: 'General Conditioning',
+                status: 'active',
+                join_date: new Date().toISOString().split('T')[0],
+            }, { onConflict: 'email' })
+        } else if (role === 'member') {
+            await supabase.from('members').upsert({
+                profile_id: userId,
+                name: cleanName,
+                email: cleanEmail,
+                membership_type: 'regular',
+                status: 'active',
+                join_date: new Date().toISOString().split('T')[0],
+                amount_paid: 0,
+            }, { onConflict: 'email' })
+        }
+
+        const profileUser = await fetchProfileUser(data.user)
+        setUser(profileUser)
+        return { user: profileUser, needsEmailConfirmation: false, error: null }
+    }
+
+    const logout = async () => {
+        if (isSupabaseConfigured && supabase) {
+            await supabase.auth.signOut()
+        }
         setUser(null)
     }
 
     return (
-        <AuthContext.Provider value={{ user, isLoading, login, logout }}>
+        <AuthContext.Provider value={{ user, isLoading, login, signIn, signUp, logout, isSupabaseConfigured }}>
             {children}
         </AuthContext.Provider>
     )

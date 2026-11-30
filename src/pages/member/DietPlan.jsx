@@ -1,12 +1,17 @@
+import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { diets } from '../../data/diets'
+import { CheckCircle2 } from 'lucide-react'
 
 export default function DietPlan() {
+    const { state } = useApp()
     const { user } = useAuth()
+    const [checkedMeals, setCheckedMeals] = useState({})
+
+    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
 
     // Only PT members see diet plan
-    if (user?.membershipType !== 'pt') {
+    if (memberData?.membershipType !== 'pt' && user?.membershipType !== 'pt') {
         return (
             <div className="animate-fade-in-up">
                 <div className="page-header">
@@ -21,22 +26,44 @@ export default function DietPlan() {
         )
     }
 
-    const plan = diets[0]
+    const plan = state.diets.find(d => d.memberId === memberData?.id) || state.diets[0]
+
+    if (!plan) {
+        return (
+            <div className="animate-fade-in-up">
+                <div className="page-header">
+                    <h1>My Diet Plan</h1>
+                </div>
+                <div className="card-flat" style={{ textAlign: 'center', padding: 'var(--space-16)', color: 'var(--text-muted)' }}>
+                    No diet plan assigned yet. Your trainer can build one for you from the Diet Builder.
+                </div>
+            </div>
+        )
+    }
+
     const totals = plan.meals.reduce((acc, meal) => {
         meal.items.forEach(item => {
-            acc.calories += item.calories
-            acc.protein += item.protein
-            acc.carbs += item.carbs
-            acc.fat += item.fat
+            acc.calories += Number(item.calories) || 0
+            acc.protein += Number(item.protein) || 0
+            acc.carbs += Number(item.carbs) || 0
+            acc.fat += Number(item.fat) || 0
         })
         return acc
     }, { calories: 0, protein: 0, carbs: 0, fat: 0 })
 
+    const toggleMeal = (mealId) => {
+        setCheckedMeals(prev => ({ ...prev, [mealId]: !prev[mealId] }))
+    }
+
+    const completedMealsCount = plan.meals.filter(m => checkedMeals[m.id]).length
+
     return (
         <div className="animate-fade-in-up">
             <div className="page-header">
-                <h1>My Diet Plan</h1>
-                <p>Personalized nutrition from your trainer</p>
+                <div>
+                    <h1>My Diet Plan</h1>
+                    <p>Personalized nutrition from your trainer · {completedMealsCount}/{plan.meals.length} meals logged today</p>
+                </div>
             </div>
 
             {/* Macro Summary */}
@@ -58,13 +85,23 @@ export default function DietPlan() {
             {/* Meals */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                 {plan.meals.map(meal => {
-                    const mealCals = meal.items.reduce((s, i) => s + i.calories, 0)
+                    const mealCals = meal.items.reduce((s, i) => s + (Number(i.calories) || 0), 0)
+                    const isDone = !!checkedMeals[meal.id]
                     return (
-                        <div className="card-flat" key={meal.id}>
+                        <div className="card-flat" key={meal.id} style={{ borderLeft: isDone ? '4px solid var(--success)' : '4px solid transparent' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                                <div>
-                                    <h3 style={{ fontWeight: 700 }}>{meal.name}</h3>
-                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{meal.time}</p>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                                    <button
+                                        className={`btn btn-sm ${isDone ? 'btn-primary' : 'btn-secondary'}`}
+                                        onClick={() => toggleMeal(meal.id)}
+                                        style={{ padding: '6px 10px' }}
+                                    >
+                                        <CheckCircle2 size={15} /> {isDone ? 'Logged' : 'Mark Done'}
+                                    </button>
+                                    <div>
+                                        <h3 style={{ fontWeight: 700, textDecoration: isDone ? 'line-through' : 'none', opacity: isDone ? 0.7 : 1 }}>{meal.name}</h3>
+                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{meal.time}</p>
+                                    </div>
                                 </div>
                                 <div className="font-mono" style={{ color: 'var(--accent)', fontWeight: 700 }}>{mealCals} kcal</div>
                             </div>

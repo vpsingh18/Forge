@@ -1,4 +1,5 @@
 import React from 'react'
+import { useNavigate, Link } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
@@ -6,11 +7,11 @@ import { getInitials, formatDate, daysUntil } from '../../utils/helpers'
 import './MemberDashboard.css'
 
 const CALENDAR_DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
-const GYM_DAYS = [3, 4, 5, 7, 8, 26, 27]
 
 export default function MemberDashboard() {
     const { state } = useApp()
     const { user } = useAuth()
+    const navigate = useNavigate()
 
     // ── Get current member from state ──
     const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
@@ -29,6 +30,13 @@ export default function MemberDashboard() {
 
     // ── Get assigned trainer info ──
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
+
+    // ── Dynamic attendance days from clientAttendance ──
+    const gymDays = (state.clientAttendance || [])
+        .filter(r => r.memberId === memberData?.id)
+        .map(r => Number(r.date.split('-')[2]))
+        .filter(d => !Number.isNaN(d))
+    const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
 
     // ── Build leaderboard from all members, sorted by points ──
     const leaderboard = [...state.members]
@@ -52,15 +60,15 @@ export default function MemberDashboard() {
     return (
         <div className="md animate-fade-in-up">
             {/* Header */}
-            <div className="md-header">
+            <div className="page-header">
                 <div>
                     <h1 className="md-title">
                         <span className="font-mono" style={{ fontWeight: 800 }}>GOOD MORNING,</span>{' '}
                         <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>{memberData?.name?.split(' ')[0]?.toUpperCase()}</span>
                     </h1>
-                    <p className="md-sub font-mono">Thursday, Feb 26 · {memberData?.goal || 'Training'} · 🔥 {memberStreak}-day streak</p>
+                    <p className="md-sub font-mono">{todayLabel} · {memberData?.goal || 'Training'} · 🔥 {memberStreak}-day streak</p>
                 </div>
-                <div style={{ textAlign: 'right' }}>
+                <div className="page-header-actions" style={{ textAlign: 'right', flexDirection: 'column', alignItems: 'flex-end', gap: 0 }}>
                     <p style={{ fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em' }}>Membership Valid Until</p>
                     <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>
                         {expiryDate ? formatDate(expiryDate) : '—'}{' '}
@@ -104,7 +112,7 @@ export default function MemberDashboard() {
                     {/* Today's Workout */}
                     <div className="card-flat" style={{ marginBottom: 'var(--space-6)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>TODAY'S WORKOUT</h3>
+                            <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>Today's Workout</h3>
                             <a href="/member/workout-log" style={{ fontSize: 'var(--text-xs)', fontWeight: 700 }}>Full Plan →</a>
                         </div>
 
@@ -150,12 +158,12 @@ export default function MemberDashboard() {
                     {/* Today's Nutrition */}
                     <div className="card-flat">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>TODAY'S NUTRITION</h3>
-                            <a href="/member/diet" style={{ fontSize: 'var(--text-xs)', fontWeight: 700 }}>Diet Plan →</a>
+                            <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>Today's Nutrition</h3>
+                            <Link to="/member/diet" style={{ fontSize: 'var(--text-xs)', fontWeight: 700 }}>Diet Plan →</Link>
                         </div>
                         <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-                            <button className="btn btn-secondary btn-sm">CALORIES</button>
-                            <button className="btn btn-ghost btn-sm">MEAL SCHEDULE</button>
+                            <button className="btn btn-secondary btn-sm" onClick={() => navigate('/member/calories')}>CALORIES</button>
+                            <button className="btn btn-ghost btn-sm" onClick={() => navigate('/member/diet')}>MEAL SCHEDULE</button>
                         </div>
                     </div>
                 </div>
@@ -164,15 +172,15 @@ export default function MemberDashboard() {
                 <div className="md-right">
                     {/* Attendance Calendar */}
                     <div className="card-flat">
-                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>ATTENDANCE</h3>
+                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Attendance</h3>
                         <div className="md-cal-grid">
                             {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <span key={i} className="md-cal-label">{d}</span>)}
                             {CALENDAR_DAYS.map(d => (
-                                <div key={d} className={`md-cal-day ${GYM_DAYS.includes(d) ? 'md-cal-attended' : ''}`}>{d}</div>
+                                <div key={d} className={`md-cal-day ${gymDays.includes(d) ? 'md-cal-attended' : ''}`}>{d}</div>
                             ))}
                         </div>
                         <div style={{ display: 'flex', gap: 'var(--space-4)', marginTop: 'var(--space-3)', fontSize: 'var(--text-xs)' }}>
-                            <span>■ {GYM_DAYS.length} present</span>
+                            <span>■ {gymDays.length} present</span>
                             <span style={{ color: 'var(--text-muted)' }}>{workoutsThisMonth} total workouts</span>
                         </div>
                     </div>
@@ -180,7 +188,7 @@ export default function MemberDashboard() {
                     {/* Leaderboard — from state members */}
                     <div className="card-flat">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 700 }}>LEADERBOARD</h3>
+                            <h3 style={{ fontWeight: 700 }}>Leaderboard</h3>
                             <span className="tag tag-success" style={{ fontSize: 9 }}>FCR CHALLENGE</span>
                         </div>
                         {leaderboard.map((l, i) => (
@@ -199,7 +207,7 @@ export default function MemberDashboard() {
                     {/* Trainer Info */}
                     {myTrainer && (
                         <div className="card-flat">
-                            <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-3)' }}>YOUR TRAINER</h3>
+                            <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-3)' }}>Your Trainer</h3>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                 <div style={{ width: 36, height: 36, borderRadius: 'var(--radius-full)', background: 'var(--accent)', color: 'var(--bg-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800 }}>{getInitials(myTrainer.name)}</div>
                                 <div>

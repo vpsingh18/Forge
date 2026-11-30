@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
+import { isSupabaseConfigured } from '../lib/supabase'
 import './Login.css'
 
 const DEMO_ACCOUNTS = {
@@ -16,32 +17,81 @@ const ROLE_META = {
 }
 
 export default function Login() {
+    const [mode, setMode] = useState('signin') // 'signin' | 'signup'
+    const [name, setName] = useState('')
+    const [role, setRole] = useState('owner')
+    const [gymName, setGymName] = useState('Forge Fitness Hub')
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [passVisible, setPassVisible] = useState(false)
-    const [remember, setRemember] = useState(false)
+    const [remember, setRemember] = useState(true)
     const [error, setError] = useState('')
+    const [info, setInfo] = useState('')
     const [loading, setLoading] = useState(false)
     const [redirect, setRedirect] = useState(null) // { role, name }
 
-    const { login } = useAuth()
+    const { login, signIn, signUp } = useAuth()
     const navigate = useNavigate()
 
     const fill = (e, p) => {
         setEmail(e)
         setPassword(p)
         setError('')
+        setInfo('')
     }
 
-    const handleLogin = () => {
+    const handleSubmit = async () => {
         setError('')
+        setInfo('')
+
         if (!email.trim() || !password) {
             setError('Please enter your email and password.')
             return
         }
 
+        if (mode === 'signup' && !name.trim()) {
+            setError('Please enter your full name.')
+            return
+        }
+
         setLoading(true)
 
+        if (isSupabaseConfigured) {
+            if (mode === 'signin') {
+                const { user: loggedInUser, error: authErr } = await signIn(email, password)
+                if (authErr || !loggedInUser) {
+                    setLoading(false)
+                    setError(authErr || 'Incorrect email or password.')
+                    return
+                }
+                setRedirect({ role: loggedInUser.role, name: loggedInUser.name })
+                setTimeout(() => navigate(`/${loggedInUser.role}`), 1100)
+            } else {
+                const { user: newUser, needsEmailConfirmation, error: signUpErr } = await signUp({
+                    email,
+                    password,
+                    name,
+                    role,
+                    gymName,
+                })
+                if (signUpErr) {
+                    setLoading(false)
+                    setError(signUpErr)
+                    return
+                }
+                if (needsEmailConfirmation) {
+                    setLoading(false)
+                    setInfo('Account created! Check your email to confirm your address, then sign in.')
+                    setMode('signin')
+                    return
+                }
+                setRedirect({ role: newUser.role, name: newUser.name })
+                setTimeout(() => navigate(`/${newUser.role}`), 1100)
+            }
+            return
+        }
+
+        // Local fallback when Supabase .env is not configured
         setTimeout(() => {
             const account = DEMO_ACCOUNTS[email.trim().toLowerCase()]
             if (!account || account.pass !== password) {
@@ -49,19 +99,14 @@ export default function Login() {
                 setError('Incorrect email or password. Please try again.')
                 return
             }
-
-            // Auth success — show redirect overlay
             setRedirect({ role: account.role, name: account.name })
             login(account.role)
-
-            setTimeout(() => {
-                navigate(`/${account.role}`)
-            }, 1700)
-        }, 800)
+            setTimeout(() => navigate(`/${account.role}`), 1700)
+        }, 600)
     }
 
     const handleKeyDown = (e) => {
-        if (e.key === 'Enter') handleLogin()
+        if (e.key === 'Enter') handleSubmit()
     }
 
     const meta = redirect ? ROLE_META[redirect.role] : null
@@ -75,7 +120,7 @@ export default function Login() {
                     <div className="login-redirect-logo">FORGE<span>.</span></div>
                     <div className={`login-redirect-pill ${meta.pillClass}`}>{meta.label}</div>
                     <div className="login-redirect-msg">
-                        Welcome back, {redirect.name.split(' ')[0]}. Loading your dashboard...
+                        Welcome, {redirect.name.split(' ')[0]}. Loading your dashboard...
                     </div>
                     <div className="login-redirect-bar-wrap">
                         <div
@@ -88,7 +133,6 @@ export default function Login() {
 
             {/* Main login card */}
             <div className="login-wrap">
-                {/* Accent top line */}
                 <div className="login-wrap-topline" />
 
                 {/* LEFT: Brand Panel */}
@@ -123,38 +167,101 @@ export default function Login() {
                         </div>
                     </div>
 
-                    <div className="login-brand-footer">© 2025 Forge Inc. — v2.4.1</div>
+                    <div className="login-brand-footer">© 2026 Forge Inc. — v2.4.1</div>
                 </div>
 
                 {/* RIGHT: Form Panel */}
                 <div className="login-form-panel">
-                    <h1 className="login-form-heading">WELCOME BACK</h1>
-                    <p className="login-form-sub">Sign in — your role is detected automatically</p>
+                    <h1 className="login-form-heading">
+                        {mode === 'signin' ? 'WELCOME BACK' : 'CREATE ACCOUNT'}
+                    </h1>
+                    <p className="login-form-sub">
+                        {mode === 'signin'
+                            ? 'Sign in — your role is detected automatically'
+                            : 'Register as a Gym Owner, Trainer, or Member'}
+                    </p>
 
-                    {/* Demo hint */}
-                    <div className="login-hint">
-                        <span>💡</span>
-                        <div className="login-hint-text">
-                            <strong>DEMO ACCOUNTS — click to fill</strong>
-                            <div className="login-hint-creds">
-                                <span className="login-hint-cred">
-                                    Member: <b onClick={() => fill('member@forge.io', 'member123')}>member@forge.io</b>
-                                </span>
-                                <span className="login-hint-cred">
-                                    Trainer: <b onClick={() => fill('trainer@forge.io', 'trainer123')}>trainer@forge.io</b>
-                                </span>
-                                <span className="login-hint-cred">
-                                    Owner: <b onClick={() => fill('owner@forge.io', 'owner123')}>owner@forge.io</b>
-                                </span>
+                    {/* Demo hint only when Supabase is not configured */}
+                    {!isSupabaseConfigured && mode === 'signin' && (
+                        <div className="login-hint">
+                            <span>💡</span>
+                            <div className="login-hint-text">
+                                <strong>DEMO ACCOUNTS — click to fill</strong>
+                                <div className="login-hint-creds">
+                                    <span className="login-hint-cred">
+                                        Member: <b onClick={() => fill('member@forge.io', 'member123')}>member@forge.io</b>
+                                    </span>
+                                    <span className="login-hint-cred">
+                                        Trainer: <b onClick={() => fill('trainer@forge.io', 'trainer123')}>trainer@forge.io</b>
+                                    </span>
+                                    <span className="login-hint-cred">
+                                        Owner: <b onClick={() => fill('owner@forge.io', 'owner123')}>owner@forge.io</b>
+                                    </span>
+                                </div>
                             </div>
                         </div>
-                    </div>
+                    )}
 
-                    {/* Error */}
+                    {/* Error / Info */}
                     {error && (
                         <div className="login-error">
                             <span>⚠</span> {error}
                         </div>
+                    )}
+                    {info && (
+                        <div className="login-hint" style={{ borderColor: 'var(--success)', color: 'var(--success)' }}>
+                            <span>✓</span> <div className="login-hint-text">{info}</div>
+                        </div>
+                    )}
+
+                    {/* Sign Up extra fields */}
+                    {mode === 'signup' && (
+                        <>
+                            <div className="login-fg">
+                                <label className="login-label">Full Name</label>
+                                <div className="login-input-wrap">
+                                    <input
+                                        className="login-input"
+                                        type="text"
+                                        placeholder="Rajesh Kumar"
+                                        value={name}
+                                        onChange={e => { setName(e.target.value); setError('') }}
+                                    />
+                                </div>
+                            </div>
+
+                            <div className="login-fg">
+                                <label className="login-label">Role</label>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                                    {['owner', 'trainer', 'member'].map(r => (
+                                        <button
+                                            key={r}
+                                            type="button"
+                                            className={`btn btn-sm ${role === r ? 'btn-primary' : 'btn-secondary'}`}
+                                            style={{ textTransform: 'capitalize', justifyContent: 'center' }}
+                                            onClick={() => setRole(r)}
+                                        >
+                                            {r}
+                                        </button>
+                                    ))}
+                                </div>
+                            </div>
+
+                            {role === 'owner' && (
+                                <div className="login-fg">
+                                    <label className="login-label">Gym Name</label>
+                                    <div className="login-input-wrap">
+                                        <input
+                                            className="login-input"
+                                            type="text"
+                                            placeholder="Iron Peak Gym"
+                                            value={gymName}
+                                            onChange={e => setGymName(e.target.value)}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                        </>
                     )}
 
                     {/* Email */}
@@ -184,7 +291,7 @@ export default function Login() {
                                 placeholder="••••••••"
                                 value={password}
                                 onChange={e => { setPassword(e.target.value); setError('') }}
-                                autoComplete="current-password"
+                                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
                                 id="login-password"
                             />
                             <span
@@ -197,35 +304,38 @@ export default function Login() {
                         </div>
                     </div>
 
-                    {/* Remember + Forgot */}
-                    <div className="login-meta-row">
-                        <div className="login-remember" onClick={() => setRemember(!remember)}>
-                            <div className={`login-checkbox ${remember ? 'login-checkbox-on' : ''}`}>
-                                {remember && '✓'}
+                    {mode === 'signin' && (
+                        <div className="login-meta-row">
+                            <div className="login-remember" onClick={() => setRemember(!remember)}>
+                                <div className={`login-checkbox ${remember ? 'login-checkbox-on' : ''}`}>
+                                    {remember && '✓'}
+                                </div>
+                                <span>Remember me</span>
                             </div>
-                            <span>Remember me</span>
+                            <a className="login-forgot" href="#forgot" onClick={e => e.preventDefault()}>Forgot password?</a>
                         </div>
-                        <a className="login-forgot" href="#">Forgot password?</a>
-                    </div>
+                    )}
 
                     {/* Submit */}
                     <button
                         className="login-submit-btn"
-                        onClick={handleLogin}
+                        onClick={handleSubmit}
                         disabled={loading}
                         id="login-submit"
                     >
                         {loading ? (
-                            <><div className="login-spinner" /> SIGNING IN...</>
+                            <><div className="login-spinner" /> {mode === 'signin' ? 'SIGNING IN...' : 'CREATING ACCOUNT...'}</>
                         ) : (
-                            'SIGN IN'
+                            mode === 'signin' ? 'SIGN IN' : 'CREATE ACCOUNT'
                         )}
                     </button>
 
-                    <div className="login-or">or</div>
-                    <button className="login-sso-btn">🔑 Continue with SSO</button>
-                    <p className="login-signup-row">
-                        Don't have an account? <a href="#">Get started free →</a>
+                    <p className="login-signup-row" style={{ marginTop: 18 }}>
+                        {mode === 'signin' ? (
+                            <>Don't have an account? <a href="#signup" onClick={e => { e.preventDefault(); setMode('signup'); setError(''); setInfo('') }}>Create account →</a></>
+                        ) : (
+                            <>Already have an account? <a href="#signin" onClick={e => { e.preventDefault(); setMode('signin'); setError(''); setInfo('') }}>Sign in →</a></>
+                        )}
                     </p>
                 </div>
             </div>

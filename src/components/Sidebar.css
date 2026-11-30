@@ -51,6 +51,7 @@
     background: none;
     width: 100%;
     text-align: left;
+    text-transform: capitalize;
 }
 
 .sidebar-link-content {

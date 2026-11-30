@@ -14,17 +14,14 @@ export default function Renewals() {
     // Data partitioning
     const expiringSoon = useMemo(() => {
         return members
-            .filter(m => {
-                const d = daysUntil(m.expiryDate)
-                return m.status === 'expiring' || (d >= 0 && d <= 30)
-            })
+            .filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= 30)
             .filter(m => m.name.toLowerCase().includes(search.toLowerCase()))
             .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
     }, [members, search])
 
     const overdue = useMemo(() => {
         return members
-            .filter(m => m.status === 'expired' || daysUntil(m.expiryDate) < 0)
+            .filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0 && daysUntil(m.expiryDate) >= -30)
             .filter(m => m.name.toLowerCase().includes(search.toLowerCase()))
             .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
     }, [members, search])
@@ -53,7 +50,7 @@ export default function Renewals() {
                 </div>
             </div>
 
-            <div className="grid-2">
+            <div className="grid-stats">
                 <div className="card-flat" style={{ border: activeTab === 'expiring' ? '2px solid var(--warning)' : '' }} onClick={() => setActiveTab('expiring')}>
                     <h3 style={{ color: 'var(--warning)', marginBottom: 8 }}>Expiring Soon (30 days)</h3>
                     <div style={{ fontSize: 32, fontWeight: 800 }}>{expiringSoon.length}</div>

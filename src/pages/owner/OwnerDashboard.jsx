@@ -15,17 +15,19 @@ export default function OwnerDashboard() {
 
     // ── Computed KPIs from state ──
     const totalMembers = state.members.length
+    const expiringMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= 30)
+    const overdueMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0 && daysUntil(m.expiryDate) >= -30)
+
     const activeMembers = state.members.filter(m => m.status === 'active').length
-    const expiringMembers = state.members.filter(m => m.status === 'expiring').length
-    const expiredMembers = state.members.filter(m => m.status === 'expired').length
+    const expiringMembers = expiringMembersList.length
+    const expiredMembers = overdueMembersList.length
     const totalRevenue = state.members.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
-    const expiringRevenue = state.members.filter(m => m.status === 'expiring').reduce((sum, m) => sum + (m.amountPaid || 0), 0)
+    const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
     const ptMembers = state.members.filter(m => m.membershipType === 'pt').length
     const trainerCount = state.trainers.length
 
     // Renewals due (expiring members with their details)
-    const renewalsList = state.members
-        .filter(m => m.status === 'expiring' || (daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= 30))
+    const renewalsList = [...expiringMembersList, ...overdueMembersList]
         .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
         .slice(0, 5)
         .map(m => ({
@@ -45,10 +47,20 @@ export default function OwnerDashboard() {
         }))
         .sort((a, b) => b.rating - a.rating)
 
+    // Construct Action Feed
+    const actionFeed = [
+        ...(expiringMembers > 0 ? [{ id: 'a1', type: 'warning', icon: '⚠️', title: 'Renewals Due', desc: `₹${expiringRevenue.toLocaleString('en-IN')} revenue at risk from ${expiringMembers} members.`, action: 'Remind' }] : []),
+        ...(expiredMembers > 0 ? [{ id: 'a2', type: 'danger', icon: '📛', title: 'Expired Accounts', desc: `${expiredMembers} members lapsed. Action required.`, action: 'Follow Up' }] : []),
+        ...analytics.alerts.filter(a => a.type === 'info').map((a, i) => ({ id: `i${i}`, type: a.type, icon: a.icon || 'ℹ️', title: a.title, desc: a.desc, action: a.action }))
+    ]
+
+    const hasAlerts = actionFeed.length > 0
+    const showSidebar = hasAlerts || renewalsList.length > 0
+
     return (
         <div className="owner-dashboard animate-fade-in-up">
             {/* Page Header */}
-            <div className="od-header">
+            <div className="page-header">
                 <div>
                     <h1 className="od-title">
                         <span className="font-mono" style={{ fontWeight: 800 }}>BUSINESS</span>{' '}
@@ -56,93 +68,68 @@ export default function OwnerDashboard() {
                     </h1>
                     <p className="od-sub">February 2026 · Iron Peak Gym, Bengaluru</p>
                 </div>
-                <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+                <div className="page-header-actions">
                     <button className="btn btn-secondary btn-sm">Export Report</button>
                     <button className="btn btn-primary btn-sm">Send Notification</button>
                 </div>
             </div>
 
-            {/* Main Layout: Content + Right Sidebar */}
-            <div className="od-layout">
-                <div className="od-main">
-                    {/* KPI Stat Cards — all computed */}
-                    <div className="grid-stats" style={{ marginBottom: 'var(--space-6)' }}>
-                        <StatCard
-                            label="Active Members"
-                            value={activeMembers}
-                            trend={`${totalMembers} total`}
-                            trendDirection="none"
-                            trendVariant="success"
-                            sub={`${ptMembers} PT · ${totalMembers - ptMembers} Regular`}
-                        />
-                        <StatCard
-                            label="Monthly Revenue"
-                            value={`₹${(totalRevenue / 100000).toFixed(2)}L`}
-                            trend={`${trainerCount} trainers`}
-                            trendDirection="none"
-                            trendVariant="warning"
-                            sub={`From ${totalMembers} members`}
-                        />
-                        <StatCard
-                            label="Renewals Due"
-                            value={expiringMembers}
-                            trend={`₹${Math.round(expiringRevenue / 1000)}K at risk`}
-                            trendDirection="none"
-                            trendVariant="danger"
-                            sub={expiredMembers > 0 ? `${expiredMembers} already expired` : 'Next 30 days'}
-                        />
-                        <StatCard
-                            label="Slot Utilization"
-                            value={`${analytics.attendance.slotUtilization}%`}
-                            trend={analytics.attendance.slotTrend}
-                            trendDirection="up"
-                            sub={`Peak: 94% (${analytics.attendance.slotPeak})`}
-                        />
-                    </div>
+            {/* KPI Stat Cards (Full Width) */}
+            <div className="grid-stats" style={{ marginBottom: 'var(--space-6)' }}>
+                <StatCard
+                    label="Active Members"
+                    value={activeMembers}
+                    trend={`${totalMembers} total`}
+                    trendDirection="none"
+                    trendVariant="success"
+                    sub={`${ptMembers} PT · ${totalMembers - ptMembers} Regular`}
+                />
+                <StatCard
+                    label="Monthly Revenue"
+                    value={`₹${(totalRevenue / 100000).toFixed(2)}L`}
+                    trend={`${trainerCount} trainers`}
+                    trendDirection="none"
+                    trendVariant="info"
+                    sub={`From ${totalMembers} members`}
+                />
+                <StatCard
+                    label="Renewals Due"
+                    value={expiringMembers}
+                    trend={`₹${Math.round(expiringRevenue / 1000)}K at risk`}
+                    trendDirection="none"
+                    trendVariant="danger"
+                    sub={expiredMembers > 0 ? `${expiredMembers} already expired` : 'Next 30 days'}
+                />
+                <StatCard
+                    label="Slot Utilization"
+                    value={`${analytics.attendance.slotUtilization}%`}
+                    trend={analytics.attendance.slotTrend}
+                    trendDirection="up"
+                    sub={`Peak: 94% (${analytics.attendance.slotPeak})`}
+                    alert={
+                        parseInt(analytics.attendance.slotUtilization) > 80
+                            ? { type: 'info', icon: '⚡', text: 'Approaching peak capacity' }
+                            : null
+                    }
+                />
+            </div>
 
-                    {/* Alerts & Actions */}
-                    <h2 className="od-section-title" style={{ marginBottom: 'var(--space-4)' }}>ALERTS & ACTIONS</h2>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', marginBottom: 'var(--space-6)' }}>
-                        {expiringMembers > 0 && (
-                            <div className="od-alert od-alert-warning">
-                                <span className="od-alert-icon">⚠️</span>
-                                <div className="od-alert-body">
-                                    <strong>{expiringMembers} memberships expiring soon</strong>
-                                    <p>Send renewal reminders. Potential revenue at risk: ₹{expiringRevenue.toLocaleString('en-IN')}.</p>
-                                </div>
-                                <button className="btn btn-secondary btn-sm">View List</button>
-                            </div>
-                        )}
-                        {expiredMembers > 0 && (
-                            <div className="od-alert od-alert-danger">
-                                <span className="od-alert-icon">📛</span>
-                                <div className="od-alert-body">
-                                    <strong>{expiredMembers} members with expired memberships</strong>
-                                    <p>Reach out to these members for renewal or follow up on lapsed accounts.</p>
-                                </div>
-                                <button className="btn btn-secondary btn-sm">Assign Action</button>
-                            </div>
-                        )}
-                        {analytics.alerts.filter(a => a.type === 'info').map((alert, i) => (
-                            <div key={i} className={`od-alert od-alert-${alert.type}`}>
-                                <span className="od-alert-icon">{alert.icon}</span>
-                                <div className="od-alert-body">
-                                    <strong>{alert.title}</strong>
-                                    <p>{alert.desc}</p>
-                                </div>
-                                <button className="btn btn-secondary btn-sm">{alert.action}</button>
-                            </div>
-                        ))}
-                    </div>
+            {/* Main Layout Rows */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
 
-                    {/* Charts Row */}
-                    <div className="grid-2" style={{ marginBottom: 'var(--space-6)' }}>
-                        <div className="card-flat">
+                {/* TOP ROW: Charts + Action Feed */}
+                <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: hasAlerts ? '1fr 300px' : '1fr', gap: 'var(--space-6)' }}>
+                    {hasAlerts && (
+                        <div style={{ position: 'absolute', right: 'calc(300px + var(--space-6) / 2)', top: 0, bottom: renewalsList.length > 0 ? 'calc(-1 * var(--space-6))' : 0, width: 1, background: 'var(--border)', zIndex: 0 }} />
+                    )}
+                    <div className="grid-2" style={{ marginBottom: 0 }}>
+                        <div className="card-flat" style={{ display: 'flex', flexDirection: 'column' }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                                 <h3 style={{ fontWeight: 700 }}>Revenue Trend</h3>
                                 <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Last 7 months</span>
                             </div>
-                            <ResponsiveContainer width="100%" height={180}>
+                            {/* Increased Chart height taking advantage of removed banners */}
+                            <ResponsiveContainer width="100%" height={260}>
                                 <LineChart data={analytics.revenue.breakdown}>
                                     <XAxis dataKey="month" tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} />
                                     <YAxis tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={v => `₹${v / 1000}k`} />
@@ -150,13 +137,13 @@ export default function OwnerDashboard() {
                                     <Line type="monotone" dataKey="value" stroke="#F59E0B" strokeWidth={2.5} dot={{ fill: '#F59E0B', r: 4 }} />
                                 </LineChart>
                             </ResponsiveContainer>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'var(--space-4)', fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'auto', paddingTop: 'var(--space-4)', fontSize: 'var(--text-sm)', fontFamily: 'var(--font-mono)' }}>
                                 <div><span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>TOTAL COLLECTED</span><br /><strong>₹{totalRevenue.toLocaleString('en-IN')}</strong></div>
                                 <div style={{ textAlign: 'right' }}><span style={{ color: 'var(--text-muted)', fontSize: 'var(--text-xs)' }}>AVG PER MEMBER</span><br /><strong>₹{totalMembers > 0 ? Math.round(totalRevenue / totalMembers).toLocaleString('en-IN') : 0}</strong></div>
                             </div>
                         </div>
 
-                        <div className="card-flat">
+                        <div className="card-flat" style={{ height: '100%', overflowY: 'auto' }}>
                             <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Trainer Performance</h3>
                             {trainerPerformance.map((t, i) => (
                                 <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', padding: 'var(--space-3) 0', borderBottom: i < trainerPerformance.length - 1 ? '1px solid var(--border)' : 'none' }}>
@@ -174,29 +161,61 @@ export default function OwnerDashboard() {
                             )}
                         </div>
                     </div>
+
+                    {hasAlerts && (
+                        <div className="card-flat" style={{ position: 'relative', height: '100%', overflowY: 'auto' }}>
+                            <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Action Feed</h3>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                                {actionFeed.map((item, idx) => (
+                                    <div key={item.id} style={{ display: 'flex', gap: 12, position: 'relative' }}>
+                                        {idx !== actionFeed.length - 1 && (
+                                            <div style={{ position: 'absolute', left: 15, top: 32, bottom: -16, width: 2, background: 'var(--border)', zIndex: 0 }} />
+                                        )}
+                                        <div style={{ width: 32, height: 32, borderRadius: '50%', background: `var(--${item.type}-bg)`, color: `var(--${item.type})`, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, zIndex: 1, border: `1px solid rgba(var(--${item.type}-rgb), 0.2)` }}>
+                                            <span style={{ fontSize: 14 }}>{item.icon}</span>
+                                        </div>
+                                        <div style={{ flex: 1, paddingBottom: 8 }}>
+                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                                                <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{item.title}</strong>
+                                            </div>
+                                            <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, lineHeight: 1.4, marginBottom: 8 }}>{item.desc}</p>
+                                            <button className={`btn btn-sm btn-${item.type === 'danger' ? 'danger' : 'secondary'}`} style={{ fontSize: 10, padding: '4px 10px' }}>{item.action}</button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
                 </div>
 
-                {/* Right Sidebar */}
-                <div className="od-right">
-                    {/* Quick Send */}
-                    <div className="card-flat">
-                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>QUICK SEND</h3>
-                        <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>AUDIENCE</label>
-                        <select className="input" style={{ marginTop: 4, marginBottom: 'var(--space-3)' }}>
-                            <option>All Members ({totalMembers})</option>
-                            <option>Active Members ({activeMembers})</option>
-                            <option>Expiring ({expiringMembers})</option>
-                            <option>PT Members ({ptMembers})</option>
-                        </select>
-                        <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>MESSAGE</label>
-                        <textarea className="input" rows={3} style={{ marginTop: 4, marginBottom: 'var(--space-3)', resize: 'none' }} placeholder="Hey! Your membership is expiring soon..." />
-                        <button className="btn btn-primary btn-sm" style={{ width: '100%' }}>Send Push Notification</button>
+                {/* BOTTOM ROW: Quick Send + Renewals Due */}
+                <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: renewalsList.length > 0 ? '1fr 300px' : '1fr', gap: 'var(--space-6)' }}>
+                    {renewalsList.length > 0 && (
+                        <div style={{ position: 'absolute', right: 'calc(300px + var(--space-6) / 2)', top: 0, bottom: 0, width: 1, background: 'var(--border)', zIndex: 0 }} />
+                    )}
+                    <div className="card-flat" style={{ marginBottom: 0 }}>
+                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Quick Send Message</h3>
+                        <div style={{ display: 'grid', gridTemplateColumns: '200px 1fr auto', gap: 'var(--space-4)', alignItems: 'end' }}>
+                            <div>
+                                <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>AUDIENCE</label>
+                                <select className="input">
+                                    <option>All Members ({totalMembers})</option>
+                                    <option>Active Members ({activeMembers})</option>
+                                    <option>Expiring ({expiringMembers})</option>
+                                    <option>PT Members ({ptMembers})</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>MESSAGE</label>
+                                <input className="input" placeholder="Hey! Your membership is expiring soon..." />
+                            </div>
+                            <button className="btn btn-primary">Send Push</button>
+                        </div>
                     </div>
 
-                    {/* Renewals Due */}
-                    <div className="card-flat">
-                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>RENEWALS DUE</h3>
-                        {renewalsList.length > 0 ? (
+                    {renewalsList.length > 0 && (
+                        <div className="card-flat" style={{ height: '100%', overflowY: 'auto' }}>
+                            <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Renewals Due</h3>
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr auto auto', gap: 'var(--space-2)', fontSize: 'var(--text-xs)' }}>
                                 <span style={{ color: 'var(--text-muted)', fontWeight: 800 }}>MEMBER</span>
                                 <span style={{ color: 'var(--text-muted)', fontWeight: 800 }}>PLAN</span>
@@ -209,13 +228,11 @@ export default function OwnerDashboard() {
                                     </React.Fragment>
                                 ))}
                             </div>
-                        ) : (
-                            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No renewals due</p>
-                        )}
-                        {expiringMembers > 0 && (
-                            <button className="btn btn-ghost btn-sm" style={{ width: '100%', marginTop: 'var(--space-3)' }}>View All {expiringMembers} →</button>
-                        )}
-                    </div>
+                            {expiringMembers > 0 && (
+                                <button className="btn btn-ghost btn-sm" style={{ width: '100%', marginTop: 'var(--space-3)' }}>View All {expiringMembers} →</button>
+                            )}
+                        </div>
+                    )}
                 </div>
             </div>
         </div>

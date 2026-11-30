@@ -115,7 +115,7 @@ export default function TrainerDashboard() {
     return (
         <div className="td animate-fade-in-up">
             {/* Header */}
-            <div className="td-header">
+            <div className="page-header">
                 <div>
                     <h1 className="td-title">
                         <span style={{ fontWeight: 800 }}>Trainer</span>{' '}
@@ -125,7 +125,7 @@ export default function TrainerDashboard() {
                         {trainerData?.name || 'Trainer'} · {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })} · {todaysSessions.length} session{todaysSessions.length !== 1 ? 's' : ''} today
                     </p>
                 </div>
-                <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
+                <div className="page-header-actions">
                     <button className="btn btn-secondary btn-sm" onClick={() => setAttendanceModal(true)}>
                         <CalendarCheck size={14} /> Mark Attendance
                     </button>
@@ -148,7 +148,7 @@ export default function TrainerDashboard() {
                     {/* Client Roster */}
                     <div className="card-flat" style={{ marginBottom: 'var(--space-6)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>MY CLIENT ROSTER</h3>
+                            <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>My Client Roster</h3>
                             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                                 <span className="tag tag-success">★ {clientCount} clients</span>
                                 <button className="btn btn-ghost btn-sm">View All →</button>
@@ -188,7 +188,7 @@ export default function TrainerDashboard() {
                     <div className="grid-2">
                         <div className="card-flat">
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                                <h3 style={{ fontWeight: 700 }}>TODAY'S ASSIGNMENTS</h3>
+                                <h3 style={{ fontWeight: 700 }}>Today's Assignments</h3>
                                 <span className="tag tag-success">★ AI Suggested</span>
                             </div>
                             {myClients.length > 0 ? (
@@ -205,7 +205,7 @@ export default function TrainerDashboard() {
                         </div>
                         <div className="card-flat">
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                                <h3 style={{ fontWeight: 700 }}>DIET CHART BUILDER</h3>
+                                <h3 style={{ fontWeight: 700 }}>Diet Chart Builder</h3>
                                 <span className="tag tag-success">★ AI Generated</span>
                             </div>
                             {ptClients.length > 0 ? (
@@ -228,7 +228,7 @@ export default function TrainerDashboard() {
                     {/* Today's Sessions — from real state */}
                     <div className="card-flat">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 700 }}>TODAY'S SESSIONS</h3>
+                            <h3 style={{ fontWeight: 700 }}>Today's Sessions</h3>
                             <button className="btn btn-ghost btn-sm" style={{ fontSize: 10 }} onClick={() => setSessionModal(true)}>+ Book</button>
                         </div>
                         {todaysSessions.length > 0 ? todaysSessions.map(s => (
@@ -251,7 +251,7 @@ export default function TrainerDashboard() {
                     {/* Trainer Attendance Calendar */}
                     <div className="card-flat">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 700 }}>MY ATTENDANCE</h3>
+                            <h3 style={{ fontWeight: 700 }}>My Attendance</h3>
                             <button className="btn btn-ghost btn-sm" style={{ fontSize: 10 }} onClick={() => setAttendanceModal(true)}>Mark</button>
                         </div>
                         <div className="td-cal-grid">
@@ -272,7 +272,7 @@ export default function TrainerDashboard() {
 
                     {/* Messages */}
                     <div className="card-flat">
-                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-3)' }}>MESSAGES</h3>
+                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-3)' }}>Messages</h3>
                         {myClients.length > 0 ? (
                             <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
                                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>

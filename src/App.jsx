@@ -9,10 +9,12 @@ import OwnerDashboard from './pages/owner/OwnerDashboard'
 import Members from './pages/owner/Members'
 import Trainers from './pages/owner/Trainers'
 import Revenue from './pages/owner/Revenue'
-import Notifications from './pages/owner/Notifications'
 import Renewals from './pages/owner/Renewals'
 import Analytics from './pages/owner/Analytics'
 import Settings from './pages/owner/Settings'
+import Schedule from './pages/owner/Schedule'
+import Notifications from './pages/owner/Notifications'
+import DataMigration from './pages/owner/DataMigration'
 
 // Trainer pages
 import TrainerDashboard from './pages/trainer/TrainerDashboard'
@@ -30,6 +32,10 @@ import DietPlan from './pages/member/DietPlan'
 import Attendance from './pages/member/Attendance'
 import Leaderboard from './pages/member/Leaderboard'
 import Messages from './pages/member/Messages'
+import BookSessions from './pages/member/BookSessions'
+import MyProgress from './pages/member/MyProgress'
+import Challenges from './pages/member/Challenges'
+import Profile from './pages/member/Profile'
 
 function ProtectedRoute({ children, allowedRole }) {
   const { user } = useAuth()
@@ -56,9 +62,11 @@ export default function App() {
       <Route path="/owner/members" element={<ProtectedRoute allowedRole="owner"><Members /></ProtectedRoute>} />
       <Route path="/owner/trainers" element={<ProtectedRoute allowedRole="owner"><Trainers /></ProtectedRoute>} />
       <Route path="/owner/revenue" element={<ProtectedRoute allowedRole="owner"><Revenue /></ProtectedRoute>} />
-      <Route path="/owner/notifications" element={<ProtectedRoute allowedRole="owner"><Notifications /></ProtectedRoute>} />
       <Route path="/owner/renewals" element={<ProtectedRoute allowedRole="owner"><Renewals /></ProtectedRoute>} />
+      <Route path="/owner/schedule" element={<ProtectedRoute allowedRole="owner"><Schedule /></ProtectedRoute>} />
       <Route path="/owner/analytics" element={<ProtectedRoute allowedRole="owner"><Analytics /></ProtectedRoute>} />
+      <Route path="/owner/notifications" element={<ProtectedRoute allowedRole="owner"><Notifications /></ProtectedRoute>} />
+      <Route path="/owner/migration" element={<ProtectedRoute allowedRole="owner"><DataMigration /></ProtectedRoute>} />
       <Route path="/owner/settings" element={<ProtectedRoute allowedRole="owner"><Settings /></ProtectedRoute>} />
 
       {/* Trainer */}
@@ -75,8 +83,12 @@ export default function App() {
       <Route path="/member/calories" element={<ProtectedRoute allowedRole="member"><CaloriesBurnt /></ProtectedRoute>} />
       <Route path="/member/diet" element={<ProtectedRoute allowedRole="member"><DietPlan /></ProtectedRoute>} />
       <Route path="/member/attendance" element={<ProtectedRoute allowedRole="member"><Attendance /></ProtectedRoute>} />
+      <Route path="/member/book" element={<ProtectedRoute allowedRole="member"><BookSessions /></ProtectedRoute>} />
       <Route path="/member/leaderboard" element={<ProtectedRoute allowedRole="member"><Leaderboard /></ProtectedRoute>} />
       <Route path="/member/messages" element={<ProtectedRoute allowedRole="member"><Messages /></ProtectedRoute>} />
+      <Route path="/member/progress" element={<ProtectedRoute allowedRole="member"><MyProgress /></ProtectedRoute>} />
+      <Route path="/member/challenges" element={<ProtectedRoute allowedRole="member"><Challenges /></ProtectedRoute>} />
+      <Route path="/member/profile" element={<ProtectedRoute allowedRole="member"><Profile /></ProtectedRoute>} />
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
