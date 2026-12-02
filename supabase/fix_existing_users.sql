@@ -1,9 +1,16 @@
 -- =============================================================================
--- Fix: Backfill existing auth users into role-specific tables
--- Run ONCE in Supabase SQL Editor → Dashboard → SQL Editor → New Query
+-- Fix: Backfill existing auth users into role-specific tables & link profile_id
+-- Safe to re-run in Supabase SQL Editor -> Dashboard -> SQL Editor -> New Query
 -- =============================================================================
 
--- 1. Insert trainers (from profiles) into the trainers table
+-- 1. Link & insert trainers (from profiles) into the trainers table
+UPDATE public.trainers t
+SET profile_id = p.id
+FROM public.profiles p
+WHERE p.role = 'trainer'
+  AND t.profile_id IS NULL
+  AND lower(t.email) = lower(p.email);
+
 INSERT INTO public.trainers (profile_id, name, email, specialization, status, join_date)
 SELECT
     p.id,
@@ -11,14 +18,24 @@ SELECT
     p.email,
     'General Conditioning',
     'active',
-    current_date
+    coalesce(p.created_at::date, current_date)
 FROM public.profiles p
 WHERE p.role = 'trainer'
   AND NOT EXISTS (
-    SELECT 1 FROM public.trainers t WHERE t.email = p.email
-  );
+    SELECT 1 FROM public.trainers t
+    WHERE t.profile_id = p.id OR lower(t.email) = lower(p.email)
+  )
+ON CONFLICT (email) DO UPDATE
+    SET profile_id = coalesce(public.trainers.profile_id, excluded.profile_id);
 
--- 2. Insert members (from profiles) into the members table
+-- 2. Link & insert members (from profiles) into the members table
+UPDATE public.members m
+SET profile_id = p.id
+FROM public.profiles p
+WHERE p.role = 'member'
+  AND m.profile_id IS NULL
+  AND lower(m.email) = lower(p.email);
+
 INSERT INTO public.members (profile_id, name, email, membership_type, status, join_date, amount_paid)
 SELECT
     p.id,
@@ -26,13 +43,16 @@ SELECT
     p.email,
     'regular',
     'active',
-    current_date,
+    coalesce(p.created_at::date, current_date),
     0
 FROM public.profiles p
 WHERE p.role = 'member'
   AND NOT EXISTS (
-    SELECT 1 FROM public.members m WHERE m.email = p.email
-  );
+    SELECT 1 FROM public.members m
+    WHERE m.profile_id = p.id OR lower(m.email) = lower(p.email)
+  )
+ON CONFLICT (email) DO UPDATE
+    SET profile_id = coalesce(public.members.profile_id, excluded.profile_id);
 
 -- 3. Verify — you should see matching counts
 SELECT 'profiles' AS tbl, role, count(*)::int FROM public.profiles GROUP BY role

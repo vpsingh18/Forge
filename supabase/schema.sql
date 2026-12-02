@@ -554,7 +554,46 @@ create policy "authenticated_read_settings" on public.gym_settings
     for select using (auth.role() = 'authenticated');
 
 -- =============================================================================
--- 11. Enable Supabase Realtime for Cross-Device Sync
+-- 11. Backfill Existing Profiles into Trainers & Members (Idempotent)
+-- =============================================================================
+update public.trainers t
+set profile_id = p.id
+from public.profiles p
+where p.role = 'trainer'
+  and t.profile_id is null
+  and lower(t.email) = lower(p.email);
+
+insert into public.trainers (profile_id, name, email, specialization, status, join_date)
+select p.id, p.name, p.email, 'General Conditioning', 'active', coalesce(p.created_at::date, current_date)
+from public.profiles p
+where p.role = 'trainer'
+  and not exists (
+      select 1 from public.trainers t
+      where t.profile_id = p.id or lower(t.email) = lower(p.email)
+  )
+on conflict (email) do update
+    set profile_id = coalesce(public.trainers.profile_id, excluded.profile_id);
+
+update public.members m
+set profile_id = p.id
+from public.profiles p
+where p.role = 'member'
+  and m.profile_id is null
+  and lower(m.email) = lower(p.email);
+
+insert into public.members (profile_id, name, email, membership_type, status, join_date, amount_paid)
+select p.id, p.name, p.email, 'regular', 'active', coalesce(p.created_at::date, current_date), 0
+from public.profiles p
+where p.role = 'member'
+  and not exists (
+      select 1 from public.members m
+      where m.profile_id = p.id or lower(m.email) = lower(p.email)
+  )
+on conflict (email) do update
+    set profile_id = coalesce(public.members.profile_id, excluded.profile_id);
+
+-- =============================================================================
+-- 12. Enable Supabase Realtime for Cross-Device Sync
 -- =============================================================================
 do $$
 declare
