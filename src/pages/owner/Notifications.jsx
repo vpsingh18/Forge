@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { daysUntil } from '../../utils/helpers'
+import { daysUntil, generateUuid } from '../../utils/helpers'
 import { Bell, Send, Users, CheckCircle2, Clock } from 'lucide-react'
 
 const TEMPLATES = [
@@ -55,7 +55,7 @@ export default function Notifications() {
         dispatch({
             type: 'ADD_NOTIFICATION',
             payload: {
-                id: `notif-${Date.now()}`,
+                id: generateUuid(),
                 title: title.trim(),
                 message: message.trim(),
                 audience,

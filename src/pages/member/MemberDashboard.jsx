@@ -3,7 +3,7 @@ import { useNavigate, Link } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
-import { getInitials, formatDate, daysUntil } from '../../utils/helpers'
+import { getInitials, formatDate, daysUntil, findCurrentMember } from '../../utils/helpers'
 import './MemberDashboard.css'
 
 const CALENDAR_DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
@@ -14,7 +14,7 @@ export default function MemberDashboard() {
     const navigate = useNavigate()
 
     // ── Get current member from state ──
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
     const todayWorkout = state.workouts.find(w => w.memberId === memberData?.id)
     const totalExercises = todayWorkout?.exercises.length || 0
     const completedExercises = todayWorkout?.exercises.filter(e => e.completed).length || 0
@@ -39,18 +39,20 @@ export default function MemberDashboard() {
     const todayLabel = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })
 
     // ── Build leaderboard from all members, sorted by points ──
-    const leaderboard = [...state.members]
+    const lbSource = state.leaderboard?.length ? state.leaderboard : state.members
+    const leaderboard = [...lbSource]
         .sort((a, b) => b.points - a.points)
         .slice(0, 5)
         .map((m, i) => {
             const colors = ['#8B5CF6', '#EC4899', 'var(--accent)', '#EF4444', '#22C55E', '#F59E0B']
+            const isYou = m.id === memberData?.id || m.profileId === user?.id
             return {
-                name: m.id === memberData?.id ? `${m.name.split(' ')[0]} (You)` : `${m.name.split(' ')[0]} ${m.name.split(' ').pop()[0]}.`,
+                name: isYou ? `${m.name.split(' ')[0]} (You)` : `${m.name.split(' ')[0]} ${m.name.split(' ').pop()[0]}.`,
                 initials: getInitials(m.name),
                 color: colors[i % colors.length],
                 points: m.points,
                 rank: i + 1,
-                isYou: m.id === memberData?.id
+                isYou
             }
         })
 
@@ -113,7 +115,7 @@ export default function MemberDashboard() {
                     <div className="card-flat" style={{ marginBottom: 'var(--space-6)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                             <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>Today's Workout</h3>
-                            <a href="/member/workout-log" style={{ fontSize: 'var(--text-xs)', fontWeight: 700 }}>Full Plan →</a>
+                            <Link to="/member/workout-log" style={{ fontSize: 'var(--text-xs)', fontWeight: 700 }}>Full Plan →</Link>
                         </div>
 
                         {todayWorkout ? (

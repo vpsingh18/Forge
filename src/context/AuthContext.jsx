@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
+import { linkOwnRoleRecord } from '../services/supabaseService'
 
 const AuthContext = createContext(null)
 
@@ -64,20 +65,25 @@ export function AuthProvider({ children }) {
         supabase.auth.getSession().then(async ({ data: { session } }) => {
             if (!mounted) return
             if (session?.user) {
+                await linkOwnRoleRecord()
                 const profileUser = await fetchProfileUser(session.user)
                 if (mounted) setUser(profileUser)
             }
             if (mounted) setIsLoading(false)
         })
 
-        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (_event, session) => {
+        const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
             if (!mounted) return
             if (session?.user) {
+                if (event === 'SIGNED_IN') {
+                    await linkOwnRoleRecord()
+                }
                 const profileUser = await fetchProfileUser(session.user)
                 if (mounted) setUser(profileUser)
             } else {
                 setUser(null)
             }
+            if (mounted) setIsLoading(false)
         })
 
         return () => {
@@ -104,6 +110,7 @@ export function AuthProvider({ children }) {
             password,
         })
         if (error) return { user: null, error: error.message }
+        await linkOwnRoleRecord()
         const profileUser = await fetchProfileUser(data.user)
         setUser(profileUser)
         return { user: profileUser, error: null }
@@ -129,32 +136,8 @@ export function AuthProvider({ children }) {
             return { user: null, needsEmailConfirmation: true, error: null }
         }
 
-        // After successful signup, also insert into the role-specific table so the
-        // owner can see trainers/members without them needing to be manually added.
-        const userId = data.user.id
-        const cleanEmail = email.trim()
-        const cleanName = name.trim()
-
-        if (role === 'trainer') {
-            await supabase.from('trainers').upsert({
-                profile_id: userId,
-                name: cleanName,
-                email: cleanEmail,
-                specialization: 'General Conditioning',
-                status: 'active',
-                join_date: new Date().toISOString().split('T')[0],
-            }, { onConflict: 'email' })
-        } else if (role === 'member') {
-            await supabase.from('members').upsert({
-                profile_id: userId,
-                name: cleanName,
-                email: cleanEmail,
-                membership_type: 'regular',
-                status: 'active',
-                join_date: new Date().toISOString().split('T')[0],
-                amount_paid: 0,
-            }, { onConflict: 'email' })
-        }
+        // Link pre-existing member/trainer row (added by owner) or create one safely via RPC
+        await linkOwnRoleRecord()
 
         const profileUser = await fetchProfileUser(data.user)
         setUser(profileUser)

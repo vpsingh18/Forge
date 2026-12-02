@@ -1,6 +1,5 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
-
-const isUuid = (v) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+import { DEFAULT_GYM_SETTINGS, isUuid, programToMemberWorkouts } from '../utils/helpers'
 
 // ── Row Mappers (DB snake_case <-> App camelCase) ─────────────────────────────
 
@@ -13,10 +12,21 @@ export function fromDbMember(row) {
         email: row.email,
         phone: row.phone || '',
         age: row.age ?? 25,
+        dob: row.dob || '',
         weight: Number(row.weight ?? 70),
         height: Number(row.height ?? 170),
+        bmi: row.bmi != null ? Number(row.bmi) : undefined,
+        bodyFat: row.body_fat != null ? Number(row.body_fat) : undefined,
+        fatFreeWeight: row.fat_free_weight != null ? Number(row.fat_free_weight) : undefined,
+        visceralFat: row.visceral_fat != null ? Number(row.visceral_fat) : undefined,
+        muscleMass: row.muscle_mass != null ? Number(row.muscle_mass) : undefined,
+        boneMass: row.bone_mass != null ? Number(row.bone_mass) : undefined,
+        bodyWater: row.body_water != null ? Number(row.body_water) : undefined,
         goal: row.goal || 'General Fitness',
         membershipType: row.membership_type || 'regular',
+        planId: row.plan_id || '',
+        discount: Number(row.discount ?? 0),
+        assignedProgramId: row.assigned_program_id || null,
         status: row.status || 'active',
         joinDate: row.join_date || '',
         expiryDate: row.expiry_date || '',
@@ -35,10 +45,21 @@ export function toDbMember(m) {
         email: m.email,
         phone: m.phone || null,
         age: m.age ? Number(m.age) : null,
+        dob: m.dob || null,
         weight: m.weight ? Number(m.weight) : null,
         height: m.height ? Number(m.height) : null,
+        bmi: m.bmi != null ? Number(m.bmi) : null,
+        body_fat: m.bodyFat != null ? Number(m.bodyFat) : null,
+        fat_free_weight: m.fatFreeWeight != null ? Number(m.fatFreeWeight) : null,
+        visceral_fat: m.visceralFat != null ? Number(m.visceralFat) : null,
+        muscle_mass: m.muscleMass != null ? Number(m.muscleMass) : null,
+        bone_mass: m.boneMass != null ? Number(m.boneMass) : null,
+        body_water: m.bodyWater != null ? Number(m.bodyWater) : null,
         goal: m.goal || 'General Fitness',
         membership_type: m.membershipType || 'regular',
+        plan_id: m.planId || null,
+        discount: Number(m.discount ?? 0),
+        assigned_program_id: isUuid(m.assignedProgramId) ? m.assignedProgramId : null,
         trainer_id: isUuid(m.trainerId) ? m.trainerId : null,
         status: m.status || 'active',
         join_date: m.joinDate || new Date().toISOString().split('T')[0],
@@ -134,8 +155,10 @@ export function fromDbTrainerAttendance(row) {
         id: row.id,
         trainerId: row.trainer_id,
         date: row.date,
-        checkIn: row.check_in,
-        checkOut: row.check_out,
+        clockIn: row.check_in || null,
+        clockOut: row.check_out || null,
+        checkIn: row.check_in || null,
+        checkOut: row.check_out || null,
         status: row.status,
     }
 }
@@ -148,7 +171,9 @@ export function fromDbNotification(row) {
         audience: row.audience,
         channel: row.channel,
         recipientCount: row.recipient_count,
-        sentAt: row.sent_at ? new Date(row.sent_at).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '',
+        sentAt: row.sent_at
+            ? new Date(row.sent_at).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+            : '',
     }
 }
 
@@ -159,10 +184,35 @@ export function fromDbMessage(row) {
         receiverId: row.receiver_id,
         content: row.content,
         sentAt: row.sent_at?.split('T')[0] || '',
+        createdAt: row.sent_at || '',
     }
 }
 
-// ── Fetch All Initial Data ────────────────────────────────────────────────────
+export function fromDbGymSettings(row) {
+    if (!row) return DEFAULT_GYM_SETTINGS
+    return {
+        id: row.id,
+        ownerId: row.owner_id,
+        gymName: row.gym_name || DEFAULT_GYM_SETTINGS.gymName,
+        currency: row.currency || DEFAULT_GYM_SETTINGS.currency,
+        logoUrl: row.logo_url || '',
+        theme: row.theme || DEFAULT_GYM_SETTINGS.theme,
+        tiers: Array.isArray(row.tiers) && row.tiers.length ? row.tiers : DEFAULT_GYM_SETTINGS.tiers,
+    }
+}
+
+// ── Link Role Record (Owner pre-created -> Self-registered sync) ──────────────
+
+export async function linkOwnRoleRecord() {
+    if (!isSupabaseConfigured || !supabase) return
+    try {
+        await supabase.rpc('link_own_role_record')
+    } catch {
+        // Ignore if RPC has not been created yet on older schema
+    }
+}
+
+// ── Fetch All Initial / Synced Data ───────────────────────────────────────────
 
 export async function fetchAllData() {
     if (!isSupabaseConfigured || !supabase) return null
@@ -174,11 +224,14 @@ export async function fetchAllData() {
         dietsRes,
         programsRes,
         progressRes,
+        photosRes,
         sessionsRes,
         trainerAttRes,
         clientAttRes,
         notifsRes,
         msgsRes,
+        settingsRes,
+        leaderboardRes,
     ] = await Promise.all([
         supabase.from('members').select('*').order('created_at', { ascending: true }),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
@@ -186,11 +239,14 @@ export async function fetchAllData() {
         supabase.from('diets').select('*'),
         supabase.from('programs').select('*').order('created_at', { ascending: true }),
         supabase.from('progress_logs').select('*').order('date', { ascending: true }),
+        supabase.from('progress_photos').select('*').order('created_at', { ascending: true }),
         supabase.from('sessions').select('*').order('date', { ascending: true }),
         supabase.from('trainer_attendance').select('*').order('date', { ascending: false }),
         supabase.from('client_attendance').select('*').order('date', { ascending: false }),
         supabase.from('notifications').select('*').order('sent_at', { ascending: false }),
         supabase.from('messages').select('*').order('sent_at', { ascending: true }),
+        supabase.from('gym_settings').select('*').limit(1),
+        supabase.rpc('get_leaderboard').then(r => r, () => ({ data: null })),
     ])
 
     const members = (membersRes.data || []).map(fromDbMember)
@@ -205,20 +261,45 @@ export async function fetchAllData() {
         const log = {
             id: row.id,
             date: row.date,
-            weight: Number(row.weight),
-            bmi: Number(row.bmi),
-            bodyFat: Number(row.body_fat),
-            fatFreeWeight: Number(row.fat_free_weight),
+            weight: row.weight != null ? Number(row.weight) : null,
+            bmi: row.bmi != null ? Number(row.bmi) : null,
+            bodyFat: row.body_fat != null ? Number(row.body_fat) : null,
+            fatFreeWeight: row.fat_free_weight != null ? Number(row.fat_free_weight) : null,
             visceralFat: row.visceral_fat,
-            muscleMass: Number(row.muscle_mass),
-            boneMass: Number(row.bone_mass),
-            bodyWater: Number(row.body_water),
+            muscleMass: row.muscle_mass != null ? Number(row.muscle_mass) : null,
+            boneMass: row.bone_mass != null ? Number(row.bone_mass) : null,
+            bodyWater: row.body_water != null ? Number(row.body_water) : null,
             age: row.metabolic_age,
         }
         if (!progressMap.has(row.member_id)) progressMap.set(row.member_id, [])
         progressMap.get(row.member_id).push(log)
     }
     const progressLogs = Array.from(progressMap.entries()).map(([memberId, logs]) => ({ memberId, logs }))
+
+    // Group progress_photos by memberId
+    const progressPhotos = {}
+    for (const row of photosRes.data || []) {
+        if (!progressPhotos[row.member_id]) progressPhotos[row.member_id] = []
+        progressPhotos[row.member_id].push({
+            id: row.id,
+            memberId: row.member_id,
+            url: row.photo_url,
+            caption: row.caption || '',
+            date: row.taken_at || row.created_at?.split('T')[0] || '',
+        })
+    }
+
+    const leaderboard = Array.isArray(leaderboardRes?.data) && leaderboardRes.data.length > 0
+        ? leaderboardRes.data.map(r => ({
+            id: r.id,
+            profileId: r.profile_id || null,
+            name: r.name,
+            points: r.points ?? 0,
+            streak: r.streak ?? 0,
+            totalWorkouts: r.total_workouts ?? 0,
+            badges: r.badges || [],
+        }))
+        : members
 
     return {
         members,
@@ -227,18 +308,54 @@ export async function fetchAllData() {
             id: w.id,
             memberId: w.member_id,
             trainerId: w.trainer_id,
+            programId: w.program_id || null,
             name: w.name,
             day: w.day,
             exercises: w.exercises || [],
         })),
         diets: (dietsRes.data || []).map(fromDbDiet),
-        programs: programsRes.data || [],
+        programs: (programsRes.data || []).map(p => ({
+            ...p,
+            createdAt: p.created_at?.split('T')[0] || '',
+            days: p.days || [],
+        })),
         progressLogs,
+        progressPhotos,
         sessions: (sessionsRes.data || []).map(fromDbSession),
         trainerAttendance: (trainerAttRes.data || []).map(fromDbTrainerAttendance),
         clientAttendance: (clientAttRes.data || []).map(fromDbClientAttendance),
         notifications: (notifsRes.data || []).map(fromDbNotification),
         messages: (msgsRes.data || []).map(fromDbMessage),
+        settings: fromDbGymSettings(settingsRes.data?.[0]),
+        leaderboard,
+    }
+}
+
+// ── Realtime Subscription ─────────────────────────────────────────────────────
+
+export function subscribeToRealtimeChanges(onChange) {
+    if (!isSupabaseConfigured || !supabase) return () => {}
+
+    const tables = [
+        'members', 'trainers', 'programs', 'workouts', 'diets',
+        'sessions', 'progress_logs', 'progress_photos',
+        'client_attendance', 'trainer_attendance',
+        'notifications', 'messages', 'gym_settings',
+    ]
+
+    let channel = supabase.channel('forge-realtime-sync')
+    for (const table of tables) {
+        channel = channel.on(
+            'postgres_changes',
+            { event: '*', schema: 'public', table },
+            () => onChange(table)
+        )
+    }
+
+    channel.subscribe()
+
+    return () => {
+        supabase.removeChannel(channel)
     }
 }
 
@@ -258,12 +375,24 @@ export const db = {
         if (payload.email !== undefined) patch.email = payload.email
         if (payload.phone !== undefined) patch.phone = payload.phone
         if (payload.age !== undefined) patch.age = Number(payload.age)
+        if (payload.dob !== undefined) patch.dob = payload.dob || null
         if (payload.weight !== undefined) patch.weight = Number(payload.weight)
         if (payload.height !== undefined) patch.height = Number(payload.height)
+        if (payload.bmi !== undefined) patch.bmi = payload.bmi != null ? Number(payload.bmi) : null
+        if (payload.bodyFat !== undefined) patch.body_fat = payload.bodyFat != null ? Number(payload.bodyFat) : null
+        if (payload.fatFreeWeight !== undefined) patch.fat_free_weight = payload.fatFreeWeight != null ? Number(payload.fatFreeWeight) : null
+        if (payload.visceralFat !== undefined) patch.visceral_fat = payload.visceralFat != null ? Number(payload.visceralFat) : null
+        if (payload.muscleMass !== undefined) patch.muscle_mass = payload.muscleMass != null ? Number(payload.muscleMass) : null
+        if (payload.boneMass !== undefined) patch.bone_mass = payload.boneMass != null ? Number(payload.boneMass) : null
+        if (payload.bodyWater !== undefined) patch.body_water = payload.bodyWater != null ? Number(payload.bodyWater) : null
         if (payload.goal !== undefined) patch.goal = payload.goal
         if (payload.membershipType !== undefined) patch.membership_type = payload.membershipType
+        if (payload.planId !== undefined) patch.plan_id = payload.planId || null
+        if (payload.discount !== undefined) patch.discount = Number(payload.discount ?? 0)
+        if (payload.assignedProgramId !== undefined) patch.assigned_program_id = isUuid(payload.assignedProgramId) ? payload.assignedProgramId : null
         if (payload.trainerId !== undefined) patch.trainer_id = isUuid(payload.trainerId) ? payload.trainerId : null
         if (payload.status !== undefined) patch.status = payload.status
+        if (payload.joinDate !== undefined) patch.join_date = payload.joinDate
         if (payload.expiryDate !== undefined) patch.expiry_date = payload.expiryDate
         if (payload.amountPaid !== undefined) patch.amount_paid = Number(payload.amountPaid)
         if (payload.points !== undefined) patch.points = Number(payload.points)
@@ -271,6 +400,7 @@ export const db = {
         if (payload.totalWorkouts !== undefined) patch.total_workouts = Number(payload.totalWorkouts)
         if (payload.badges !== undefined) patch.badges = payload.badges
 
+        if (Object.keys(patch).length === 0) return
         const { error } = await supabase.from('members').update(patch).eq('id', payload.id)
         if (error) console.error('Supabase updateMember error:', error.message)
     },
@@ -305,6 +435,7 @@ export const db = {
         if (payload.rating !== undefined) patch.rating = Number(payload.rating)
         if (payload.certifications !== undefined) patch.certifications = payload.certifications
         if (payload.status !== undefined) patch.status = payload.status
+        if (payload.sessionsThisMonth !== undefined) patch.sessions_this_month = Number(payload.sessionsThisMonth)
         const { error } = await supabase.from('trainers').update(patch).eq('id', payload.id)
         if (error) console.error('Supabase updateTrainer error:', error.message)
     },
@@ -341,9 +472,31 @@ export const db = {
         if (error) console.error('Supabase deleteProgram error:', error.message)
     },
 
+    async syncMemberProgramWorkouts(memberId, trainerId, program) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId) || !program) return
+        const { error: delErr } = await supabase.from('workouts').delete().eq('member_id', memberId)
+        if (delErr) console.error('Supabase clear workouts error:', delErr.message)
+
+        const workouts = programToMemberWorkouts(program, memberId, isUuid(trainerId) ? trainerId : null)
+        if (!workouts.length) return
+
+        const rows = workouts.map(w => ({
+            id: w.id,
+            member_id: w.memberId,
+            trainer_id: isUuid(w.trainerId) ? w.trainerId : null,
+            program_id: isUuid(w.programId) ? w.programId : null,
+            name: w.name,
+            day: w.day,
+            exercises: w.exercises,
+        }))
+        const { error: insErr } = await supabase.from('workouts').insert(rows)
+        if (insErr) console.error('Supabase insert workouts error:', insErr.message)
+    },
+
     async addProgressLog(memberId, log) {
         if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
         const { error } = await supabase.from('progress_logs').insert({
+            ...(isUuid(log.id) ? { id: log.id } : {}),
             member_id: memberId,
             date: log.date || new Date().toISOString().split('T')[0],
             weight: log.weight ?? null,
@@ -357,6 +510,24 @@ export const db = {
             metabolic_age: log.age ?? null,
         })
         if (error) console.error('Supabase addProgressLog error:', error.message)
+    },
+
+    async addProgressPhoto(memberId, photo) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
+        const { error } = await supabase.from('progress_photos').insert({
+            ...(isUuid(photo.id) ? { id: photo.id } : {}),
+            member_id: memberId,
+            photo_url: photo.url,
+            caption: photo.caption || null,
+            taken_at: photo.date || new Date().toISOString().split('T')[0],
+        })
+        if (error) console.error('Supabase addProgressPhoto error:', error.message)
+    },
+
+    async deleteProgressPhoto(photoId) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(photoId)) return
+        const { error } = await supabase.from('progress_photos').delete().eq('id', photoId)
+        if (error) console.error('Supabase deleteProgressPhoto error:', error.message)
     },
 
     async saveDietPlan(diet) {
@@ -399,6 +570,7 @@ export const db = {
     async addClientAttendance(record) {
         if (!isSupabaseConfigured || !supabase || !isUuid(record.memberId)) return
         const { error } = await supabase.from('client_attendance').insert({
+            ...(isUuid(record.id) ? { id: record.id } : {}),
             member_id: record.memberId,
             member_name: record.memberName,
             date: record.date,
@@ -413,8 +585,8 @@ export const db = {
         const { error } = await supabase.from('trainer_attendance').upsert({
             trainer_id: record.trainerId,
             date: record.date,
-            check_in: record.checkIn || null,
-            check_out: record.checkOut || null,
+            check_in: record.clockIn ?? record.checkIn ?? null,
+            check_out: record.clockOut ?? record.checkOut ?? null,
             status: record.status || 'Present',
         }, { onConflict: 'trainer_id,date' })
         if (error) console.error('Supabase upsertTrainerAttendance error:', error.message)
@@ -429,6 +601,7 @@ export const db = {
     async addNotification(notif) {
         if (!isSupabaseConfigured || !supabase) return
         const { error } = await supabase.from('notifications').insert({
+            ...(isUuid(notif.id) ? { id: notif.id } : {}),
             title: notif.title,
             message: notif.message,
             audience: notif.audience || 'all',
@@ -442,10 +615,25 @@ export const db = {
         if (!isSupabaseConfigured || !supabase) return
         if (!isUuid(msg.senderId) || !isUuid(msg.receiverId)) return
         const { error } = await supabase.from('messages').insert({
+            ...(isUuid(msg.id) ? { id: msg.id } : {}),
             sender_id: msg.senderId,
             receiver_id: msg.receiverId,
             content: msg.content,
         })
         if (error) console.error('Supabase addMessage error:', error.message)
+    },
+
+    async saveGymSettings(settings, ownerId) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(ownerId)) return
+        const { error } = await supabase.from('gym_settings').upsert({
+            owner_id: ownerId,
+            gym_name: settings.gymName || DEFAULT_GYM_SETTINGS.gymName,
+            currency: settings.currency || DEFAULT_GYM_SETTINGS.currency,
+            logo_url: settings.logoUrl || null,
+            theme: settings.theme || 'dark',
+            tiers: settings.tiers || DEFAULT_GYM_SETTINGS.tiers,
+            updated_at: new Date().toISOString(),
+        }, { onConflict: 'owner_id' })
+        if (error) console.error('Supabase saveGymSettings error:', error.message)
     },
 }

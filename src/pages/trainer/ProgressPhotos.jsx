@@ -2,20 +2,21 @@ import { useState, useRef } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { Camera, Upload, X, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { getInitials } from '../../utils/helpers'
+import { getInitials, generateUuid, findCurrentTrainer } from '../../utils/helpers'
 
 export default function ProgressPhotos() {
-    const { state } = useApp()
+    const { state, dispatch } = useApp()
     const { user } = useAuth()
-    const trainerData = state.trainers.find(t => t.id === user?.id) || state.trainers[0]
+    const trainerData = findCurrentTrainer(state.trainers, user)
     const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
 
     // Only PT clients for this page
     const ptClients = myClients.filter(c => c.membershipType === 'pt')
 
-    // photos: { [memberId]: [{ id, url, date }] } — resets on refresh, replaced by API when DB is ready
-    const [photos, setPhotos] = useState({})
-    const [selectedClientId, setSelectedClientId] = useState(ptClients[0]?.id ?? null)
+    const photos = state.progressPhotos || {}
+    const [selectedId, setSelectedId] = useState(null)
+    const selectedClientId = ptClients.some(c => c.id === selectedId) ? selectedId : (ptClients[0]?.id ?? null)
+    const setSelectedClientId = setSelectedId
     const [lightbox, setLightbox] = useState(null) // { clientId, index }
     const fileRef = useRef(null)
 
@@ -26,14 +27,16 @@ export default function ProgressPhotos() {
             const reader = new FileReader()
             reader.onload = ev => {
                 const newPhoto = {
-                    id: `ph-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+                    id: generateUuid(),
+                    memberId: selectedClientId,
                     url: ev.target.result,
+                    caption: '',
                     date: new Date().toISOString().split('T')[0],
                 }
-                setPhotos(prev => ({
-                    ...prev,
-                    [selectedClientId]: [...(prev[selectedClientId] ?? []), newPhoto],
-                }))
+                dispatch({
+                    type: 'ADD_PROGRESS_PHOTO',
+                    payload: { memberId: selectedClientId, photo: newPhoto },
+                })
             }
             reader.readAsDataURL(file)
         })
@@ -41,10 +44,10 @@ export default function ProgressPhotos() {
     }
 
     function removePhoto(clientId, photoId) {
-        setPhotos(prev => ({
-            ...prev,
-            [clientId]: (prev[clientId] ?? []).filter(p => p.id !== photoId),
-        }))
+        dispatch({
+            type: 'DELETE_PROGRESS_PHOTO',
+            payload: { memberId: clientId, photoId },
+        })
     }
 
     const clientPhotos = photos[selectedClientId] ?? []

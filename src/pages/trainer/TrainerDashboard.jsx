@@ -1,9 +1,10 @@
 import React, { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { CalendarDays, CalendarCheck } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
-import { getInitials } from '../../utils/helpers'
+import { getInitials, generateUuid, findCurrentTrainer } from '../../utils/helpers'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
 import './TrainerDashboard.css'
@@ -26,8 +27,9 @@ function fmt12(t) {
 export default function TrainerDashboard() {
     const { state, dispatch } = useApp()
     const { user }            = useAuth()
+    const navigate            = useNavigate()
 
-    const trainerData = state.trainers.find(t => t.id === user?.id) || state.trainers[0]
+    const trainerData = findCurrentTrainer(state.trainers, user)
     const myClients   = state.members.filter(m => m.trainerId === trainerData?.id)
     const ptClients   = myClients.filter(m => m.membershipType === 'pt')
     const clientCount = myClients.length
@@ -36,6 +38,9 @@ export default function TrainerDashboard() {
     const today         = todayISO()
     const todaysSessions = (state.sessions || []).filter(
         s => s.trainerId === trainerData?.id && s.date === today && s.status !== 'Cancelled'
+    )
+    const pendingSessions = (state.sessions || []).filter(
+        s => s.trainerId === trainerData?.id && s.status === 'Pending'
     )
 
     // ── Attendance ───────────────────────────────────────────────────────────
@@ -60,11 +65,13 @@ export default function TrainerDashboard() {
 
     // ── Handlers ─────────────────────────────────────────────────────────────
     function handleBookSession(form) {
+        if (!trainerData) return
         dispatch({
             type: 'ADD_SESSION',
             payload: {
-                id:         `session-${Date.now()}`,
+                id:         generateUuid(),
                 trainerId:  trainerData.id,
+                memberId:   form.clientId || form.memberId || null,
                 ...form,
                 status: 'Confirmed',
             }
@@ -72,13 +79,15 @@ export default function TrainerDashboard() {
     }
 
     function handleClockIn() {
+        if (!trainerData) return
         dispatch({
             type: 'ADD_TRAINER_ATTENDANCE',
-            payload: { id: `ta-${Date.now()}`, trainerId: trainerData.id, date: today, clockIn: nowTime(), clockOut: null }
+            payload: { id: generateUuid(), trainerId: trainerData.id, date: today, clockIn: nowTime(), clockOut: null }
         })
     }
 
     function handleClockOut() {
+        if (!trainerData) return
         dispatch({
             type: 'ADD_TRAINER_ATTENDANCE',
             payload: { ...(trainerRecord || {}), trainerId: trainerData.id, date: today, clockOut: nowTime() }
@@ -86,6 +95,7 @@ export default function TrainerDashboard() {
     }
 
     function handleMarkClientAttendance(member) {
+        if (!trainerData) return
         // Prevent double-marking same client on same day
         const alreadyMarked = (state.clientAttendance || []).some(
             r => r.memberId === member.id && r.date === today
@@ -94,7 +104,7 @@ export default function TrainerDashboard() {
         dispatch({
             type: 'ADD_CLIENT_ATTENDANCE',
             payload: {
-                id: `ca-${Date.now()}`, memberId: member.id, memberName: member.name,
+                id: generateUuid(), memberId: member.id, memberName: member.name,
                 date: today, time: nowTime(), markedBy: trainerData.id,
             }
         })
@@ -151,7 +161,7 @@ export default function TrainerDashboard() {
                             <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>My Client Roster</h3>
                             <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                                 <span className="tag tag-success">★ {clientCount} clients</span>
-                                <button className="btn btn-ghost btn-sm">View All →</button>
+                                <button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/clients')}>View All →</button>
                             </div>
                         </div>
                         {clientRoster.length > 0 ? (
@@ -175,7 +185,7 @@ export default function TrainerDashboard() {
                                         </div>
                                         <span style={{ fontSize: 'var(--text-sm)', color: c.progress.includes('↑') ? 'var(--success)' : c.progress.includes('↓') ? 'var(--accent)' : 'var(--text-muted)' }}>{c.progress}</span>
                                         <span className="tag" style={{ background: `${c.statusColor}22`, color: c.statusColor }}>{c.status}</span>
-                                        <button className="btn btn-secondary btn-sm" style={{ fontSize: 10, padding: '4px 8px' }}>{c.status === 'At Risk' ? 'Follow Up' : 'Edit Plan'}</button>
+                                        <button className="btn btn-secondary btn-sm" style={{ fontSize: 10, padding: '4px 8px' }} onClick={() => navigate('/trainer/clients')}>{c.status === 'At Risk' ? 'Follow Up' : 'Edit Plan'}</button>
                                     </div>
                                 ))}
                             </div>
@@ -197,7 +207,7 @@ export default function TrainerDashboard() {
                                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{myClients[0].name} — {myClients[0].goal}</p>
                                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Assigned by you · {myClients[0].totalWorkouts} workouts done</p>
                                     </div>
-                                    <button className="btn btn-primary btn-sm" style={{ fontSize: 10 }}>Edit</button>
+                                    <button className="btn btn-primary btn-sm" style={{ fontSize: 10 }} onClick={() => navigate('/trainer/workout-builder')}>Edit</button>
                                 </div>
                             ) : (
                                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No assignments today.</p>
@@ -214,7 +224,7 @@ export default function TrainerDashboard() {
                                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{ptClients[0].name} — {ptClients[0].goal} Plan</p>
                                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>2,500 kcal · High Protein</p>
                                     </div>
-                                    <button className="btn btn-primary btn-sm" style={{ fontSize: 10 }}>Edit</button>
+                                    <button className="btn btn-primary btn-sm" style={{ fontSize: 10 }} onClick={() => navigate('/trainer/diet-builder')}>Edit</button>
                                 </div>
                             ) : (
                                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No PT clients for diet charts.</p>
@@ -270,18 +280,48 @@ export default function TrainerDashboard() {
                         </div>
                     </div>
 
+                    {/* Pending Member Requests */}
+                    {pendingSessions.length > 0 && (
+                        <div className="card-flat">
+                            <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-3)' }}>Session Requests ({pendingSessions.length})</h3>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                                {pendingSessions.slice(0, 4).map(s => (
+                                    <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)' }}>
+                                            <strong>{s.clientName}</strong>
+                                            <span style={{ color: 'var(--text-muted)' }}>{s.date} · {s.timeFrom}</span>
+                                        </div>
+                                        <div style={{ display: 'flex', gap: 6 }}>
+                                            <button className="btn btn-primary btn-sm" style={{ fontSize: 10, padding: '3px 8px' }} onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
+                                            <button className="btn btn-secondary btn-sm" style={{ fontSize: 10, padding: '3px 8px' }} onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Decline</button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    )}
+
                     {/* Messages */}
                     <div className="card-flat">
-                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-3)' }}>Messages</h3>
-                        {myClients.length > 0 ? (
-                            <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
-                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                                    {myClients[0].name.split(' ')[0]} {myClients[0].name.split(' ').pop()[0]}. — "Should I do cardio after today's session?"
-                                </p>
-                            </div>
-                        ) : (
-                            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No messages yet.</p>
-                        )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
+                            <h3 style={{ fontWeight: 700 }}>Messages</h3>
+                            <button className="btn btn-ghost btn-sm" style={{ fontSize: 10 }} onClick={() => navigate('/trainer/messages')}>Open Chat →</button>
+                        </div>
+                        {(() => {
+                            const trainerProfileId = trainerData?.profileId || user?.id
+                            const recentMsgs = state.messages
+                                .filter(m => m.receiverId === trainerProfileId || m.senderId === trainerProfileId || m.receiverId === trainerData?.id || m.senderId === trainerData?.id)
+                            const latest = recentMsgs[recentMsgs.length - 1]
+                            const senderMember = latest && state.members.find(m => m.profileId === latest.senderId || m.id === latest.senderId)
+                            return latest ? (
+                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', cursor: 'pointer' }} onClick={() => navigate('/trainer/messages')}>
+                                    <p style={{ fontSize: 'var(--text-xs)', fontWeight: 700, marginBottom: 2 }}>{senderMember?.name || 'Client'}</p>
+                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>"{latest.content}"</p>
+                                </div>
+                            ) : (
+                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No messages yet.</p>
+                            )
+                        })()}
                     </div>
                 </div>
             </div>

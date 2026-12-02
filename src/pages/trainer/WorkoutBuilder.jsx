@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
+import { generateUuid } from '../../utils/helpers'
 import { Plus, Trash2, Save, Dumbbell, ChevronDown, ChevronUp, Search, X, Minus, Calendar, Eye } from 'lucide-react'
 import Modal from '../../components/Modal'
 
@@ -257,7 +258,7 @@ export default function WorkoutBuilder() {
         dispatch({
             type: 'ADD_PROGRAM',
             payload: {
-                id: `program-${uid()}`,
+                id: generateUuid(),
                 name: programName.trim(),
                 createdAt: new Date().toISOString().split('T')[0],
                 days,

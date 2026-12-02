@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
 import { TrendingDown, TrendingUp, Activity, Scale } from 'lucide-react'
-import { formatDate } from '../../utils/helpers'
+import { formatDate, findCurrentMember } from '../../utils/helpers'
 
 const METRICS = [
     { key: 'weight', label: 'Weight', unit: 'kg', color: '#F59E0B' },
@@ -18,8 +18,9 @@ export default function MyProgress() {
     const { user } = useAuth()
     const [activeMetric, setActiveMetric] = useState('weight')
 
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
     const entry = state.progressLogs.find(p => p.memberId === memberData?.id)
+    const photos = (state.progressPhotos?.[memberData?.id] || [])
     const logs = useMemo(() => {
         if (!entry?.logs) return []
         return [...entry.logs].sort((a, b) => new Date(a.date) - new Date(b.date))
@@ -165,6 +166,24 @@ export default function MyProgress() {
                         </div>
                     </div>
                 </>
+            )}
+
+            {photos.length > 0 && (
+                <div className="card-flat">
+                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Progress Photos ({photos.length})</h3>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 'var(--space-4)' }}>
+                        {photos.map((photo, idx) => (
+                            <div key={photo.id || idx} style={{ position: 'relative', aspectRatio: '3/4', borderRadius: 'var(--radius-lg)', overflow: 'hidden', border: '1px solid var(--border)' }}>
+                                <img src={photo.url} alt={`Progress ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                {photo.date && (
+                                    <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '6px 10px', background: 'linear-gradient(to top, rgba(0,0,0,0.75), transparent)', fontSize: 10, color: '#fff', fontWeight: 600 }}>
+                                        {formatDate(photo.date)}
+                                    </div>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </div>
             )}
         </div>
     )

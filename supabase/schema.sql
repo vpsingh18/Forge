@@ -1,9 +1,8 @@
 -- =============================================================================
 -- Forge Gym Management — Supabase PostgreSQL Schema & Row-Level Security (RLS)
--- Run this entire script in the Supabase SQL Editor (Dashboard -> SQL Editor).
+-- Safe to re-run in the Supabase SQL Editor (Dashboard -> SQL Editor).
 -- =============================================================================
 
--- Enable UUID generation
 create extension if not exists "pgcrypto";
 
 -- -----------------------------------------------------------------------------
@@ -18,32 +17,6 @@ create table if not exists public.profiles (
     avatar_url text,
     created_at timestamptz not null default now()
 );
-
--- Auto-create profile row when a new auth user signs up (uses user_metadata)
-create or replace function public.handle_new_user()
-returns trigger
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-    insert into public.profiles (id, role, name, email, gym_name)
-    values (
-        new.id,
-        coalesce(new.raw_user_meta_data->>'role', 'member'),
-        coalesce(new.raw_user_meta_data->>'name', split_part(new.email, '@', 1)),
-        new.email,
-        coalesce(new.raw_user_meta_data->>'gym_name', 'Forge Fitness Hub')
-    )
-    on conflict (id) do nothing;
-    return new;
-end;
-$$;
-
-drop trigger if exists on_auth_user_created on auth.users;
-create trigger on_auth_user_created
-    after insert on auth.users
-    for each row execute function public.handle_new_user();
 
 -- Helper function to read current user's role cleanly in RLS policies
 create or replace function public.current_user_role()
@@ -86,10 +59,21 @@ create table if not exists public.members (
     email text unique not null,
     phone text,
     age integer,
+    dob date,
     weight numeric(5,2),
     height numeric(5,2),
+    bmi numeric(4,1),
+    body_fat numeric(4,1),
+    fat_free_weight numeric(5,2),
+    visceral_fat integer,
+    muscle_mass numeric(5,2),
+    bone_mass numeric(4,2),
+    body_water numeric(4,1),
     goal text default 'General Fitness',
     membership_type text not null default 'regular' check (membership_type in ('regular', 'pt')),
+    plan_id text,
+    discount numeric(10,2) default 0,
+    assigned_program_id uuid,
     status text not null default 'active' check (status in ('active', 'expiring', 'expired')),
     join_date date not null default current_date,
     expiry_date date,
@@ -101,8 +85,127 @@ create table if not exists public.members (
     created_at timestamptz not null default now()
 );
 
+-- Ensure columns exist if upgrading from an earlier schema version
+alter table public.members add column if not exists dob date;
+alter table public.members add column if not exists plan_id text;
+alter table public.members add column if not exists discount numeric(10,2) default 0;
+alter table public.members add column if not exists assigned_program_id uuid;
+alter table public.members add column if not exists bmi numeric(4,1);
+alter table public.members add column if not exists body_fat numeric(4,1);
+alter table public.members add column if not exists fat_free_weight numeric(5,2);
+alter table public.members add column if not exists visceral_fat integer;
+alter table public.members add column if not exists muscle_mass numeric(5,2);
+alter table public.members add column if not exists bone_mass numeric(4,2);
+alter table public.members add column if not exists body_water numeric(4,1);
+
 create index if not exists idx_members_trainer on public.members(trainer_id);
 create index if not exists idx_members_expiry on public.members(expiry_date);
+
+-- Auto-create profile row AND link/create trainer or member row when a user signs up
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_role text := coalesce(new.raw_user_meta_data->>'role', 'member');
+    v_name text := coalesce(new.raw_user_meta_data->>'name', split_part(new.email, '@', 1));
+    v_gym  text := coalesce(new.raw_user_meta_data->>'gym_name', 'Forge Fitness Hub');
+begin
+    insert into public.profiles (id, role, name, email, gym_name)
+    values (new.id, v_role, v_name, new.email, v_gym)
+    on conflict (id) do nothing;
+
+    if v_role = 'trainer' then
+        insert into public.trainers (profile_id, name, email, specialization, status, join_date)
+        values (new.id, v_name, new.email, 'General Conditioning', 'active', current_date)
+        on conflict (email) do update
+            set profile_id = coalesce(public.trainers.profile_id, excluded.profile_id);
+    elsif v_role = 'member' then
+        insert into public.members (profile_id, name, email, membership_type, status, join_date, amount_paid)
+        values (new.id, v_name, new.email, 'regular', 'active', current_date, 0)
+        on conflict (email) do update
+            set profile_id = coalesce(public.members.profile_id, excluded.profile_id);
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+    after insert on auth.users
+    for each row execute function public.handle_new_user();
+
+-- Idempotent RPC so existing users or owner-precreated members/trainers link on login
+create or replace function public.link_own_role_record()
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_uid   uuid := auth.uid();
+    v_prof  record;
+begin
+    if v_uid is null then
+        return;
+    end if;
+
+    select id, role, name, email into v_prof
+    from public.profiles
+    where id = v_uid;
+
+    if not found then
+        return;
+    end if;
+
+    if v_prof.role = 'trainer' then
+        update public.trainers
+        set profile_id = v_uid
+        where profile_id is null and lower(email) = lower(v_prof.email);
+
+        if not exists (select 1 from public.trainers where profile_id = v_uid) then
+            insert into public.trainers (profile_id, name, email, specialization, status, join_date)
+            values (v_uid, v_prof.name, v_prof.email, 'General Conditioning', 'active', current_date)
+            on conflict (email) do update set profile_id = v_uid;
+        end if;
+    elsif v_prof.role = 'member' then
+        update public.members
+        set profile_id = v_uid
+        where profile_id is null and lower(email) = lower(v_prof.email);
+
+        if not exists (select 1 from public.members where profile_id = v_uid) then
+            insert into public.members (profile_id, name, email, membership_type, status, join_date, amount_paid)
+            values (v_uid, v_prof.name, v_prof.email, 'regular', 'active', current_date, 0)
+            on conflict (email) do update set profile_id = v_uid;
+        end if;
+    end if;
+end;
+$$;
+
+-- Safe leaderboard RPC so members see gym rankings without exposing PII (email/phone/fees)
+create or replace function public.get_leaderboard()
+returns table (
+    id uuid,
+    profile_id uuid,
+    name text,
+    points integer,
+    streak integer,
+    total_workouts integer,
+    badges text[]
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select m.id, m.profile_id, m.name, m.points, m.streak, m.total_workouts, m.badges
+    from public.members m
+    where auth.role() = 'authenticated'
+    order by m.points desc;
+$$;
 
 -- -----------------------------------------------------------------------------
 -- 4. Workout Programs & Member Workouts
@@ -121,12 +224,14 @@ create table if not exists public.workouts (
     id uuid primary key default gen_random_uuid(),
     member_id uuid not null references public.members(id) on delete cascade,
     trainer_id uuid references public.trainers(id) on delete set null,
+    program_id uuid,
     name text not null,
     day text,
     exercises jsonb not null default '[]'::jsonb,
     created_at timestamptz not null default now()
 );
 
+alter table public.workouts add column if not exists program_id uuid;
 create index if not exists idx_workouts_member on public.workouts(member_id);
 
 -- -----------------------------------------------------------------------------
@@ -247,7 +352,7 @@ create index if not exists idx_messages_pair on public.messages(sender_id, recei
 create table if not exists public.gym_settings (
     id uuid primary key default gen_random_uuid(),
     owner_id uuid unique references public.profiles(id) on delete cascade,
-    gym_name text not null default 'Iron Peak Gym',
+    gym_name text not null default 'Forge Fitness Hub',
     currency text not null default 'INR (₹)',
     logo_url text,
     theme text not null default 'dark',
@@ -273,69 +378,134 @@ alter table public.notifications enable row level security;
 alter table public.messages enable row level security;
 alter table public.gym_settings enable row level security;
 
--- Profiles: users can read/update own profile; owners can read all
+-- Profiles
+drop policy if exists "profiles_select" on public.profiles;
 create policy "profiles_select" on public.profiles
-    for select using (id = auth.uid() or public.current_user_role() = 'owner');
+    for select using (id = auth.uid() or public.current_user_role() in ('owner', 'trainer'));
+
+drop policy if exists "profiles_update_own" on public.profiles;
 create policy "profiles_update_own" on public.profiles
     for update using (id = auth.uid());
 
 -- Owners: full access to gym tables
+drop policy if exists "owner_all_trainers" on public.trainers;
 create policy "owner_all_trainers" on public.trainers
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_members" on public.members;
 create policy "owner_all_members" on public.members
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_programs" on public.programs;
 create policy "owner_all_programs" on public.programs
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_workouts" on public.workouts;
 create policy "owner_all_workouts" on public.workouts
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_diets" on public.diets;
 create policy "owner_all_diets" on public.diets
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_sessions" on public.sessions;
 create policy "owner_all_sessions" on public.sessions
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_progress_logs" on public.progress_logs;
 create policy "owner_all_progress_logs" on public.progress_logs
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_progress_photos" on public.progress_photos;
 create policy "owner_all_progress_photos" on public.progress_photos
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_client_attendance" on public.client_attendance;
 create policy "owner_all_client_attendance" on public.client_attendance
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_trainer_attendance" on public.trainer_attendance;
 create policy "owner_all_trainer_attendance" on public.trainer_attendance
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_notifications" on public.notifications;
 create policy "owner_all_notifications" on public.notifications
     for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_settings" on public.gym_settings;
 create policy "owner_all_settings" on public.gym_settings
     for all using (public.current_user_role() = 'owner');
 
--- Trainers & Members read policies
+-- Trainers & Members policies
+drop policy if exists "authenticated_read_trainers" on public.trainers;
 create policy "authenticated_read_trainers" on public.trainers
     for select using (auth.role() = 'authenticated');
 
+drop policy if exists "trainer_update_own" on public.trainers;
+create policy "trainer_update_own" on public.trainers
+    for update using (profile_id = auth.uid());
+
+drop policy if exists "trainer_insert_own" on public.trainers;
+create policy "trainer_insert_own" on public.trainers
+    for insert with check (profile_id = auth.uid());
+
+drop policy if exists "member_own_record" on public.members;
 create policy "member_own_record" on public.members
     for select using (
         profile_id = auth.uid()
-        or trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        or public.current_user_role() = 'trainer'
     );
+
+drop policy if exists "member_insert_own" on public.members;
+create policy "member_insert_own" on public.members
+    for insert with check (profile_id = auth.uid());
+
+drop policy if exists "member_update_own" on public.members;
 create policy "member_update_own" on public.members
     for update using (profile_id = auth.uid());
 
--- Trainers manage assigned clients' workouts, diets, progress, sessions, attendance
+drop policy if exists "trainer_update_clients" on public.members;
+create policy "trainer_update_clients" on public.members
+    for update using (
+        public.current_user_role() = 'trainer'
+        and trainer_id in (select id from public.trainers where profile_id = auth.uid())
+    );
+
+-- Programs: trainers can create/read/delete; authenticated members can read assigned programs
+drop policy if exists "trainer_all_programs" on public.programs;
+create policy "trainer_all_programs" on public.programs
+    for all using (public.current_user_role() = 'trainer');
+
+drop policy if exists "authenticated_read_programs" on public.programs;
+create policy "authenticated_read_programs" on public.programs
+    for select using (auth.role() = 'authenticated');
+
+-- Workouts: trainers manage client workouts; members read/update their own workouts
+drop policy if exists "trainer_assigned_workouts" on public.workouts;
 create policy "trainer_assigned_workouts" on public.workouts
     for all using (
-        trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        public.current_user_role() = 'trainer'
         or member_id in (select id from public.members where profile_id = auth.uid())
     );
 
+-- Diets: trainers manage PT client diets; members read their own
+drop policy if exists "trainer_assigned_diets" on public.diets;
 create policy "trainer_assigned_diets" on public.diets
     for all using (
-        trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        public.current_user_role() = 'trainer'
         or member_id in (select id from public.members where profile_id = auth.uid())
     );
 
+-- Sessions: trainers and members involved can read/create/update
+drop policy if exists "trainer_member_sessions" on public.sessions;
 create policy "trainer_member_sessions" on public.sessions
     for all using (
         trainer_id in (select id from public.trainers where profile_id = auth.uid())
         or member_id in (select id from public.members where profile_id = auth.uid())
     );
 
+-- Progress logs & photos
+drop policy if exists "trainer_member_progress_logs" on public.progress_logs;
 create policy "trainer_member_progress_logs" on public.progress_logs
     for all using (
         member_id in (
@@ -345,16 +515,66 @@ create policy "trainer_member_progress_logs" on public.progress_logs
         )
     );
 
+drop policy if exists "trainer_member_progress_photos" on public.progress_photos;
+create policy "trainer_member_progress_photos" on public.progress_photos
+    for all using (
+        member_id in (
+            select id from public.members
+            where profile_id = auth.uid()
+               or trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        )
+    );
+
+-- Attendance
+drop policy if exists "trainer_member_client_attendance" on public.client_attendance;
 create policy "trainer_member_client_attendance" on public.client_attendance
     for all using (
         public.current_user_role() = 'trainer'
         or member_id in (select id from public.members where profile_id = auth.uid())
     );
 
+drop policy if exists "trainer_own_attendance" on public.trainer_attendance;
+create policy "trainer_own_attendance" on public.trainer_attendance
+    for all using (
+        trainer_id in (select id from public.trainers where profile_id = auth.uid())
+    );
+
 -- Messages: sender or receiver can read/insert
+drop policy if exists "messages_own" on public.messages;
 create policy "messages_own" on public.messages
     for all using (sender_id = auth.uid() or receiver_id = auth.uid());
 
--- Notifications: authenticated users can read broadcasts
+-- Notifications & Gym Settings: authenticated users can read
+drop policy if exists "notifications_read_all" on public.notifications;
 create policy "notifications_read_all" on public.notifications
     for select using (auth.role() = 'authenticated');
+
+drop policy if exists "authenticated_read_settings" on public.gym_settings;
+create policy "authenticated_read_settings" on public.gym_settings
+    for select using (auth.role() = 'authenticated');
+
+-- =============================================================================
+-- 11. Enable Supabase Realtime for Cross-Device Sync
+-- =============================================================================
+do $$
+declare
+    tbl text;
+    tables text[] := array[
+        'members', 'trainers', 'programs', 'workouts', 'diets',
+        'sessions', 'progress_logs', 'progress_photos',
+        'client_attendance', 'trainer_attendance',
+        'notifications', 'messages', 'gym_settings'
+    ];
+begin
+    foreach tbl in array tables loop
+        if not exists (
+            select 1
+            from pg_publication_tables
+            where pubname = 'supabase_realtime'
+              and schemaname = 'public'
+              and tablename = tbl
+        ) then
+            execute format('alter publication supabase_realtime add table public.%I', tbl);
+        end if;
+    end loop;
+end $$;

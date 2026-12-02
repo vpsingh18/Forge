@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
+import { findCurrentMember } from '../../utils/helpers'
 import { CheckCircle2 } from 'lucide-react'
 
 export default function DietPlan() {
@@ -8,7 +9,7 @@ export default function DietPlan() {
     const { user } = useAuth()
     const [checkedMeals, setCheckedMeals] = useState({})
 
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
 
     // Only PT members see diet plan
     if (memberData?.membershipType !== 'pt' && user?.membershipType !== 'pt') {
@@ -26,7 +27,7 @@ export default function DietPlan() {
         )
     }
 
-    const plan = state.diets.find(d => d.memberId === memberData?.id) || state.diets[0]
+    const plan = state.diets.find(d => d.memberId === memberData?.id)
 
     if (!plan) {
         return (

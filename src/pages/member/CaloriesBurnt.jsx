@@ -1,12 +1,12 @@
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { calculateCalories, calculateTotalCalories } from '../../utils/helpers'
+import { calculateCalories, calculateTotalCalories, findCurrentMember } from '../../utils/helpers'
 import { Flame } from 'lucide-react'
 
 export default function CaloriesBurnt() {
     const { state } = useApp()
     const { user } = useAuth()
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
 
     const totalCalories = workouts.reduce((sum, w) => sum + calculateTotalCalories(w.exercises, memberData?.weight || 75), 0)
@@ -46,7 +46,7 @@ export default function CaloriesBurnt() {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                             {workout.exercises.map(ex => {
                                 const cals = calculateCalories(ex.name, memberData?.weight || 75, ex.duration || 10)
-                                const pct = Math.round((cals / planTotal) * 100)
+                                const pct = planTotal > 0 ? Math.round((cals / planTotal) * 100) : 0
                                 return (
                                     <div key={ex.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                         <div style={{ width: 120, fontSize: 'var(--text-sm)', fontWeight: 600, flexShrink: 0 }}>{ex.name}</div>

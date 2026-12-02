@@ -1,39 +1,38 @@
 import { useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
+import { useApp } from '../../context/AppContext'
+import { DEFAULT_GYM_SETTINGS } from '../../utils/helpers'
 import { Save, CheckCircle2, Plus, Trash2 } from 'lucide-react'
-
-const STORAGE_KEY = 'forge_settings'
-
-function loadSettings(defaultGymName) {
-    try {
-        const raw = localStorage.getItem(STORAGE_KEY)
-        if (raw) return JSON.parse(raw)
-    } catch {
-        // ignore storage errors
-    }
-    return {
-        gymName: defaultGymName || 'Iron Peak Gym',
-        currency: 'INR (₹)',
-        logoUrl: '',
-        theme: 'dark',
-        tiers: [
-            { id: 1, name: 'Basic', price: '1500', features: 'Access to gym equipment' },
-            { id: 2, name: 'Standard', price: '2500', features: 'Equipment + Group Classes' },
-            { id: 3, name: 'Premium (PT)', price: '6000', features: 'All access + Personal Trainer' }
-        ]
-    }
-}
 
 export default function Settings() {
     const { user } = useAuth()
-    const initial = loadSettings(user?.gymName)
+    const { state, dispatch } = useApp()
+    const current = state.settings || DEFAULT_GYM_SETTINGS
 
-    const [gymName, setGymName] = useState(initial.gymName)
-    const [currency, setCurrency] = useState(initial.currency)
-    const [logoUrl, setLogoUrl] = useState(initial.logoUrl || '')
-    const [theme, setTheme] = useState(initial.theme || 'dark')
-    const [tiers, setTiers] = useState(initial.tiers)
+    const [draft, setDraft] = useState(null)
     const [savedToast, setSavedToast] = useState(false)
+
+    const active = draft ?? {
+        gymName: current.gymName || user?.gymName || DEFAULT_GYM_SETTINGS.gymName,
+        currency: current.currency || DEFAULT_GYM_SETTINGS.currency,
+        logoUrl: current.logoUrl || '',
+        theme: current.theme || 'dark',
+        tiers: Array.isArray(current.tiers) ? current.tiers : DEFAULT_GYM_SETTINGS.tiers,
+    }
+    const { gymName, currency, logoUrl, theme, tiers } = active
+
+    const updateDraft = (patch) => setDraft(prev => ({ ...(prev ?? active), ...patch }))
+    const setGymName = (v) => updateDraft({ gymName: v })
+    const setCurrency = (v) => updateDraft({ currency: v })
+    const setLogoUrl = (v) => updateDraft({ logoUrl: v })
+    const setTheme = (v) => updateDraft({ theme: v })
+    const setTiers = (updater) => {
+        setDraft(prev => {
+            const base = prev ?? active
+            const nextTiers = typeof updater === 'function' ? updater(base.tiers) : updater
+            return { ...base, tiers: nextTiers }
+        })
+    }
 
     const handleAddTier = () => {
         setTiers(prev => [
@@ -50,12 +49,9 @@ export default function Settings() {
     const handleSave = (e) => {
         e.preventDefault()
         const payload = { gymName, currency, logoUrl, theme, tiers }
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(payload))
-        } catch {
-            // ignore storage errors
-        }
+        dispatch({ type: 'SAVE_SETTINGS', payload })
         document.documentElement.setAttribute('data-theme', theme)
+        setDraft(null)
         setSavedToast(true)
         setTimeout(() => setSavedToast(false), 2500)
     }

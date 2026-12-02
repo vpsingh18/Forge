@@ -1,15 +1,19 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, getInitials, formatDate, daysUntil } from '../../utils/helpers'
+import { formatCurrency, getInitials, formatDate, daysUntil, generateUuid } from '../../utils/helpers'
+import { membershipPlans } from '../../data/plans'
 import { Bell } from 'lucide-react'
 
 export default function Renewals() {
-    const { state } = useApp()
+    const { state, dispatch } = useApp()
     const { members } = state
 
     const [activeTab, setActiveTab] = useState('expiring')
     const [search, setSearch] = useState('')
     const [notifyModal, setNotifyModal] = useState(null)
+    const [reminderChannel, setReminderChannel] = useState('WhatsApp + SMS')
+    const [reminderMessage, setReminderMessage] = useState('')
+    const [sentToast, setSentToast] = useState(false)
 
     // Data partitioning
     const expiringSoon = useMemo(() => {
@@ -30,17 +34,45 @@ export default function Renewals() {
     const totalExpiringAmount = expiringSoon.reduce((s, m) => s + (m.amountPaid || 0), 0)
     const totalOverdueAmount = overdue.reduce((s, m) => s + (m.amountPaid || 0), 0)
 
-    const handleRemindAll = () => {
-        setNotifyModal(activeTab)
+    const openReminderModal = (target) => {
+        const isOverdue = target === 'overdue' || target?.status === 'expired'
+        setReminderMessage(
+            isOverdue
+                ? `Hi ${typeof target === 'object' ? target.name : '{name}'}, your gym membership at Forge Fitness is overdue. Please clear your dues to continue your fitness journey!`
+                : `Hi ${typeof target === 'object' ? target.name : '{name}'}, your gym membership at Forge Fitness is expiring soon. Renew now to maintain your streak!`
+        )
+        setNotifyModal(target)
     }
 
-    const handleRemindSingle = (member) => {
-        setNotifyModal(member)
+    const handleRemindAll = () => openReminderModal(activeTab)
+    const handleRemindSingle = (member) => openReminderModal(member)
+
+    const handleSendReminder = () => {
+        const recipientCount =
+            notifyModal === 'expiring' ? expiringSoon.length :
+            notifyModal === 'overdue' ? overdue.length : 1
+        dispatch({
+            type: 'ADD_NOTIFICATION',
+            payload: {
+                id: generateUuid(),
+                title: notifyModal === 'overdue' || notifyModal?.status === 'expired'
+                    ? 'Membership Overdue Reminder'
+                    : 'Membership Renewal Reminder',
+                message: reminderMessage.trim(),
+                audience: 'expiring',
+                channel: reminderChannel,
+                recipientCount,
+                sentAt: new Date().toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+            }
+        })
+        setNotifyModal(null)
+        setSentToast(true)
+        setTimeout(() => setSentToast(false), 2500)
     }
 
     return (
         <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="od-header">
+            <div className="od-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <div>
                     <h1 className="od-title">
                         <span className="font-mono" style={{ fontWeight: 800 }}>MEMBERSHIP</span>{' '}
@@ -48,6 +80,9 @@ export default function Renewals() {
                     </h1>
                     <p className="od-sub">Manage expiring and overdue accounts</p>
                 </div>
+                {sentToast && (
+                    <span className="tag tag-success">✓ Reminder sent</span>
+                )}
             </div>
 
             <div className="grid-stats">
@@ -109,7 +144,9 @@ export default function Renewals() {
                                                 <span style={{ fontWeight: 600 }}>{m.name}</span>
                                             </div>
                                         </td>
-                                        <td style={{ color: 'var(--text-muted)' }}>{m.plan} ({m.membershipType})</td>
+                                        <td style={{ color: 'var(--text-muted)' }}>
+                                            {(membershipPlans.find(p => p.id === m.planId)?.name || (m.membershipType === 'pt' ? 'PT' : 'Standard'))} ({m.membershipType})
+                                        </td>
                                         <td style={{ fontFamily: 'var(--font-mono)' }}>{formatDate(m.expiryDate)}</td>
                                         <td>
                                             <span className={`tag ${isOverdue ? 'tag-danger' : 'tag-warning'}`}>
@@ -151,23 +188,19 @@ export default function Renewals() {
                             </p>
                             <div className="rev-fg">
                                 <label className="rev-fg-label">Channel</label>
-                                <select className="rev-fg-input">
+                                <select className="rev-fg-input" value={reminderChannel} onChange={e => setReminderChannel(e.target.value)}>
                                     <option>WhatsApp + SMS</option>
                                     <option>Push Notification</option>
                                 </select>
                             </div>
                             <div className="rev-fg">
                                 <label className="rev-fg-label">Message</label>
-                                <textarea className="rev-fg-input" rows={4} defaultValue={
-                                    notifyModal === 'overdue' || notifyModal?.status === 'expired' 
-                                    ? `Hi {name}, your gym membership at Forge Fitness is overdue. Please clear your dues to continue your fitness journey!`
-                                    : `Hi {name}, your gym membership at Forge Fitness is expiring soon. Renew now to maintain your streak!`
-                                } />
+                                <textarea className="rev-fg-input" rows={4} value={reminderMessage} onChange={e => setReminderMessage(e.target.value)} />
                             </div>
                         </div>
                         <div className="rev-modal-foot">
                             <button className="btn btn-secondary btn-sm" onClick={() => setNotifyModal(null)}>Cancel</button>
-                            <button className="btn btn-primary btn-sm" onClick={() => setNotifyModal(null)}>Send Reminder</button>
+                            <button className="btn btn-primary btn-sm" onClick={handleSendReminder}>Send Reminder</button>
                         </div>
                     </div>
                 </div>

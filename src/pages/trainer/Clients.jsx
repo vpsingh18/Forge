@@ -2,14 +2,15 @@ import { useState } from 'react'
 import { Save, Pencil, Dumbbell, ChevronDown, ChevronUp, CheckCircle2, Calendar } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getInitials, formatDate, BADGES } from '../../utils/helpers'
+import { getInitials, formatDate, BADGES, findCurrentTrainer } from '../../utils/helpers'
 import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
 
 export default function Clients() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
-    const myClients = state.members.filter(m => m.trainerId === user?.id)
+    const trainerData = findCurrentTrainer(state.trainers, user)
+    const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
 
     // ── Body composition edit state ──
     const [editingClient, setEditingClient] = useState(null)
@@ -87,9 +88,15 @@ export default function Clients() {
 
     function handleAssignProgram() {
         if (!selectedProgId) return
+        const program = state.programs.find(p => p.id === selectedProgId)
+        if (!program) return
         dispatch({
-            type: 'UPDATE_MEMBER',
-            payload: { id: programClient.id, assignedProgramId: selectedProgId }
+            type: 'ASSIGN_PROGRAM_TO_MEMBER',
+            payload: {
+                memberId: programClient.id,
+                trainerId: trainerData?.id || null,
+                program,
+            }
         })
         setAssignSaved(true)
         setTimeout(closeProgramModal, 800)

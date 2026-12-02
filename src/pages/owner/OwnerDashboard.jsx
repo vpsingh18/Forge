@@ -1,17 +1,23 @@
-import React from 'react'
+import React, { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
 
 export default function OwnerDashboard() {
-    const { state } = useApp()
+    const { state, dispatch } = useApp()
     const { user } = useAuth()
+    const navigate = useNavigate()
     const { analytics } = state
+
+    const [quickAudience, setQuickAudience] = useState('all')
+    const [quickMessage, setQuickMessage] = useState('')
+    const [quickSent, setQuickSent] = useState(false)
 
     // ── Computed KPIs from state ──
     const totalMembers = state.members.length
@@ -55,7 +61,31 @@ export default function OwnerDashboard() {
     ]
 
     const hasAlerts = actionFeed.length > 0
-    const showSidebar = hasAlerts || renewalsList.length > 0
+    const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
+    const currentMonthLabel = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
+
+    const handleQuickSend = () => {
+        if (!quickMessage.trim()) return
+        const recipientCount =
+            quickAudience === 'all' ? totalMembers :
+            quickAudience === 'active' ? activeMembers :
+            quickAudience === 'expiring' ? expiringMembers : ptMembers
+        dispatch({
+            type: 'ADD_NOTIFICATION',
+            payload: {
+                id: generateUuid(),
+                title: 'Gym Announcement',
+                message: quickMessage.trim(),
+                audience: quickAudience === 'active' ? 'all' : quickAudience,
+                channel: 'Push Notification',
+                recipientCount,
+                sentAt: new Date().toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
+            }
+        })
+        setQuickMessage('')
+        setQuickSent(true)
+        setTimeout(() => setQuickSent(false), 2500)
+    }
 
     return (
         <div className="owner-dashboard animate-fade-in-up">
@@ -66,11 +96,11 @@ export default function OwnerDashboard() {
                         <span className="font-mono" style={{ fontWeight: 800 }}>BUSINESS</span>{' '}
                         <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>OVERVIEW</span>
                     </h1>
-                    <p className="od-sub">February 2026 · Iron Peak Gym, Bengaluru</p>
+                    <p className="od-sub">{currentMonthLabel} · {gymName}</p>
                 </div>
                 <div className="page-header-actions">
-                    <button className="btn btn-secondary btn-sm">Export Report</button>
-                    <button className="btn btn-primary btn-sm">Send Notification</button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => navigate('/owner/revenue')}>Export Report</button>
+                    <button className="btn btn-primary btn-sm" onClick={() => navigate('/owner/notifications')}>Send Notification</button>
                 </div>
             </div>
 
@@ -179,7 +209,7 @@ export default function OwnerDashboard() {
                                                 <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{item.title}</strong>
                                             </div>
                                             <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, lineHeight: 1.4, marginBottom: 8 }}>{item.desc}</p>
-                                            <button className={`btn btn-sm btn-${item.type === 'danger' ? 'danger' : 'secondary'}`} style={{ fontSize: 10, padding: '4px 10px' }}>{item.action}</button>
+                                            <button className={`btn btn-sm btn-${item.type === 'danger' ? 'danger' : 'secondary'}`} style={{ fontSize: 10, padding: '4px 10px' }} onClick={() => navigate(item.id === 'a1' || item.id === 'a2' ? '/owner/renewals' : '/owner/analytics')}>{item.action}</button>
                                         </div>
                                     </div>
                                 ))}
@@ -194,22 +224,25 @@ export default function OwnerDashboard() {
                         <div style={{ position: 'absolute', right: 'calc(300px + var(--space-6) / 2)', top: 0, bottom: 0, width: 1, background: 'var(--border)', zIndex: 0 }} />
                     )}
                     <div className="card-flat" style={{ marginBottom: 0 }}>
-                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Quick Send Message</h3>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
+                            <h3 style={{ fontWeight: 700 }}>Quick Send Message</h3>
+                            {quickSent && <span className="tag tag-success" style={{ fontSize: 11 }}>✓ Sent to members</span>}
+                        </div>
                         <div style={{ display: 'grid', gridTemplateColumns: '200px 1fr auto', gap: 'var(--space-4)', alignItems: 'end' }}>
                             <div>
                                 <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>AUDIENCE</label>
-                                <select className="input">
-                                    <option>All Members ({totalMembers})</option>
-                                    <option>Active Members ({activeMembers})</option>
-                                    <option>Expiring ({expiringMembers})</option>
-                                    <option>PT Members ({ptMembers})</option>
+                                <select className="input" value={quickAudience} onChange={e => setQuickAudience(e.target.value)}>
+                                    <option value="all">All Members ({totalMembers})</option>
+                                    <option value="active">Active Members ({activeMembers})</option>
+                                    <option value="expiring">Expiring ({expiringMembers})</option>
+                                    <option value="pt">PT Members ({ptMembers})</option>
                                 </select>
                             </div>
                             <div>
                                 <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>MESSAGE</label>
-                                <input className="input" placeholder="Hey! Your membership is expiring soon..." />
+                                <input className="input" placeholder="Hey! Your membership is expiring soon..." value={quickMessage} onChange={e => setQuickMessage(e.target.value)} />
                             </div>
-                            <button className="btn btn-primary">Send Push</button>
+                            <button className="btn btn-primary" onClick={handleQuickSend} disabled={!quickMessage.trim()}>Send Push</button>
                         </div>
                     </div>
 
@@ -229,7 +262,7 @@ export default function OwnerDashboard() {
                                 ))}
                             </div>
                             {expiringMembers > 0 && (
-                                <button className="btn btn-ghost btn-sm" style={{ width: '100%', marginTop: 'var(--space-3)' }}>View All {expiringMembers} →</button>
+                                <button className="btn btn-ghost btn-sm" style={{ width: '100%', marginTop: 'var(--space-3)' }} onClick={() => navigate('/owner/renewals')}>View All {expiringMembers} →</button>
                             )}
                         </div>
                     )}

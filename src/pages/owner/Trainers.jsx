@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2 } from 'lucide-react'
-import { getInitials } from '../../utils/helpers'
+import { getInitials, generateUuid } from '../../utils/helpers'
 import Modal from '../../components/Modal'
 import './Trainers.css'
 
@@ -76,7 +76,7 @@ export default function Trainers() {
         } else {
             dispatch({
                 type: 'ADD_TRAINER',
-                payload: { ...form, id: `trainer-${Date.now()}`, experience: Number(form.experience) }
+                payload: { ...form, id: generateUuid(), experience: Number(form.experience) }
             })
         }
         setModalOpen(false)

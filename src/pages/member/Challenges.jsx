@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { Flame, Trophy, CheckCircle2, Users, Zap } from 'lucide-react'
+import { findCurrentMember } from '../../utils/helpers'
 
 const INITIAL_CHALLENGES = [
     {
@@ -45,7 +46,7 @@ const INITIAL_CHALLENGES = [
 export default function Challenges() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
 
     const [challenges, setChallenges] = useState(INITIAL_CHALLENGES)
 

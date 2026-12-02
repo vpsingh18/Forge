@@ -102,3 +102,99 @@ export function getStatusTag(status) {
         default: return 'tag-info'
     }
 }
+
+/**
+ * Generate a standard UUID v4 (uses crypto.randomUUID when available)
+ */
+export function generateUuid() {
+    if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+        return crypto.randomUUID()
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+        const r = Math.random() * 16 | 0
+        const v = c === 'x' ? r : (r & 0x3 | 0x8)
+        return v.toString(16)
+    })
+}
+
+export const isUuid = (v) =>
+    typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+
+/**
+ * Resolve the member record belonging to the authenticated user.
+ * Matches by profileId (Supabase auth uid), table id (demo mode), or email.
+ */
+export function findCurrentMember(members = [], user) {
+    if (!members.length) return null
+    if (!user) return members[0]
+    const emailLower = user.email?.toLowerCase()
+    const match = members.find(m =>
+        (m.profileId && m.profileId === user.id) ||
+        m.id === user.id ||
+        (emailLower && m.email?.toLowerCase() === emailLower)
+    )
+    if (match) return match
+    // Only fall back to first member in local demo mode (non-UUID demo ids)
+    return !isUuid(user.id) ? members[0] : null
+}
+
+/**
+ * Resolve the trainer record belonging to the authenticated user.
+ * Matches by profileId (Supabase auth uid), table id (demo mode), or email.
+ */
+export function findCurrentTrainer(trainers = [], user) {
+    if (!trainers.length) return null
+    if (!user) return trainers[0]
+    const emailLower = user.email?.toLowerCase()
+    const match = trainers.find(t =>
+        (t.profileId && t.profileId === user.id) ||
+        t.id === user.id ||
+        (emailLower && t.email?.toLowerCase() === emailLower)
+    )
+    if (match) return match
+    return !isUuid(user.id) ? trainers[0] : null
+}
+
+/**
+ * Convert a multi-day WorkoutBuilder program into member workout entries.
+ */
+export function programToMemberWorkouts(program, memberId, trainerId = null) {
+    if (!program || !Array.isArray(program.days) || !memberId) return []
+    return program.days.map(day => ({
+        id: generateUuid(),
+        memberId,
+        trainerId: trainerId || null,
+        programId: program.id,
+        name: day.label ? `${program.name} — ${day.label}` : program.name,
+        day: day.day || 'Monday',
+        exercises: (day.exercises || []).map(ex => {
+            const firstSet = ex.sets?.[0] || {}
+            const setCount = ex.sets?.length || 1
+            const durationMins = ex.isTimeBased
+                ? Math.max(1, Math.round(((Number(firstSet.duration) || 30) * setCount) / 60))
+                : Math.max(5, setCount * 3)
+            return {
+                id: ex.id || generateUuid(),
+                name: ex.name,
+                sets: setCount,
+                reps: ex.isTimeBased ? `${firstSet.duration ?? 30}s` : (firstSet.reps ?? 10),
+                rest: '60s',
+                weight: ex.showWeight && firstSet.weight ? `${firstSet.weight}kg` : 'BW',
+                duration: durationMins,
+                completed: false,
+            }
+        }),
+    }))
+}
+
+export const DEFAULT_GYM_SETTINGS = {
+    gymName: 'Forge Fitness Hub',
+    currency: 'INR (₹)',
+    logoUrl: '',
+    theme: 'dark',
+    tiers: [
+        { id: 1, name: 'Basic', price: '1500', features: 'Access to gym equipment' },
+        { id: 2, name: 'Standard', price: '2500', features: 'Equipment + Group Classes' },
+        { id: 3, name: 'Premium (PT)', price: '6000', features: 'All access + Personal Trainer' },
+    ],
+}

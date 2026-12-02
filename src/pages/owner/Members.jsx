@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatDate, daysUntil, getInitials } from '../../utils/helpers'
+import { formatDate, daysUntil, getInitials, generateUuid } from '../../utils/helpers'
 import { Search, Plus, Pencil, Trash2, RefreshCw } from 'lucide-react'
 import { membershipPlans } from '../../data/plans'
 import Modal from '../../components/Modal'
@@ -184,7 +184,7 @@ export default function Members() {
 
         if (mode === 'add') {
             if (!canProceedStep1 || !canSavePlan) return
-            dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: `member-${Date.now()}` } })
+            dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: generateUuid() } })
         } else if (mode === 'edit') {
             if (!canProceedStep1) return
             dispatch({ type: 'UPDATE_MEMBER', payload })

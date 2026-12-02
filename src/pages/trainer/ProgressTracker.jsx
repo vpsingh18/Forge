@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { TrendingUp, TrendingDown, Minus, ClipboardList, History, Save } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getInitials } from '../../utils/helpers'
+import { getInitials, generateUuid, findCurrentTrainer } from '../../utils/helpers'
 import Modal from '../../components/Modal'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 
@@ -63,7 +63,8 @@ function TrendRow({ mt, unit }) {
 export default function ProgressTracker() {
     const { state, dispatch } = useApp()
     const { user }            = useAuth()
-    const ptClients = state.members.filter(m => m.membershipType === 'pt' && m.trainerId === user?.id)
+    const trainerData = findCurrentTrainer(state.trainers, user)
+    const ptClients = state.members.filter(m => m.membershipType === 'pt' && m.trainerId === trainerData?.id)
 
     const [logClient,     setLogClient]     = useState(null)
     const [historyClient, setHistoryClient] = useState(null)
@@ -99,7 +100,7 @@ export default function ProgressTracker() {
             payload: {
                 memberId: logClient.id,
                 log: {
-                    id: `log-${Date.now()}`, date: logForm.date,
+                    id: generateUuid(), date: logForm.date,
                     weight: num('weight'), bmi: num('bmi'), bodyFat: num('bodyFat'),
                     fatFreeWeight: num('fatFreeWeight'), visceralFat: num('visceralFat'),
                     muscleMass: num('muscleMass'), boneMass: num('boneMass'),

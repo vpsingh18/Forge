@@ -1,6 +1,7 @@
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
+import { findCurrentTrainer } from '../../utils/helpers'
 import { Plus, Trash2, Save, UtensilsCrossed, CheckCircle2, Flame } from 'lucide-react'
 
 const FOOD_PRESETS = [
@@ -28,34 +29,59 @@ const EMPTY_MEALS = [
 export default function DietBuilder() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
+    const trainerData = findCurrentTrainer(state.trainers, user)
 
     const ptClients = useMemo(() => {
+        const myPts = state.members.filter(m => m.membershipType === 'pt' && m.trainerId === trainerData?.id)
+        if (myPts.length > 0) return myPts
         const pts = state.members.filter(m => m.membershipType === 'pt')
         return pts.length > 0 ? pts : state.members
-    }, [state.members])
+    }, [state.members, trainerData?.id])
 
-    const [selectedMemberId, setSelectedMemberId] = useState(ptClients[0]?.id || '')
-    const [targets, setTargets] = useState({ calories: 2400, protein: 160, carbs: 260, fat: 70 })
-    const [meals, setMeals] = useState(EMPTY_MEALS)
+    const [selectedId, setSelectedId] = useState('')
+    const selectedMemberId = ptClients.some(c => c.id === selectedId) ? selectedId : (ptClients[0]?.id || '')
+    const [drafts, setDrafts] = useState({})
     const [customFood, setCustomFood] = useState({ mealId: 'meal-1', name: '', qty: '', calories: '', protein: '', carbs: '', fat: '' })
     const [savedToast, setSavedToast] = useState(false)
 
-    // Load existing diet plan when switching client
-    useEffect(() => {
+    const basePlan = useMemo(() => {
         const existing = state.diets.find(d => d.memberId === selectedMemberId)
         if (existing) {
-            setTargets({
-                calories: existing.targetCalories || 2400,
-                protein: existing.targetProtein || 160,
-                carbs: existing.targetCarbs || 260,
-                fat: existing.targetFat || 70,
-            })
-            setMeals(existing.meals.map(m => ({ ...m, items: [...m.items] })))
-        } else {
-            setTargets({ calories: 2400, protein: 160, carbs: 260, fat: 70 })
-            setMeals(EMPTY_MEALS.map(m => ({ ...m, items: [] })))
+            return {
+                targets: {
+                    calories: existing.targetCalories || 2400,
+                    protein: existing.targetProtein || 160,
+                    carbs: existing.targetCarbs || 260,
+                    fat: existing.targetFat || 70,
+                },
+                meals: existing.meals.map(m => ({ ...m, items: [...m.items] })),
+            }
+        }
+        return {
+            targets: { calories: 2400, protein: 160, carbs: 260, fat: 70 },
+            meals: EMPTY_MEALS.map(m => ({ ...m, items: [] })),
         }
     }, [selectedMemberId, state.diets])
+
+    const currentDraft = drafts[selectedMemberId] || basePlan
+    const targets = currentDraft.targets
+    const meals = currentDraft.meals
+
+    const setSelectedMemberId = (id) => setSelectedId(id)
+    const setTargets = (updater) => {
+        setDrafts(prev => {
+            const cur = prev[selectedMemberId] || basePlan
+            const nextTargets = typeof updater === 'function' ? updater(cur.targets) : updater
+            return { ...prev, [selectedMemberId]: { ...cur, targets: nextTargets } }
+        })
+    }
+    const setMeals = (updater) => {
+        setDrafts(prev => {
+            const cur = prev[selectedMemberId] || basePlan
+            const nextMeals = typeof updater === 'function' ? updater(cur.meals) : updater
+            return { ...prev, [selectedMemberId]: { ...cur, meals: nextMeals } }
+        })
+    }
 
     const totals = useMemo(() => {
         return meals.reduce((acc, meal) => {
@@ -108,7 +134,7 @@ export default function DietBuilder() {
             payload: {
                 id: `diet-${selectedMemberId}`,
                 memberId: selectedMemberId,
-                trainerId: user?.id || 'trainer-1',
+                trainerId: trainerData?.id || null,
                 targetCalories: Number(targets.calories) || 2400,
                 targetProtein: Number(targets.protein) || 160,
                 targetCarbs: Number(targets.carbs) || 260,
@@ -116,6 +142,11 @@ export default function DietBuilder() {
                 meals,
                 createdAt: new Date().toISOString().split('T')[0],
             }
+        })
+        setDrafts(prev => {
+            const next = { ...prev }
+            delete next[selectedMemberId]
+            return next
         })
         setSavedToast(true)
         setTimeout(() => setSavedToast(false), 2500)

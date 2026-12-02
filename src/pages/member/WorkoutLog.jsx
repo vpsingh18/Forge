@@ -1,15 +1,34 @@
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { calculateCalories } from '../../utils/helpers'
+import { calculateCalories, findCurrentMember } from '../../utils/helpers'
 
 export default function WorkoutLog() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
 
     const toggle = (workoutId, exerciseId) => {
+        const workout = workouts.find(w => w.id === workoutId)
+        const target = workout?.exercises.find(e => e.id === exerciseId)
+        const wasDone = workout ? workout.exercises.every(e => e.completed) : false
         dispatch({ type: 'TOGGLE_WORKOUT_EXERCISE', payload: { workoutId, exerciseId } })
+
+        // Award workout completion when member checks off the final remaining exercise
+        if (workout && target && !target.completed && !wasDone && memberData) {
+            const nowDone = workout.exercises.every(e => e.id === exerciseId ? true : e.completed)
+            if (nowDone) {
+                dispatch({
+                    type: 'UPDATE_MEMBER',
+                    payload: {
+                        id: memberData.id,
+                        totalWorkouts: (memberData.totalWorkouts || 0) + 1,
+                        streak: (memberData.streak || 0) + 1,
+                        points: (memberData.points || 0) + 50,
+                    },
+                })
+            }
+        }
     }
 
     return (

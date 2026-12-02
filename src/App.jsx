@@ -23,6 +23,7 @@ import WorkoutBuilder from './pages/trainer/WorkoutBuilder'
 import DietBuilder from './pages/trainer/DietBuilder'
 import ProgressTracker from './pages/trainer/ProgressTracker'
 import ProgressPhotos from './pages/trainer/ProgressPhotos'
+import TrainerMessages from './pages/trainer/Messages'
 
 // Member pages
 import MemberDashboard from './pages/member/MemberDashboard'
@@ -37,15 +38,36 @@ import MyProgress from './pages/member/MyProgress'
 import Challenges from './pages/member/Challenges'
 import Profile from './pages/member/Profile'
 
+function AuthLoadingScreen() {
+  return (
+    <div style={{
+      minHeight: '100vh',
+      display: 'flex',
+      flexDirection: 'column',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 12,
+      background: 'var(--bg-primary, #0F0F0F)',
+      color: 'var(--text-primary, #F5F5F5)',
+      fontFamily: 'var(--font-mono, monospace)',
+    }}>
+      <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '0.12em' }}>FORGE<span style={{ color: 'var(--accent, #F59E0B)' }}>.</span></div>
+      <div style={{ fontSize: 12, color: 'var(--text-muted, #888)' }}>Restoring session...</div>
+    </div>
+  )
+}
+
 function ProtectedRoute({ children, allowedRole }) {
-  const { user } = useAuth()
+  const { user, isLoading } = useAuth()
+  if (isLoading) return <AuthLoadingScreen />
   if (!user) return <Navigate to="/login" replace />
-  if (allowedRole && user.role !== allowedRole) return <Navigate to="/login" replace />
+  if (allowedRole && user.role !== allowedRole) return <Navigate to={`/${user.role}`} replace />
   return <DashboardLayout>{children}</DashboardLayout>
 }
 
 function RoleRedirect() {
-  const { user } = useAuth()
+  const { user, isLoading } = useAuth()
+  if (isLoading) return <AuthLoadingScreen />
   if (!user) return <Navigate to="/login" replace />
   return <Navigate to={`/${user.role}`} replace />
 }
@@ -76,6 +98,7 @@ export default function App() {
       <Route path="/trainer/diet-builder" element={<ProtectedRoute allowedRole="trainer"><DietBuilder /></ProtectedRoute>} />
       <Route path="/trainer/progress" element={<ProtectedRoute allowedRole="trainer"><ProgressTracker /></ProtectedRoute>} />
       <Route path="/trainer/photos" element={<ProtectedRoute allowedRole="trainer"><ProgressPhotos /></ProtectedRoute>} />
+      <Route path="/trainer/messages" element={<ProtectedRoute allowedRole="trainer"><TrainerMessages /></ProtectedRoute>} />
 
       {/* Member */}
       <Route path="/member" element={<ProtectedRoute allowedRole="member"><MemberDashboard /></ProtectedRoute>} />

@@ -1,7 +1,7 @@
 import { NavLink, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
-import { getInitials, daysUntil } from '../utils/helpers'
+import { getInitials, findCurrentMember, findCurrentTrainer } from '../utils/helpers'
 import {
     LayoutDashboard, Users, Dumbbell, UtensilsCrossed,
     TrendingUp, Bell, UserCircle, Trophy,
@@ -11,15 +11,13 @@ import {
 import './Sidebar.css'
 
 function buildMenuItems(role, state, user) {
-    const memberCount = state.members.length
-    const expiringCount = state.members.filter(m => {
-        if (!m.expiryDate) return false;
-        const d = daysUntil(m.expiryDate);
-        return d <= 30 && d >= -30;
-    }).length
-    const trainerData = state.trainers.find(t => t.id === user?.id) || state.trainers[0]
-    const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
-    const msgCount = state.messages.length
+    const trainerData = findCurrentTrainer(state.trainers, user)
+    const memberData = findCurrentMember(state.members, user)
+    const myMsgCount = state.messages.filter(m =>
+        m.senderId === user?.id || m.receiverId === user?.id ||
+        m.senderId === memberData?.id || m.receiverId === memberData?.id ||
+        m.senderId === trainerData?.id || m.receiverId === trainerData?.id
+    ).length
 
     const menus = {
         owner: [
@@ -45,6 +43,7 @@ function buildMenuItems(role, state, user) {
             { path: '/trainer/diet-builder', icon: UtensilsCrossed, label: 'Diet Charts' },
             { path: '/trainer/progress', icon: TrendingUp, label: 'Progress Tracking' },
             { path: '/trainer/photos', icon: Camera, label: 'Progress Photos' },
+            { path: '/trainer/messages', icon: MessageSquare, label: 'Messages', badge: myMsgCount > 0 ? String(myMsgCount) : undefined },
         ],
         member: [
             { path: '/member', icon: LayoutDashboard, label: 'Dashboard' },
@@ -56,7 +55,7 @@ function buildMenuItems(role, state, user) {
             { path: '/member/book', icon: CalendarDays, label: 'Book Sessions' },
             { path: '/member/leaderboard', icon: Trophy, label: 'Leaderboard', badgeText: 'LIVE', badgeType: 'danger' },
             { path: '/member/challenges', icon: Flame, label: 'Challenges' },
-            { path: '/member/messages', icon: MessageSquare, label: 'Messages', badge: msgCount > 0 ? String(msgCount) : undefined },
+            { path: '/member/messages', icon: MessageSquare, label: 'Messages', badge: myMsgCount > 0 ? String(myMsgCount) : undefined },
             { path: '/member/profile', icon: UserCircle, label: 'Profile' }
         ]
     }
@@ -71,7 +70,7 @@ export default function Sidebar() {
     const items = buildMenuItems(user?.role, state, user)
 
     // For member: look up assigned trainer from state
-    const memberData = user?.role === 'member' ? (state.members.find(m => m.id === user?.id) || state.members[0]) : null
+    const memberData = user?.role === 'member' ? findCurrentMember(state.members, user) : null
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
 
     return (

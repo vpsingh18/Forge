@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
-import { getInitials } from '../../utils/helpers'
+import { getInitials, generateUuid, findCurrentMember, isUuid } from '../../utils/helpers'
 import { Send } from 'lucide-react'
 
 export default function Messages() {
@@ -10,24 +10,29 @@ export default function Messages() {
     const { state, dispatch } = useApp()
     const [text, setText] = useState('')
 
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
     const myTrainer = (memberData?.trainerId && state.trainers.find(t => t.id === memberData.trainerId)) || state.trainers[0]
-    const memberId = memberData?.id || 'member-1'
-    const trainerId = myTrainer?.id || 'trainer-1'
+    const memberChatId = memberData?.profileId || user?.id || memberData?.id
+    const trainerChatId = myTrainer?.profileId || (!isUuid(user?.id) ? myTrainer?.id : null)
 
     const conversation = useMemo(() => {
+        if (!myTrainer) return []
+        const memberIds = new Set([memberData?.profileId, memberData?.id, user?.id].filter(Boolean))
+        const trainerIds = new Set([myTrainer.profileId, myTrainer.id].filter(Boolean))
         return state.messages.filter(
-            m => (m.senderId === memberId && m.receiverId === trainerId) ||
-                 (m.senderId === trainerId && m.receiverId === memberId)
+            m => (memberIds.has(m.senderId) && trainerIds.has(m.receiverId)) ||
+                 (trainerIds.has(m.senderId) && memberIds.has(m.receiverId))
         )
-    }, [state.messages, memberId, trainerId])
+    }, [state.messages, memberData, myTrainer, user?.id])
+
+    const canSend = Boolean(text.trim() && memberChatId && trainerChatId)
 
     const handleSend = () => {
-        if (!text.trim()) return
+        if (!canSend) return
         const msg = {
-            id: Date.now(),
-            senderId: memberId,
-            receiverId: trainerId,
+            id: generateUuid(),
+            senderId: memberChatId,
+            receiverId: trainerChatId,
             content: text.trim(),
             sentAt: new Date().toISOString().split('T')[0]
         }
@@ -74,7 +79,7 @@ export default function Messages() {
                             <ChatBubble
                                 key={msg.id}
                                 message={msg}
-                                isSender={msg.senderId === memberId}
+                                isSender={msg.senderId === memberChatId || msg.senderId === memberData?.id}
                             />
                         ))
                     )}
@@ -84,15 +89,16 @@ export default function Messages() {
                 <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-4)', display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', marginTop: 'var(--space-2)' }}>
                     <textarea
                         className="input"
-                        placeholder="Type a message..."
+                        placeholder={trainerChatId ? 'Type a message...' : 'Assigned trainer has not activated their login yet'}
                         value={text}
                         onChange={e => setText(e.target.value)}
                         onKeyDown={handleKeyDown}
+                        disabled={!trainerChatId}
                         rows={2}
                         style={{ flex: 1, resize: 'none' }}
                         id="message-input"
                     />
-                    <button className="btn btn-primary" onClick={handleSend} disabled={!text.trim()} id="message-send">
+                    <button className="btn btn-primary" onClick={handleSend} disabled={!canSend} id="message-send">
                         <Send size={16} />
                     </button>
                 </div>

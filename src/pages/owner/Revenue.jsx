@@ -1,7 +1,8 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, getInitials, formatDate } from '../../utils/helpers'
-import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts'
+import { membershipPlans } from '../../data/plans'
 import StatCard from '../../components/StatCard'
 import { Download } from 'lucide-react'
 import './Revenue.css'
@@ -37,19 +38,21 @@ export default function Revenue() {
     // Assuming each member made a payment equal to amountPaid roughly around their joinDate or recently
     const paymentHistory = useMemo(() => {
         return members.map((m, i) => {
-            // Generate a fake payment date based on joinDate or a recent date
-            const date = new Date(m.expiryDate)
-            date.setMonth(date.getMonth() - 1) // paid 1 month before expiry
+            const rawDate = m.joinDate || m.expiryDate
+            const parsed = rawDate ? new Date(rawDate) : new Date()
+            const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed
+            const planName = membershipPlans.find(p => p.id === m.planId)?.name || m.plan || ''
+            const receiptSuffix = String(m.id || i).replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase().padStart(4, '0')
 
             return {
                 id: m.id || i,
                 member: m.name,
-                plan: m.plan,
+                plan: planName,
                 type: m.membershipType,
                 amount: m.amountPaid || 0,
-                date: date.toISOString(),
+                date: safeDate.toISOString(),
                 method: i % 3 === 0 ? 'Card' : i % 2 === 0 ? 'UPI' : 'Cash',
-                receipt: `REC-${Math.floor(1000 + Math.random() * 9000)}`
+                receipt: `REC-${receiptSuffix}`
             }
         }).sort((a, b) => new Date(b.date) - new Date(a.date))
     }, [members])
@@ -166,7 +169,7 @@ export default function Revenue() {
                             <Tooltip contentStyle={TooltipStyle} formatter={v => [`${v}%`, 'Growth']} cursor={{ fill: '#2A2A2A' }} />
                             <Bar dataKey="growth" radius={[4, 4, 0, 0]}>
                                 {chartData.map((entry, index) => (
-                                    <cell key={`cell-${index}`} fill={entry.growth >= 0 ? '#22C55E' : '#EF4444'} />
+                                    <Cell key={`cell-${index}`} fill={entry.growth >= 0 ? '#22C55E' : '#EF4444'} />
                                 ))}
                             </Bar>
                         </BarChart>

@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
+import { findCurrentMember, generateUuid } from '../../utils/helpers'
 import Modal from '../../components/Modal'
 import { CalendarDays, Clock, XCircle, Plus } from 'lucide-react'
 
@@ -16,12 +17,13 @@ const TIME_SLOTS = [
 export default function BookSessions() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
     const defaultTrainer = state.trainers.find(t => t.id === memberData?.trainerId) || state.trainers[0]
 
     const [isModalOpen, setIsModalOpen] = useState(false)
-    const [trainerId, setTrainerId] = useState(defaultTrainer?.id || '')
-    const [date, setDate] = useState(new Date(Date.now() + 86400000).toISOString().split('T')[0])
+    const [selectedTrainerId, setTrainerId] = useState('')
+    const trainerId = selectedTrainerId || defaultTrainer?.id || ''
+    const [date, setDate] = useState(() => new Date(Date.now() + 86400000).toISOString().split('T')[0])
     const [slotIndex, setSlotIndex] = useState(0)
     const [notes, setNotes] = useState('')
 
@@ -38,7 +40,7 @@ export default function BookSessions() {
         dispatch({
             type: 'ADD_SESSION',
             payload: {
-                id: `sess-${Date.now()}`,
+                id: generateUuid(),
                 trainerId,
                 memberId: memberData?.id,
                 clientName: memberData?.name || user?.name || 'Member',

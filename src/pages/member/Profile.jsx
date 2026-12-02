@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getInitials, formatDate, daysUntil } from '../../utils/helpers'
+import { getInitials, formatDate, daysUntil, findCurrentMember } from '../../utils/helpers'
 import { Save, Award, ShieldCheck, CheckCircle2 } from 'lucide-react'
 
 const BADGE_INFO = {
@@ -15,17 +15,20 @@ const BADGE_INFO = {
 export default function Profile() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
+    const memberData = findCurrentMember(state.members, user)
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
 
-    const [form, setForm] = useState({
+    const [draft, setDraft] = useState(null)
+    const [saved, setSaved] = useState(false)
+
+    const form = draft ?? {
         name: memberData?.name || '',
         phone: memberData?.phone || '',
         goal: memberData?.goal || 'Muscle Gain',
         weight: memberData?.weight || '',
         height: memberData?.height || '',
-    })
-    const [saved, setSaved] = useState(false)
+    }
+    const setForm = (next) => setDraft(next)
 
     const handleSave = (e) => {
         e.preventDefault()
@@ -41,6 +44,7 @@ export default function Profile() {
                 height: Number(form.height) || memberData.height,
             }
         })
+        setDraft(null)
         setSaved(true)
         setTimeout(() => setSaved(false), 2500)
     }

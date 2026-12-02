@@ -2,12 +2,13 @@ import { useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import QRCode from '../../components/QRCode'
+import { findCurrentMember } from '../../utils/helpers'
 
 export default function Attendance() {
     const { state } = useApp()
     const { user } = useAuth()
-    const memberData = state.members.find(m => m.id === user?.id) || state.members[0]
-    const memberId = memberData?.id || 'member-1'
+    const memberData = findCurrentMember(state.members, user)
+    const memberId = memberData?.id || user?.id || 'member-1'
 
     const myRecords = useMemo(() => {
         return (state.clientAttendance || [])
