@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { linkOwnRoleRecord } from '../services/supabaseService'
+import { isUuid } from '../utils/helpers'
 
 const AuthContext = createContext(null)
 
@@ -151,8 +152,23 @@ export function AuthProvider({ children }) {
         setUser(null)
     }
 
+    const updateUserProfile = async (patch) => {
+        if (!patch) return
+        setUser(prev => (prev ? { ...prev, ...patch } : prev))
+        if (isSupabaseConfigured && supabase && isUuid(user?.id)) {
+            const dbPatch = {}
+            if (patch.name !== undefined) dbPatch.name = patch.name
+            if (patch.gymName !== undefined) dbPatch.gym_name = patch.gymName
+            if (patch.avatar !== undefined) dbPatch.avatar_url = patch.avatar
+            if (Object.keys(dbPatch).length > 0) {
+                const { error } = await supabase.from('profiles').update(dbPatch).eq('id', user.id)
+                if (error) console.error('Supabase updateProfile error:', error.message)
+            }
+        }
+    }
+
     return (
-        <AuthContext.Provider value={{ user, isLoading, login, signIn, signUp, logout, isSupabaseConfigured }}>
+        <AuthContext.Provider value={{ user, isLoading, login, signIn, signUp, logout, updateUserProfile, isSupabaseConfigured }}>
             {children}
         </AuthContext.Provider>
     )

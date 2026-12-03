@@ -145,7 +145,7 @@
     animation: fadeIn 0.15s ease-out;
 }
 
-.topbar-dropdown-header {
+.topbar-profile-header {
     padding: 12px 16px;
     display: flex;
     flex-direction: column;
@@ -162,48 +162,14 @@
     font-size: 11px;
     color: var(--text-muted);
     font-family: var(--font-mono);
-}
-
-.topbar-dropdown-divider {
-    height: 1px;
-    background: var(--border);
-    margin: 8px 0;
-}
-
-.topbar-dropdown-item {
-    width: 100%;
-    padding: 10px 16px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    background: transparent;
-    border: none;
-    color: var(--text-muted);
-    font-size: 13px;
-    font-family: var(--font-sans);
-    cursor: pointer;
-    transition: all 0.15s;
-    text-align: left;
-}
-
-.topbar-dropdown-item:hover {
-    background: var(--bg-secondary);
-    color: var(--text-primary);
-}
-
-.topbar-logout-item {
-    color: var(--danger);
-}
-
-.topbar-logout-item:hover {
-    color: var(--danger);
-    background: var(--danger-bg);
+    word-break: break-all;
 }
 
 .topbar-avatar {
     width: 36px;
     height: 36px;
     border-radius: 10px;
+    border: none;
     background: var(--gradient-accent);
     color: var(--text-inverse);
     font-size: 13px;
@@ -214,7 +180,7 @@
     cursor: pointer;
 }
 
-/* Settings Dropdown */
+/* Dropdowns */
 .topbar-dropdown {
     position: absolute;
     top: calc(100% + 8px);
@@ -240,15 +206,16 @@
 .topbar-dropdown-divider {
     height: 1px;
     background: var(--border);
+    margin: 4px 0;
 }
 
 .topbar-dropdown-item {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: 10px;
     width: 100%;
-    padding: var(--space-3) var(--space-4);
-    background: none;
+    padding: 10px 16px;
+    background: transparent;
     border: none;
     color: var(--text-secondary);
     font-size: var(--text-sm);
@@ -264,13 +231,13 @@
     color: var(--text-primary);
 }
 
-.topbar-dropdown-danger {
+.topbar-logout-item {
     color: var(--danger);
 }
 
-.topbar-dropdown-danger:hover {
-    background: var(--danger-bg) !important;
-    color: var(--danger) !important;
+.topbar-logout-item:hover {
+    color: var(--danger);
+    background: rgba(239, 68, 68, 0.14);
 }
 
 @media (max-width: 768px) {

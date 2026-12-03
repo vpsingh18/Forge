@@ -37,6 +37,7 @@ import BookSessions from './pages/member/BookSessions'
 import MyProgress from './pages/member/MyProgress'
 import Challenges from './pages/member/Challenges'
 import Profile from './pages/member/Profile'
+import UserProfile from './pages/UserProfile'
 
 function AuthLoadingScreen() {
   return (
@@ -90,6 +91,7 @@ export default function App() {
       <Route path="/owner/notifications" element={<ProtectedRoute allowedRole="owner"><Notifications /></ProtectedRoute>} />
       <Route path="/owner/migration" element={<ProtectedRoute allowedRole="owner"><DataMigration /></ProtectedRoute>} />
       <Route path="/owner/settings" element={<ProtectedRoute allowedRole="owner"><Settings /></ProtectedRoute>} />
+      <Route path="/owner/profile" element={<ProtectedRoute allowedRole="owner"><UserProfile /></ProtectedRoute>} />
 
       {/* Trainer */}
       <Route path="/trainer" element={<ProtectedRoute allowedRole="trainer"><TrainerDashboard /></ProtectedRoute>} />
@@ -99,6 +101,7 @@ export default function App() {
       <Route path="/trainer/progress" element={<ProtectedRoute allowedRole="trainer"><ProgressTracker /></ProtectedRoute>} />
       <Route path="/trainer/photos" element={<ProtectedRoute allowedRole="trainer"><ProgressPhotos /></ProtectedRoute>} />
       <Route path="/trainer/messages" element={<ProtectedRoute allowedRole="trainer"><TrainerMessages /></ProtectedRoute>} />
+      <Route path="/trainer/profile" element={<ProtectedRoute allowedRole="trainer"><UserProfile /></ProtectedRoute>} />
 
       {/* Member */}
       <Route path="/member" element={<ProtectedRoute allowedRole="member"><MemberDashboard /></ProtectedRoute>} />

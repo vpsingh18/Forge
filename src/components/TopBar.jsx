@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { Search, Settings, Bell, Users, Star, Flame, LogOut, User, RefreshCw } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
+import { Search, Bell, Users, Star, Flame, LogOut, User } from 'lucide-react'
+import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
 import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil } from '../utils/helpers'
@@ -9,11 +9,13 @@ import './TopBar.css'
 export default function TopBar() {
     const { user, logout } = useAuth()
     const navigate = useNavigate()
-    const { state, isSyncing, refreshData } = useApp()
-    const [isProfileOpen, setIsProfileOpen] = useState(false)
-    const [dropdownOpen, setDropdownOpen] = useState(false)
-    const [notifOpen, setNotifOpen] = useState(false)
-    const dropdownRef = useRef(null)
+    const location = useLocation()
+    const { state } = useApp()
+    const [profileOpenPath, setProfileOpenPath] = useState(null)
+    const [notifOpenPath, setNotifOpenPath] = useState(null)
+    const isProfileOpen = profileOpenPath === location.pathname
+    const notifOpen = notifOpenPath === location.pathname
+    const profileRef = useRef(null)
     const notifRef = useRef(null)
 
     const memberCount = state.members.length
@@ -36,22 +38,38 @@ export default function TopBar() {
         return list
     }, [state.notifications, user?.role, memberData])
 
-    // Close dropdowns on outside click
+    // Close dropdowns when clicking outside or pressing Escape
     useEffect(() => {
         function handleClickOutside(e) {
-            if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
-                setDropdownOpen(false)
+            if (profileRef.current && !profileRef.current.contains(e.target)) {
+                setProfileOpenPath(null)
             }
             if (notifRef.current && !notifRef.current.contains(e.target)) {
-                setNotifOpen(false)
+                setNotifOpenPath(null)
             }
         }
-        document.addEventListener('mousedown', handleClickOutside)
-        return () => document.removeEventListener('mousedown', handleClickOutside)
+        function handleKeyDown(e) {
+            if (e.key === 'Escape') {
+                setProfileOpenPath(null)
+                setNotifOpenPath(null)
+            }
+        }
+        document.addEventListener('mousedown', handleClickOutside, true)
+        document.addEventListener('keydown', handleKeyDown)
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside, true)
+            document.removeEventListener('keydown', handleKeyDown)
+        }
     }, [])
 
+    function handleProfileActions() {
+        setProfileOpenPath(null)
+        const role = user?.role || 'member'
+        navigate(`/${role}/profile`)
+    }
+
     function handleLogout() {
-        setDropdownOpen(false)
+        setProfileOpenPath(null)
         logout()
         navigate('/login')
     }
@@ -84,22 +102,15 @@ export default function TopBar() {
                     )}
                 </div>
 
-                {/* Sync refresh button */}
-                <button
-                    className="topbar-icon-btn"
-                    aria-label="Sync data"
-                    title="Sync latest data"
-                    onClick={() => refreshData({ silent: false })}
-                >
-                    <RefreshCw size={18} style={isSyncing ? { animation: 'spin 1s linear infinite' } : undefined} />
-                </button>
-
                 {/* Notifications Bell */}
                 <div ref={notifRef} style={{ position: 'relative' }}>
                     <button
                         className="topbar-icon-btn"
                         aria-label="Notifications"
-                        onClick={() => setNotifOpen(o => !o)}
+                        onClick={() => {
+                            setProfileOpenPath(null)
+                            setNotifOpenPath(prev => (prev === location.pathname ? null : location.pathname))
+                        }}
                         style={{ position: 'relative' }}
                     >
                         <Bell size={20} />
@@ -137,70 +148,31 @@ export default function TopBar() {
                     )}
                 </div>
 
-                {/* Settings icon with dropdown */}
-                <div ref={dropdownRef} style={{ position: 'relative' }}>
+                <div className="topbar-user" ref={profileRef}>
                     <button
-                        className="topbar-icon-btn"
-                        aria-label="Settings"
-                        onClick={() => setDropdownOpen(o => !o)}
+                        type="button"
+                        className="topbar-avatar"
+                        aria-label="Profile menu"
+                        aria-expanded={isProfileOpen}
+                        onClick={() => {
+                            setNotifOpenPath(null)
+                            setProfileOpenPath(prev => (prev === location.pathname ? null : location.pathname))
+                        }}
                     >
-                        <Settings size={20} />
-                    </button>
-
-                    {dropdownOpen && (
-                        <div className="topbar-dropdown">
-                            <div className="topbar-dropdown-header">
-                                <div className="topbar-avatar" style={{ width: 36, height: 36, fontSize: 13 }}>
-                                    {getInitials(user?.name || 'U')}
-                                </div>
-                                <div>
-                                    <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{user?.name}</p>
-                                    <p style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'capitalize' }}>{user?.role}</p>
-                                </div>
-                            </div>
-                            <div className="topbar-dropdown-divider" />
-                            {user?.role === 'owner' && (
-                                <button className="topbar-dropdown-item" onClick={() => {
-                                    setDropdownOpen(false)
-                                    navigate('/owner/settings')
-                                }}>
-                                    <Settings size={15} />
-                                    Settings
-                                </button>
-                            )}
-                            {user?.role === 'member' && (
-                                <button className="topbar-dropdown-item" onClick={() => {
-                                    setDropdownOpen(false)
-                                    navigate('/member/profile')
-                                }}>
-                                    <User size={15} />
-                                    My Profile
-                                </button>
-                            )}
-                            <button className="topbar-dropdown-item topbar-dropdown-danger" onClick={handleLogout}>
-                                <LogOut size={15} />
-                                Logout
-                            </button>
-                        </div>
-                    )}
-                </div>
-
-                <div className="topbar-user" onClick={() => setIsProfileOpen(!isProfileOpen)}>
-                    <div className="topbar-avatar">
                         {getInitials(user?.name || 'U')}
-                    </div>
+                    </button>
 
                     {isProfileOpen && (
                         <div className="topbar-profile-dropdown">
-                            <div className="topbar-dropdown-header">
+                            <div className="topbar-profile-header">
                                 <span className="topbar-dropdown-name">{user?.name || 'User'}</span>
                                 <span className="topbar-dropdown-email">{user?.email || 'user@example.com'}</span>
                             </div>
                             <div className="topbar-dropdown-divider" />
-                            <button className="topbar-dropdown-item">
+                            <button type="button" className="topbar-dropdown-item" onClick={handleProfileActions}>
                                 <User size={16} /> Profile Actions
                             </button>
-                            <button className="topbar-dropdown-item topbar-logout-item" onClick={handleLogout}>
+                            <button type="button" className="topbar-dropdown-item topbar-logout-item" onClick={handleLogout}>
                                 <LogOut size={16} /> Logout
                             </button>
                         </div>

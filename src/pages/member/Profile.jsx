@@ -14,7 +14,7 @@ const BADGE_INFO = {
 
 export default function Profile() {
     const { state, dispatch } = useApp()
-    const { user } = useAuth()
+    const { user, updateUserProfile } = useAuth()
     const memberData = findCurrentMember(state.members, user)
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
 
@@ -33,17 +33,19 @@ export default function Profile() {
     const handleSave = (e) => {
         e.preventDefault()
         if (!memberData) return
+        const nextName = form.name.trim() || memberData.name
         dispatch({
             type: 'UPDATE_MEMBER',
             payload: {
                 id: memberData.id,
-                name: form.name.trim() || memberData.name,
+                name: nextName,
                 phone: form.phone.trim(),
                 goal: form.goal,
                 weight: Number(form.weight) || memberData.weight,
                 height: Number(form.height) || memberData.height,
             }
         })
+        updateUserProfile({ name: nextName })
         setDraft(null)
         setSaved(true)
         setTimeout(() => setSaved(false), 2500)

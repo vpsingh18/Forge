@@ -306,6 +306,87 @@ function appReducer(state, action) {
     }
 }
 
+function persistActionToDb(action, currentState, currentUser) {
+    switch (action.type) {
+        case 'ADD_MEMBER':
+            return db.addMember(action.payload)
+        case 'UPDATE_MEMBER':
+            return db.updateMember(action.payload)
+        case 'DELETE_MEMBER':
+            return db.deleteMember(action.payload)
+        case 'BULK_IMPORT_MEMBERS': {
+            const toPersist = action.payload.updateExisting
+                ? action.payload.records
+                : action.payload.records.filter(r => !currentState.members.some(m => m.id === r.id))
+            return db.bulkImportMembers(toPersist)
+        }
+        case 'BULK_UPDATE_MEMBERSHIPS':
+            return db.bulkImportMembers(action.payload.records)
+        case 'ADD_TRAINER':
+            return db.addTrainer(action.payload)
+        case 'UPDATE_TRAINER':
+            return db.updateTrainer(action.payload)
+        case 'DELETE_TRAINER':
+            return db.deleteTrainer(action.payload)
+        case 'BULK_IMPORT_TRAINERS': {
+            const toPersist = action.payload.updateExisting
+                ? action.payload.records
+                : action.payload.records.filter(r => !currentState.trainers.some(t => t.id === r.id))
+            return db.bulkImportTrainers(toPersist)
+        }
+        case 'ADD_PROGRAM':
+            return db.addProgram(action.payload)
+        case 'DELETE_PROGRAM':
+            return db.deleteProgram(action.payload)
+        case 'ASSIGN_PROGRAM_TO_MEMBER': {
+            const { memberId, trainerId, program } = action.payload
+            return Promise.all([
+                db.updateMember({ id: memberId, assignedProgramId: program.id }),
+                db.syncMemberProgramWorkouts(memberId, trainerId, program),
+            ])
+        }
+        case 'ADD_PROGRESS_LOG': {
+            const tasks = [db.addProgressLog(action.payload.memberId, action.payload.log)]
+            if (action.payload.log?.weight != null) {
+                tasks.push(db.updateMember({ id: action.payload.memberId, weight: Number(action.payload.log.weight) }))
+            }
+            return Promise.all(tasks)
+        }
+        case 'ADD_PROGRESS_PHOTO':
+            return db.addProgressPhoto(action.payload.memberId, action.payload.photo)
+        case 'DELETE_PROGRESS_PHOTO':
+            return db.deleteProgressPhoto(action.payload.photoId)
+        case 'SAVE_DIET_PLAN':
+            return db.saveDietPlan(action.payload)
+        case 'ADD_SESSION':
+            return db.addSession(action.payload)
+        case 'CANCEL_SESSION':
+            return db.updateSessionStatus(action.payload, 'Cancelled')
+        case 'CONFIRM_SESSION':
+            return db.updateSessionStatus(action.payload, 'Confirmed')
+        case 'ADD_CLIENT_ATTENDANCE':
+            return db.addClientAttendance(action.payload)
+        case 'ADD_TRAINER_ATTENDANCE':
+            return db.upsertTrainerAttendance(action.payload)
+        case 'TOGGLE_WORKOUT_EXERCISE': {
+            const workout = currentState.workouts.find(w => w.id === action.payload.workoutId)
+            if (!workout) return Promise.resolve()
+            const updated = workout.exercises.map(e =>
+                e.id === action.payload.exerciseId ? { ...e, completed: !e.completed } : e
+            )
+            return db.updateWorkoutExercises(workout.id, updated)
+        }
+        case 'ADD_NOTIFICATION':
+            return db.addNotification(action.payload)
+        case 'ADD_MESSAGE':
+            return db.addMessage(action.payload)
+        case 'SAVE_SETTINGS':
+            return db.saveGymSettings(action.payload, currentUser?.id)
+        default:
+            return null
+    }
+}
+
 export function AppProvider({ children }) {
     const [state, rawDispatch] = useReducer(appReducer, initialState)
     const [isSyncing, setIsSyncing] = useState(false)
@@ -314,13 +395,22 @@ export function AppProvider({ children }) {
     stateRef.current = state
     const userRef = useRef(user)
     userRef.current = user
+    const pendingWritesRef = useRef(0)
+    const isRefreshingRef = useRef(false)
+    const queuedRefreshRef = useRef(false)
+    const syncTimerRef = useRef(null)
 
     const refreshData = useCallback(async ({ silent = true } = {}) => {
         if (!userRef.current || !isSupabaseConfigured) return
+        if (pendingWritesRef.current > 0 || isRefreshingRef.current) {
+            queuedRefreshRef.current = true
+            return
+        }
+        isRefreshingRef.current = true
         if (!silent) setIsSyncing(true)
         try {
             const data = await fetchAllData()
-            if (data) {
+            if (data && pendingWritesRef.current === 0) {
                 rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
                 if (data.settings?.theme) {
                     document.documentElement.setAttribute('data-theme', data.settings.theme)
@@ -329,13 +419,31 @@ export function AppProvider({ children }) {
         } catch (err) {
             console.error('Failed to sync Supabase data:', err)
         } finally {
+            isRefreshingRef.current = false
             if (!silent) setIsSyncing(false)
+            if (queuedRefreshRef.current && pendingWritesRef.current === 0) {
+                queuedRefreshRef.current = false
+                refreshData({ silent: true })
+            }
         }
     }, [])
+
+    const scheduleSync = useCallback((delayMs = 200) => {
+        if (!userRef.current || !isSupabaseConfigured) return
+        if (syncTimerRef.current) clearTimeout(syncTimerRef.current)
+        syncTimerRef.current = setTimeout(() => {
+            syncTimerRef.current = null
+            refreshData({ silent: true })
+        }, delayMs)
+    }, [refreshData])
 
     // Initial load + Realtime cross-device sync + focus/interval fallback
     useEffect(() => {
         if (!user) {
+            if (syncTimerRef.current) {
+                clearTimeout(syncTimerRef.current)
+                syncTimerRef.current = null
+            }
             rawDispatch({ type: 'RESET_DATA' })
             return
         }
@@ -357,16 +465,9 @@ export function AppProvider({ children }) {
                 if (mounted) setIsSyncing(false)
             })
 
-        // Debounced realtime sync so bursts of inserts/updates trigger one clean fetch
-        let syncTimer = null
-        const scheduleSync = () => {
-            if (syncTimer) clearTimeout(syncTimer)
-            syncTimer = setTimeout(() => {
-                if (mounted) refreshData({ silent: true })
-            }, 350)
-        }
-
-        const unsubscribeRealtime = subscribeToRealtimeChanges(scheduleSync)
+        const unsubscribeRealtime = subscribeToRealtimeChanges(() => {
+            if (mounted) scheduleSync(350)
+        })
 
         const handleFocus = () => refreshData({ silent: true })
         const handleVisibility = () => {
@@ -381,121 +482,36 @@ export function AppProvider({ children }) {
 
         return () => {
             mounted = false
-            if (syncTimer) clearTimeout(syncTimer)
+            if (syncTimerRef.current) {
+                clearTimeout(syncTimerRef.current)
+                syncTimerRef.current = null
+            }
             unsubscribeRealtime()
             window.removeEventListener('focus', handleFocus)
             document.removeEventListener('visibilitychange', handleVisibility)
             clearInterval(pollInterval)
         }
-    }, [user, refreshData])
+    }, [user, refreshData, scheduleSync])
 
-    // Optimistic dispatch + background Supabase persistence
+    // Optimistic dispatch + automatic Supabase persistence & sync on every change
     const dispatch = useCallback((action) => {
         const currentState = stateRef.current
         rawDispatch(action)
         if (!isSupabaseConfigured) return
 
-        switch (action.type) {
-            case 'ADD_MEMBER':
-                db.addMember(action.payload)
-                break
-            case 'UPDATE_MEMBER':
-                db.updateMember(action.payload)
-                break
-            case 'DELETE_MEMBER':
-                db.deleteMember(action.payload)
-                break
-            case 'BULK_IMPORT_MEMBERS': {
-                const toPersist = action.payload.updateExisting
-                    ? action.payload.records
-                    : action.payload.records.filter(r => !currentState.members.some(m => m.id === r.id))
-                db.bulkImportMembers(toPersist)
-                break
-            }
-            case 'BULK_UPDATE_MEMBERSHIPS':
-                db.bulkImportMembers(action.payload.records)
-                break
-            case 'ADD_TRAINER':
-                db.addTrainer(action.payload)
-                break
-            case 'UPDATE_TRAINER':
-                db.updateTrainer(action.payload)
-                break
-            case 'DELETE_TRAINER':
-                db.deleteTrainer(action.payload)
-                break
-            case 'BULK_IMPORT_TRAINERS': {
-                const toPersist = action.payload.updateExisting
-                    ? action.payload.records
-                    : action.payload.records.filter(r => !currentState.trainers.some(t => t.id === r.id))
-                db.bulkImportTrainers(toPersist)
-                break
-            }
-            case 'ADD_PROGRAM':
-                db.addProgram(action.payload)
-                break
-            case 'DELETE_PROGRAM':
-                db.deleteProgram(action.payload)
-                break
-            case 'ASSIGN_PROGRAM_TO_MEMBER': {
-                const { memberId, trainerId, program } = action.payload
-                db.updateMember({ id: memberId, assignedProgramId: program.id })
-                db.syncMemberProgramWorkouts(memberId, trainerId, program)
-                break
-            }
-            case 'ADD_PROGRESS_LOG':
-                db.addProgressLog(action.payload.memberId, action.payload.log)
-                if (action.payload.log?.weight != null) {
-                    db.updateMember({ id: action.payload.memberId, weight: Number(action.payload.log.weight) })
+        const writePromise = persistActionToDb(action, currentState, userRef.current)
+        if (!writePromise) return
+
+        pendingWritesRef.current += 1
+        Promise.resolve(writePromise)
+            .catch(err => console.error(`Failed to persist ${action.type}:`, err))
+            .finally(() => {
+                pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1)
+                if (pendingWritesRef.current === 0) {
+                    scheduleSync(150)
                 }
-                break
-            case 'ADD_PROGRESS_PHOTO':
-                db.addProgressPhoto(action.payload.memberId, action.payload.photo)
-                break
-            case 'DELETE_PROGRESS_PHOTO':
-                db.deleteProgressPhoto(action.payload.photoId)
-                break
-            case 'SAVE_DIET_PLAN':
-                db.saveDietPlan(action.payload)
-                break
-            case 'ADD_SESSION':
-                db.addSession(action.payload)
-                break
-            case 'CANCEL_SESSION':
-                db.updateSessionStatus(action.payload, 'Cancelled')
-                break
-            case 'CONFIRM_SESSION':
-                db.updateSessionStatus(action.payload, 'Confirmed')
-                break
-            case 'ADD_CLIENT_ATTENDANCE':
-                db.addClientAttendance(action.payload)
-                break
-            case 'ADD_TRAINER_ATTENDANCE':
-                db.upsertTrainerAttendance(action.payload)
-                break
-            case 'TOGGLE_WORKOUT_EXERCISE': {
-                const workout = currentState.workouts.find(w => w.id === action.payload.workoutId)
-                if (workout) {
-                    const updated = workout.exercises.map(e =>
-                        e.id === action.payload.exerciseId ? { ...e, completed: !e.completed } : e
-                    )
-                    db.updateWorkoutExercises(workout.id, updated)
-                }
-                break
-            }
-            case 'ADD_NOTIFICATION':
-                db.addNotification(action.payload)
-                break
-            case 'ADD_MESSAGE':
-                db.addMessage(action.payload)
-                break
-            case 'SAVE_SETTINGS':
-                db.saveGymSettings(action.payload, userRef.current?.id)
-                break
-            default:
-                break
-        }
-    }, [])
+            })
+    }, [scheduleSync])
 
     return (
         <AppContext.Provider value={{ state, dispatch, isSyncing, refreshData }}>
