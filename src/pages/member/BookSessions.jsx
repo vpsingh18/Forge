@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { findCurrentMember, generateUuid } from '../../utils/helpers'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
 import { CalendarDays, Clock, XCircle, Plus } from 'lucide-react'
 
@@ -60,124 +62,120 @@ export default function BookSessions() {
     }
 
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: 800 }}>
-            <div className="od-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>BOOK</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>PT SESSION</span>
-                    </h1>
-                    <p className="od-sub">Reserve a 1-on-1 personal training session with your assigned trainer.</p>
-                </div>
-                <button className="btn btn-primary btn-sm" onClick={() => setIsModalOpen(true)}>
-                    <Plus size={15} /> Book Session
-                </button>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Book"
+                accentTitle="PT Session"
+                subtitle="Reserve a 1-on-1 personal training session with your assigned trainer."
+                actions={
+                    <button className="btn btn-primary btn-sm" onClick={() => setIsModalOpen(true)}>
+                        <Plus size={15} /> Book Session
+                    </button>
+                }
+            />
 
-            {/* Upcoming Bookings */}
             {myBookings.length > 0 && (
                 <div>
-                    <h3 style={{ fontSize: 14, fontWeight: 700, marginBottom: 12, letterSpacing: '0.05em', color: 'var(--text-secondary)' }}>
+                    <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)', letterSpacing: '0.05em', color: 'var(--text-secondary)' }}>
                         Your Upcoming Sessions ({myBookings.length})
                     </h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                         {myBookings.map((b) => {
                             const trainer = state.trainers.find(t => t.id === b.trainerId)
                             return (
-                                <div key={b.id} className="card-flat" style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, borderLeft: `4px solid ${b.status === 'Confirmed' ? 'var(--success)' : 'var(--warning)'}` }}>
+                                <Card
+                                    key={b.id}
+                                    padding="compact"
+                                    accentPosition="left"
+                                    accentColor={b.status === 'Confirmed' ? 'var(--success)' : 'var(--warning)'}
+                                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}
+                                >
                                     <div>
-                                        <h4 style={{ fontWeight: 700, fontSize: 16, marginBottom: 6 }}>Session with {trainer?.name || 'Trainer'}</h4>
-                                        <div style={{ display: 'flex', gap: 16, fontSize: 12, color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                                        <h4 style={{ fontWeight: 700, fontSize: 'var(--text-base)', marginBottom: 6 }}>Session with {trainer?.name || 'Trainer'}</h4>
+                                        <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
                                             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><CalendarDays size={14} /> {b.date}</span>
                                             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Clock size={14} /> {b.timeFrom} - {b.timeTo}</span>
                                         </div>
-                                        {b.notes && <p style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 6 }}>{b.notes}</p>}
+                                        {b.notes && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 6 }}>{b.notes}</p>}
                                     </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                         <span className={`tag ${b.status === 'Confirmed' ? 'tag-success' : 'tag-warning'}`}>{b.status}</span>
-                                        <button className="btn btn-ghost btn-sm" onClick={() => handleCancel(b.id)} title="Cancel session" style={{ color: 'var(--danger)' }}>
-                                            <XCircle size={16} /> Cancel
+                                        <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => handleCancel(b.id)} title="Cancel session">
+                                            <XCircle size={15} /> Cancel
                                         </button>
                                     </div>
-                                </div>
+                                </Card>
                             )
                         })}
                     </div>
                 </div>
             )}
 
-            {/* PT Booking Section */}
-            <div className="card-flat" style={{ padding: 40, textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--bg-input)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', marginBottom: 20 }}>
+            <Card style={{ padding: 'var(--space-10)', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--bg-input)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', marginBottom: 'var(--space-5)' }}>
                     <CalendarDays size={32} />
                 </div>
-                <h3 style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Request a Session</h3>
-                <p style={{ color: 'var(--text-muted)', fontSize: 14, maxWidth: 320, marginBottom: 24, lineHeight: 1.5 }}>
+                <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>Request a Session</h3>
+                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', maxWidth: 320, marginBottom: 'var(--space-6)', lineHeight: 1.5 }}>
                     Select a date and time to work on your fitness goals with {defaultTrainer?.name || 'a dedicated trainer'}.
                 </p>
-                <button className="btn btn-primary" style={{ padding: '12px 32px' }} onClick={() => setIsModalOpen(true)}>
+                <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
                     Pick Date & Time
                 </button>
-            </div>
+            </Card>
 
-            {isModalOpen && (
-                <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Book PT Session">
-                    <form onSubmit={handleBook} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                        <div className="rev-fg">
-                            <label className="rev-fg-label">Trainer</label>
-                            <select className="input" value={trainerId} onChange={e => setTrainerId(e.target.value)}>
-                                {state.trainers.map(t => (
-                                    <option key={t.id} value={t.id}>{t.name} · {t.specialization}</option>
-                                ))}
-                            </select>
-                        </div>
+            <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Book PT Session">
+                <form className="ui-form" onSubmit={handleBook}>
+                    <FormField label="Trainer">
+                        <Select value={trainerId} onChange={e => setTrainerId(e.target.value)}>
+                            {state.trainers.map(t => (
+                                <option key={t.id} value={t.id}>{t.name} · {t.specialization}</option>
+                            ))}
+                        </Select>
+                    </FormField>
 
-                        <div className="rev-fg">
-                            <label className="rev-fg-label">Date</label>
-                            <input
-                                className="input font-mono"
-                                type="date"
-                                value={date}
-                                min={new Date().toISOString().split('T')[0]}
-                                onChange={e => setDate(e.target.value)}
-                                required
-                            />
-                        </div>
+                    <FormField label="Date">
+                        <input
+                            className="input font-mono"
+                            type="date"
+                            value={date}
+                            min={new Date().toISOString().split('T')[0]}
+                            onChange={e => setDate(e.target.value)}
+                            required
+                        />
+                    </FormField>
 
-                        <div className="rev-fg">
-                            <label className="rev-fg-label">Time Slot</label>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                {TIME_SLOTS.map((slot, idx) => (
-                                    <button
-                                        key={slot.from}
-                                        type="button"
-                                        className={`btn btn-sm ${slotIndex === idx ? 'btn-primary' : 'btn-secondary'}`}
-                                        onClick={() => setSlotIndex(idx)}
-                                        style={{ justifyContent: 'center' }}
-                                    >
-                                        {slot.from} - {slot.to}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
+                    <FormField label="Time Slot">
+                        <FormGrid cols={2} style={{ gap: 'var(--space-2)' }}>
+                            {TIME_SLOTS.map((slot, idx) => (
+                                <button
+                                    key={slot.from}
+                                    type="button"
+                                    className={`btn btn-sm ${slotIndex === idx ? 'btn-primary' : 'btn-secondary'}`}
+                                    onClick={() => setSlotIndex(idx)}
+                                    style={{ justifyContent: 'center' }}
+                                >
+                                    {slot.from} - {slot.to}
+                                </button>
+                            ))}
+                        </FormGrid>
+                    </FormField>
 
-                        <div className="rev-fg">
-                            <label className="rev-fg-label">Session Focus / Notes</label>
-                            <input
-                                className="input"
-                                placeholder="e.g. Upper body hypertrophy, form check..."
-                                value={notes}
-                                onChange={e => setNotes(e.target.value)}
-                            />
-                        </div>
+                    <FormField label="Session Focus / Notes">
+                        <input
+                            className="input"
+                            placeholder="e.g. Upper body hypertrophy, form check..."
+                            value={notes}
+                            onChange={e => setNotes(e.target.value)}
+                        />
+                    </FormField>
 
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setIsModalOpen(false)}>Cancel</button>
-                            <button type="submit" className="btn btn-primary btn-sm">Confirm Request</button>
-                        </div>
-                    </form>
-                </Modal>
-            )}
-        </div>
+                    <FormActions>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setIsModalOpen(false)}>Cancel</button>
+                        <button type="submit" className="btn btn-primary btn-sm">Confirm Request</button>
+                    </FormActions>
+                </form>
+            </Modal>
+        </PageContainer>
     )
 }

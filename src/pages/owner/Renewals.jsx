@@ -1,7 +1,10 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, getInitials, formatDate, daysUntil, generateUuid } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, generateUuid } from '../../utils/helpers'
 import { membershipPlans } from '../../data/plans'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, StatGrid, DataTable, FormField, FormActions, Avatar, Select } from '../../components/ui'
+import Modal from '../../components/Modal'
 import { Bell } from 'lucide-react'
 
 export default function Renewals() {
@@ -15,7 +18,6 @@ export default function Renewals() {
     const [reminderMessage, setReminderMessage] = useState('')
     const [sentToast, setSentToast] = useState(false)
 
-    // Data partitioning
     const expiringSoon = useMemo(() => {
         return members
             .filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= 30)
@@ -70,141 +72,134 @@ export default function Renewals() {
         setTimeout(() => setSentToast(false), 2500)
     }
 
+    const columns = [
+        {
+            key: 'name',
+            label: 'Member',
+            render: m => (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                    <Avatar name={m.name} size="sm" shape="rounded" />
+                    <span style={{ fontWeight: 600 }}>{m.name}</span>
+                </div>
+            ),
+        },
+        {
+            key: 'plan',
+            label: 'Plan',
+            render: m => (
+                <span style={{ color: 'var(--text-muted)' }}>
+                    {(membershipPlans.find(p => p.id === m.planId)?.name || (m.membershipType === 'pt' ? 'PT' : 'Standard'))} ({m.membershipType})
+                </span>
+            ),
+        },
+        {
+            key: 'expiryDate',
+            label: 'Expiry Date',
+            render: m => <span className="font-mono">{formatDate(m.expiryDate)}</span>,
+        },
+        {
+            key: 'days',
+            label: `Days ${activeTab === 'expiring' ? 'Left' : 'Overdue'}`,
+            render: m => {
+                const d = daysUntil(m.expiryDate)
+                const isOverdue = d < 0
+                return (
+                    <span className={`tag ${isOverdue ? 'tag-danger' : 'tag-warning'}`}>
+                        {Math.abs(d)} days
+                    </span>
+                )
+            },
+        },
+        {
+            key: 'amountPaid',
+            label: 'Expected Amount',
+            align: 'right',
+            render: m => <span className="font-mono" style={{ fontWeight: 700 }}>{formatCurrency(m.amountPaid || 0)}</span>,
+        },
+        {
+            key: 'action',
+            label: 'Action',
+            align: 'right',
+            render: m => <button className="btn btn-secondary btn-sm" onClick={() => handleRemindSingle(m)}>Remind</button>,
+        },
+    ]
+
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="od-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>MEMBERSHIP</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>RENEWALS</span>
-                    </h1>
-                    <p className="od-sub">Manage expiring and overdue accounts</p>
-                </div>
-                {sentToast && (
-                    <span className="tag tag-success">✓ Reminder sent</span>
-                )}
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Membership"
+                accentTitle="Renewals"
+                subtitle="Manage expiring and overdue accounts"
+                actions={sentToast ? <span className="tag tag-success">✓ Reminder sent</span> : null}
+            />
 
-            <div className="grid-stats">
-                <div className="card-flat" style={{ border: activeTab === 'expiring' ? '2px solid var(--warning)' : '' }} onClick={() => setActiveTab('expiring')}>
-                    <h3 style={{ color: 'var(--warning)', marginBottom: 8 }}>Expiring Soon (30 days)</h3>
-                    <div style={{ fontSize: 32, fontWeight: 800 }}>{expiringSoon.length}</div>
-                    <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>{formatCurrency(totalExpiringAmount)} at risk</div>
-                </div>
-                <div className="card-flat" style={{ border: activeTab === 'overdue' ? '2px solid var(--danger)' : '' }} onClick={() => setActiveTab('overdue')}>
-                    <h3 style={{ color: 'var(--danger)', marginBottom: 8 }}>Overdue Payments</h3>
-                    <div style={{ fontSize: 32, fontWeight: 800 }}>{overdue.length}</div>
-                    <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>{formatCurrency(totalOverdueAmount)} pending</div>
-                </div>
-            </div>
+            <StatGrid cols={2}>
+                <Card
+                    variant="interactive"
+                    onClick={() => setActiveTab('expiring')}
+                    style={{ cursor: 'pointer', border: activeTab === 'expiring' ? '2px solid var(--warning)' : undefined }}
+                >
+                    <h3 style={{ color: 'var(--warning)', marginBottom: 'var(--space-2)' }}>Expiring Soon (30 days)</h3>
+                    <div className="font-mono" style={{ fontSize: 'var(--text-3xl)', fontWeight: 800 }}>{expiringSoon.length}</div>
+                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{formatCurrency(totalExpiringAmount)} at risk</div>
+                </Card>
+                <Card
+                    variant="interactive"
+                    onClick={() => setActiveTab('overdue')}
+                    style={{ cursor: 'pointer', border: activeTab === 'overdue' ? '2px solid var(--danger)' : undefined }}
+                >
+                    <h3 style={{ color: 'var(--danger)', marginBottom: 'var(--space-2)' }}>Overdue Payments</h3>
+                    <div className="font-mono" style={{ fontSize: 'var(--text-3xl)', fontWeight: 800 }}>{overdue.length}</div>
+                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{formatCurrency(totalOverdueAmount)} pending</div>
+                </Card>
+            </StatGrid>
 
-            <div className="card-flat">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                    <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                        <h3 style={{ fontWeight: 700 }}>{activeTab === 'expiring' ? 'Expiring Members' : 'Overdue Members'}</h3>
-                        <span className="tag tag-info">{displayList.length}</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 12 }}>
-                        <input 
-                            className="input" 
-                            placeholder="Search name..." 
+            <Card
+                title={activeTab === 'expiring' ? 'Expiring Members' : 'Overdue Members'}
+                subtitle={`${displayList.length} member${displayList.length === 1 ? '' : 's'}`}
+                headerActions={
+                    <>
+                        <input
+                            className="input input-sm"
+                            placeholder="Search name..."
                             value={search}
-                            onChange={(e) => setSearch(e.target.value)}
+                            onChange={e => setSearch(e.target.value)}
                             style={{ width: 200 }}
                         />
                         <button className="btn btn-primary btn-sm" onClick={handleRemindAll}>
-                            <Bell size={16} /> Remind All
+                            <Bell size={15} /> Remind All
                         </button>
-                    </div>
-                </div>
+                    </>
+                }
+            >
+                <DataTable columns={columns} data={displayList} emptyText="No members found." />
+            </Card>
 
-                <div style={{ overflowX: 'auto' }}>
-                    <table className="rev-table" style={{ width: '100%', textAlign: 'left' }}>
-                        <thead>
-                            <tr>
-                                <th>Member</th>
-                                <th>Plan</th>
-                                <th>Expiry Date</th>
-                                <th>Days {activeTab === 'expiring' ? 'Left' : 'Overdue'}</th>
-                                <th>Expected Amount</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {displayList.map((m, i) => {
-                                const d = daysUntil(m.expiryDate)
-                                const isOverdue = d < 0
-                                return (
-                                    <tr key={m.id || i} style={{ borderBottom: '1px solid var(--border)' }}>
-                                        <td style={{ padding: '12px 0' }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                                <div style={{ width: 32, height: 32, borderRadius: 8, background: 'var(--bg-input)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: 12 }}>
-                                                    {getInitials(m.name)}
-                                                </div>
-                                                <span style={{ fontWeight: 600 }}>{m.name}</span>
-                                            </div>
-                                        </td>
-                                        <td style={{ color: 'var(--text-muted)' }}>
-                                            {(membershipPlans.find(p => p.id === m.planId)?.name || (m.membershipType === 'pt' ? 'PT' : 'Standard'))} ({m.membershipType})
-                                        </td>
-                                        <td style={{ fontFamily: 'var(--font-mono)' }}>{formatDate(m.expiryDate)}</td>
-                                        <td>
-                                            <span className={`tag ${isOverdue ? 'tag-danger' : 'tag-warning'}`}>
-                                                {isOverdue ? `${Math.abs(d)} days` : `${d} days`}
-                                            </span>
-                                        </td>
-                                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{formatCurrency(m.amountPaid || 0)}</td>
-                                        <td>
-                                            <button className="btn btn-secondary btn-sm" onClick={() => handleRemindSingle(m)}>Remind</button>
-                                        </td>
-                                    </tr>
-                                )
-                            })}
-                        </tbody>
-                    </table>
-                    {displayList.length === 0 && (
-                        <div style={{ padding: '40px 0', textAlign: 'center', color: 'var(--text-muted)' }}>
-                            No members found.
-                        </div>
-                    )}
+            <Modal isOpen={!!notifyModal} onClose={() => setNotifyModal(null)} title="Send Reminder">
+                <div className="ui-form">
+                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                        Sending reminder to:{' '}
+                        <strong style={{ color: 'var(--text-primary)' }}>
+                            {notifyModal === 'expiring' ? `${expiringSoon.length} expiring members` :
+                             notifyModal === 'overdue' ? `${overdue.length} overdue members` :
+                             notifyModal?.name}
+                        </strong>
+                    </p>
+                    <FormField label="Channel">
+                        <Select value={reminderChannel} onChange={e => setReminderChannel(e.target.value)}>
+                            <option>WhatsApp + SMS</option>
+                            <option>Push Notification</option>
+                        </Select>
+                    </FormField>
+                    <FormField label="Message">
+                        <textarea className="input" rows={4} value={reminderMessage} onChange={e => setReminderMessage(e.target.value)} />
+                    </FormField>
+                    <FormActions>
+                        <button className="btn btn-secondary btn-sm" onClick={() => setNotifyModal(null)}>Cancel</button>
+                        <button className="btn btn-primary btn-sm" onClick={handleSendReminder}>Send Reminder</button>
+                    </FormActions>
                 </div>
-            </div>
-
-            {/* Notification Modal */}
-            {notifyModal && (
-                <div className="rev-modal-overlay" onClick={() => setNotifyModal(null)}>
-                    <div className="rev-modal" onClick={e => e.stopPropagation()}>
-                        <div className="rev-modal-head">
-                            <div className="rev-modal-title">SEND REMINDER</div>
-                            <button className="rev-modal-close" onClick={() => setNotifyModal(null)}>✕</button>
-                        </div>
-                        <div className="rev-modal-body">
-                            <p style={{ marginBottom: 16, fontSize: 14 }}>
-                                Sending reminder to: <strong>
-                                    {notifyModal === 'expiring' ? `${expiringSoon.length} expiring members` : 
-                                     notifyModal === 'overdue' ? `${overdue.length} overdue members` : 
-                                     notifyModal.name}
-                                </strong>
-                            </p>
-                            <div className="rev-fg">
-                                <label className="rev-fg-label">Channel</label>
-                                <select className="rev-fg-input" value={reminderChannel} onChange={e => setReminderChannel(e.target.value)}>
-                                    <option>WhatsApp + SMS</option>
-                                    <option>Push Notification</option>
-                                </select>
-                            </div>
-                            <div className="rev-fg">
-                                <label className="rev-fg-label">Message</label>
-                                <textarea className="rev-fg-input" rows={4} value={reminderMessage} onChange={e => setReminderMessage(e.target.value)} />
-                            </div>
-                        </div>
-                        <div className="rev-modal-foot">
-                            <button className="btn btn-secondary btn-sm" onClick={() => setNotifyModal(null)}>Cancel</button>
-                            <button className="btn btn-primary btn-sm" onClick={handleSendReminder}>Send Reminder</button>
-                        </div>
-                    </div>
-                </div>
-            )}
-        </div>
+            </Modal>
+        </PageContainer>
     )
 }

@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { daysUntil, generateUuid } from '../../utils/helpers'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, EmptyState, FormField, FormGrid, Select } from '../../components/ui'
 import { Bell, Send, Users, CheckCircle2, Clock } from 'lucide-react'
 
 const TEMPLATES = [
@@ -84,122 +86,118 @@ export default function Notifications() {
     }
 
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="page-header">
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>PUSH</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>NOTIFICATIONS</span>
-                    </h1>
-                    <p className="od-sub">Broadcast announcements, renewal nudges, and challenge alerts</p>
-                </div>
-                {sentToast && (
-                    <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                        <CheckCircle2 size={14} /> Broadcast sent to {recipientCount} recipients
-                    </span>
-                )}
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Push"
+                accentTitle="Notifications"
+                subtitle="Broadcast announcements, renewal nudges, and challenge alerts"
+                actions={
+                    sentToast ? (
+                        <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                            <CheckCircle2 size={14} /> Broadcast sent to {recipientCount} recipients
+                        </span>
+                    ) : null
+                }
+            />
 
             <div className="grid-2" style={{ alignItems: 'start' }}>
-                {/* Composer */}
-                <form className="card-flat" onSubmit={handleSend} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <h3 style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Card
+                    as="form"
+                    onSubmit={handleSend}
+                    title={
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                             <Bell size={18} color="var(--accent)" /> Compose Broadcast
-                        </h3>
+                        </span>
+                    }
+                    headerActions={
                         <span className="tag tag-info" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                             <Users size={12} /> {recipientCount} recipients
                         </span>
+                    }
+                >
+                    <div className="ui-form">
+                        <FormField label="Quick Templates">
+                            <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                                {TEMPLATES.map(tpl => (
+                                    <button
+                                        key={tpl.label}
+                                        type="button"
+                                        className="btn btn-secondary btn-sm"
+                                        onClick={() => applyTemplate(tpl)}
+                                    >
+                                        {tpl.label}
+                                    </button>
+                                ))}
+                            </div>
+                        </FormField>
+
+                        <FormGrid cols={2}>
+                            <FormField label="Audience">
+                                <Select value={audience} onChange={e => setAudience(e.target.value)}>
+                                    <option value="all">All Members ({state.members.length})</option>
+                                    <option value="expiring">Expiring / Overdue</option>
+                                    <option value="pt">PT Members Only</option>
+                                    <option value="trainers">Trainers ({state.trainers.length})</option>
+                                </Select>
+                            </FormField>
+                            <FormField label="Channel">
+                                <Select value={channel} onChange={e => setChannel(e.target.value)}>
+                                    <option>Push Notification</option>
+                                    <option>WhatsApp + SMS</option>
+                                    <option>Email</option>
+                                </Select>
+                            </FormField>
+                        </FormGrid>
+
+                        <FormField label="Title">
+                            <input
+                                className="input"
+                                placeholder="e.g. Weekend Maintenance Notice"
+                                value={title}
+                                onChange={e => setTitle(e.target.value)}
+                                required
+                            />
+                        </FormField>
+
+                        <FormField label="Message">
+                            <textarea
+                                className="input"
+                                rows={4}
+                                placeholder="Write your announcement..."
+                                value={message}
+                                onChange={e => setMessage(e.target.value)}
+                                required
+                            />
+                        </FormField>
+
+                        <button type="submit" className="btn btn-primary" disabled={!title.trim() || !message.trim()}>
+                            <Send size={16} /> Send Broadcast
+                        </button>
                     </div>
+                </Card>
 
-                    {/* Quick Templates */}
-                    <div>
-                        <label className="rev-fg-label" style={{ display: 'block', marginBottom: 6 }}>Quick Templates</label>
-                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                            {TEMPLATES.map(tpl => (
-                                <button
-                                    key={tpl.label}
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    onClick={() => applyTemplate(tpl)}
-                                >
-                                    {tpl.label}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-
-                    <div className="grid-2">
-                        <div className="rev-fg">
-                            <label className="rev-fg-label">Audience</label>
-                            <select className="input" value={audience} onChange={e => setAudience(e.target.value)}>
-                                <option value="all">All Members ({state.members.length})</option>
-                                <option value="expiring">Expiring / Overdue</option>
-                                <option value="pt">PT Members Only</option>
-                                <option value="trainers">Trainers ({state.trainers.length})</option>
-                            </select>
-                        </div>
-                        <div className="rev-fg">
-                            <label className="rev-fg-label">Channel</label>
-                            <select className="input" value={channel} onChange={e => setChannel(e.target.value)}>
-                                <option>Push Notification</option>
-                                <option>WhatsApp + SMS</option>
-                                <option>Email</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div className="rev-fg">
-                        <label className="rev-fg-label">Title</label>
-                        <input
-                            className="input"
-                            placeholder="e.g. Weekend Maintenance Notice"
-                            value={title}
-                            onChange={e => setTitle(e.target.value)}
-                            required
-                        />
-                    </div>
-
-                    <div className="rev-fg">
-                        <label className="rev-fg-label">Message</label>
-                        <textarea
-                            className="input"
-                            rows={4}
-                            placeholder="Write your announcement..."
-                            value={message}
-                            onChange={e => setMessage(e.target.value)}
-                            required
-                        />
-                    </div>
-
-                    <button type="submit" className="btn btn-primary" disabled={!title.trim() || !message.trim()}>
-                        <Send size={16} /> Send Broadcast
-                    </button>
-                </form>
-
-                {/* History */}
-                <div className="card-flat">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                        <h3 style={{ fontWeight: 700 }}>Sent History</h3>
-                        <span className="tag tag-info">{state.notifications.length} sent</span>
-                    </div>
-
+                <Card
+                    title="Sent History"
+                    headerActions={<span className="tag tag-info">{state.notifications.length} sent</span>}
+                >
                     {state.notifications.length === 0 ? (
-                        <div style={{ padding: 'var(--space-10)', textAlign: 'center', color: 'var(--text-muted)' }}>
-                            No notifications sent in this session yet. Use the composer to send your first broadcast.
-                        </div>
+                        <EmptyState
+                            variant="plain"
+                            compact
+                            description="No notifications sent in this session yet. Use the composer to send your first broadcast."
+                        />
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                             {state.notifications.map(n => (
                                 <div key={n.id} style={{ padding: 'var(--space-4)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', borderLeft: '3px solid var(--accent)' }}>
                                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                                         <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{n.title}</span>
-                                        <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                        <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
                                             <Clock size={11} /> {n.sentAt}
                                         </span>
                                     </div>
-                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 8, lineHeight: 1.5 }}>{n.message}</p>
-                                    <div style={{ display: 'flex', gap: 8 }}>
+                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 'var(--space-2)', lineHeight: 1.5 }}>{n.message}</p>
+                                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                                         <span className="tag tag-info">{audienceLabel[n.audience] || n.audience}</span>
                                         <span className="tag tag-success">{n.channel} · {n.recipientCount}</span>
                                     </div>
@@ -207,8 +205,8 @@ export default function Notifications() {
                             ))}
                         </div>
                     )}
-                </div>
+                </Card>
             </div>
-        </div>
+        </PageContainer>
     )
 }

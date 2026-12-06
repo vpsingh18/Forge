@@ -1,9 +1,11 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, StatGrid, DataTable, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
-import { TrendingDown, TrendingUp, Activity, Scale } from 'lucide-react'
+import { Activity, Scale } from 'lucide-react'
 import { formatDate, findCurrentMember } from '../../utils/helpers'
 
 const METRICS = [
@@ -41,29 +43,33 @@ export default function MyProgress() {
     const fatDelta = delta('bodyFat')
     const muscleDelta = delta('muscleMass')
 
+    const historyColumns = [
+        { key: 'date', label: 'Date', render: log => <span className="font-mono">{formatDate(log.date)}</span> },
+        { key: 'weight', label: 'Weight', align: 'right', render: log => <span className="font-mono" style={{ fontWeight: 700 }}>{log.weight} kg</span> },
+        { key: 'bmi', label: 'BMI', align: 'right', render: log => <span className="font-mono">{log.bmi}</span> },
+        { key: 'bodyFat', label: 'Body Fat', align: 'right', render: log => <span className="font-mono">{log.bodyFat}%</span> },
+        { key: 'muscleMass', label: 'Muscle Mass', align: 'right', render: log => <span className="font-mono" style={{ color: 'var(--success)' }}>{log.muscleMass} kg</span> },
+        { key: 'bodyWater', label: 'Body Water', align: 'right', render: log => <span className="font-mono">{log.bodyWater}%</span> },
+        { key: 'visceralFat', label: 'Visceral Fat', align: 'right', render: log => <span className="font-mono">{log.visceralFat}</span> },
+    ]
+
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="page-header">
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>MY</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>PROGRESS</span>
-                    </h1>
-                    <p className="od-sub">Body composition trends & measurements · Goal: {memberData?.goal || 'General Fitness'}</p>
-                </div>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="My"
+                accentTitle="Progress"
+                subtitle={`Body composition trends & measurements · Goal: ${memberData?.goal || 'General Fitness'}`}
+            />
 
             {logs.length === 0 ? (
-                <div className="card-flat" style={{ textAlign: 'center', padding: 'var(--space-16)' }}>
-                    <Scale size={40} color="var(--accent)" style={{ margin: '0 auto var(--space-4)' }} />
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-2)' }}>No Progress Logs Yet</h3>
-                    <p style={{ color: 'var(--text-muted)', maxWidth: 420, margin: '0 auto' }}>
-                        Your trainer will record your body composition check-ins here after your weigh-ins.
-                    </p>
-                </div>
+                <EmptyState
+                    icon={<Scale size={40} color="var(--accent)" />}
+                    title="No Progress Logs Yet"
+                    description="Your trainer will record your body composition check-ins here after your weigh-ins."
+                />
             ) : (
                 <>
-                    <div className="grid-stats">
+                    <StatGrid cols={3}>
                         <StatCard
                             label="Current Weight"
                             value={`${latest.weight} kg`}
@@ -88,16 +94,16 @@ export default function MyProgress() {
                             trendVariant={muscleDelta >= 0 ? 'success' : 'warning'}
                             sub={`Metabolic Age: ${latest.age || '—'}`}
                         />
-                    </div>
+                    </StatGrid>
 
-                    {/* Trend Chart */}
-                    <div className="card-flat">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 'var(--space-5)' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                <Activity size={18} color="var(--accent)" />
-                                <h3 style={{ fontWeight: 700 }}>{selectedMeta.label} Trend</h3>
-                            </div>
-                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <Card
+                        title={
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                <Activity size={18} color="var(--accent)" /> {selectedMeta.label} Trend
+                            </span>
+                        }
+                        headerActions={
+                            <>
                                 {METRICS.map(m => (
                                     <button
                                         key={m.key}
@@ -107,9 +113,9 @@ export default function MyProgress() {
                                         {m.label}
                                     </button>
                                 ))}
-                            </div>
-                        </div>
-
+                            </>
+                        }
+                    >
                         <div style={{ height: 280 }}>
                             <ResponsiveContainer width="100%" height="100%">
                                 <LineChart data={logs}>
@@ -131,46 +137,16 @@ export default function MyProgress() {
                                 </LineChart>
                             </ResponsiveContainer>
                         </div>
-                    </div>
+                    </Card>
 
-                    {/* Measurement History */}
-                    <div className="card-flat">
-                        <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Check-in History</h3>
-                        <div style={{ overflowX: 'auto' }}>
-                            <table className="rev-table" style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
-                                <thead>
-                                    <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: 12 }}>
-                                        <th style={{ padding: '10px 0' }}>Date</th>
-                                        <th>Weight</th>
-                                        <th>BMI</th>
-                                        <th>Body Fat</th>
-                                        <th>Muscle Mass</th>
-                                        <th>Body Water</th>
-                                        <th>Visceral Fat</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {[...logs].reverse().map(log => (
-                                        <tr key={log.id} style={{ borderBottom: '1px solid var(--border)', fontSize: 14 }}>
-                                            <td style={{ padding: '12px 0', fontFamily: 'var(--font-mono)' }}>{formatDate(log.date)}</td>
-                                            <td className="font-mono" style={{ fontWeight: 700 }}>{log.weight} kg</td>
-                                            <td className="font-mono">{log.bmi}</td>
-                                            <td className="font-mono">{log.bodyFat}%</td>
-                                            <td className="font-mono" style={{ color: 'var(--success)' }}>{log.muscleMass} kg</td>
-                                            <td className="font-mono">{log.bodyWater}%</td>
-                                            <td className="font-mono">{log.visceralFat}</td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
+                    <Card title="Check-in History">
+                        <DataTable columns={historyColumns} data={[...logs].reverse()} />
+                    </Card>
                 </>
             )}
 
             {photos.length > 0 && (
-                <div className="card-flat">
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Progress Photos ({photos.length})</h3>
+                <Card title={`Progress Photos (${photos.length})`}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 'var(--space-4)' }}>
                         {photos.map((photo, idx) => (
                             <div key={photo.id || idx} style={{ position: 'relative', aspectRatio: '3/4', borderRadius: 'var(--radius-lg)', overflow: 'hidden', border: '1px solid var(--border)' }}>
@@ -183,8 +159,8 @@ export default function MyProgress() {
                             </div>
                         ))}
                     </div>
-                </div>
+                </Card>
             )}
-        </div>
+        </PageContainer>
     )
 }

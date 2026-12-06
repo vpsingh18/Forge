@@ -1,5 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, DataTable, Select } from '../../components/ui'
 import {
     parseImportInput,
     mapMemberRow,
@@ -32,7 +34,7 @@ export default function DataMigration() {
     const [category, setCategory] = useState('members')
     const [rawText, setRawText] = useState('')
     const [fileName, setFileName] = useState('')
-    const [duplicateMode, setDuplicateMode] = useState('skip') // 'skip' | 'update'
+    const [duplicateMode, setDuplicateMode] = useState('skip')
     const [history, setHistory] = useState([])
     const [importSuccess, setImportSuccess] = useState(null)
 
@@ -130,37 +132,89 @@ export default function DataMigration() {
         setImportSuccess(null)
     }
 
-    return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="page-header">
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>DATA</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>MIGRATION</span>
-                    </h1>
-                    <p className="od-sub">Import members, trainers, and membership records from your previous software (CSV or JSON)</p>
-                </div>
-                <div className="page-header-actions" style={{ display: 'flex', gap: 10 }}>
-                    <button className="btn btn-secondary btn-sm" onClick={handleDownloadTemplate}>
-                        <Download size={14} /> Download CSV Template
-                    </button>
-                    <button className="btn btn-secondary btn-sm" onClick={handleLoadSample}>
-                        <Sparkles size={14} /> Load Sample Data
-                    </button>
-                </div>
-            </div>
+    const previewColumns = useMemo(() => {
+        const base = [
+            {
+                key: 'rowIndex',
+                label: '#',
+                render: row => <span className="font-mono" style={{ color: 'var(--text-muted)' }}>{row.rowIndex}</span>,
+            },
+            {
+                key: 'name',
+                label: 'Name',
+                render: row => <span style={{ fontWeight: 600 }}>{row.data.name || '—'}</span>,
+            },
+        ]
 
-            {/* Category Selector */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-4)' }}>
+        const middle =
+            category === 'members'
+                ? [
+                      { key: 'email', label: 'Email / Phone', render: row => <span style={{ color: 'var(--text-secondary)' }}>{row.data.email}</span> },
+                      { key: 'plan', label: 'Plan', render: row => <span className="tag tag-info">{row.data.membershipType.toUpperCase()}</span> },
+                      { key: 'expiry', label: 'Expiry', render: row => <span className="font-mono">{row.data.expiryDate}</span> },
+                      { key: 'amount', label: 'Amount', align: 'right', render: row => <span className="font-mono">₹{Number(row.data.amountPaid || 0).toLocaleString()}</span> },
+                  ]
+                : category === 'trainers'
+                  ? [
+                        { key: 'email', label: 'Email', render: row => <span style={{ color: 'var(--text-secondary)' }}>{row.data.email}</span> },
+                        { key: 'spec', label: 'Specialization', render: row => row.data.specialization },
+                        { key: 'exp', label: 'Exp', render: row => <span className="font-mono">{row.data.experience} yrs</span> },
+                    ]
+                  : [
+                        { key: 'plan', label: 'Plan', render: row => <span className="tag tag-info">{(row.data.membershipType || 'regular').toUpperCase()}</span> },
+                        { key: 'expiry', label: 'New Expiry', render: row => <span className="font-mono">{row.data.expiryDate || '—'}</span> },
+                        { key: 'amount', label: 'Amount', align: 'right', render: row => <span className="font-mono">{row.data.amountPaid ? `₹${Number(row.data.amountPaid).toLocaleString()}` : '—'}</span> },
+                    ]
+
+        const statusCol = {
+            key: 'status',
+            label: 'Status',
+            render: row => {
+                if (!row.valid) {
+                    return <span className="tag tag-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><XCircle size={12} /> {row.errors[0]}</span>
+                }
+                if (row.isDuplicate) {
+                    return (
+                        <span className="tag tag-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <AlertTriangle size={12} /> {duplicateMode === 'update' ? 'Will Update' : 'Duplicate (Skip)'}
+                        </span>
+                    )
+                }
+                return <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} /> Ready</span>
+            },
+        }
+
+        return [...base, ...middle, statusCol]
+    }, [category, duplicateMode])
+
+    return (
+        <PageContainer>
+            <PageHeader
+                title="Data"
+                accentTitle="Migration"
+                subtitle="Import members, trainers, and membership records from your previous software (CSV or JSON)"
+                actions={
+                    <>
+                        <button className="btn btn-secondary btn-sm" onClick={handleDownloadTemplate}>
+                            <Download size={14} /> Download CSV Template
+                        </button>
+                        <button className="btn btn-secondary btn-sm" onClick={handleLoadSample}>
+                            <Sparkles size={14} /> Load Sample Data
+                        </button>
+                    </>
+                }
+            />
+
+            <div className="grid-3">
                 {CATEGORIES.map(cat => {
                     const Icon = cat.icon
                     const active = category === cat.id
                     return (
-                        <button
+                        <Card
+                            as="button"
                             key={cat.id}
                             type="button"
                             onClick={() => switchCategory(cat.id)}
-                            className="card-flat"
                             style={{
                                 textAlign: 'left',
                                 cursor: 'pointer',
@@ -174,14 +228,14 @@ export default function DataMigration() {
                                 <span style={{ fontWeight: 700, fontSize: 'var(--text-base)', color: 'var(--text-primary)' }}>{cat.label}</span>
                             </div>
                             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', lineHeight: 1.5 }}>{cat.desc}</p>
-                        </button>
+                        </Card>
                     )
                 })}
             </div>
 
             {importSuccess && (
-                <div className="card-flat" style={{ borderLeft: '4px solid var(--success)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <Card accentPosition="left" accentColor="var(--success)" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-3)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                         <CheckCircle2 size={20} color="var(--success)" />
                         <div>
                             <p style={{ fontWeight: 700 }}>Migration Complete — {importSuccess.importedCount} {importSuccess.category} imported</p>
@@ -191,61 +245,61 @@ export default function DataMigration() {
                         </div>
                     </div>
                     <button className="btn btn-ghost btn-sm" onClick={() => setImportSuccess(null)}>Dismiss</button>
-                </div>
+                </Card>
             )}
 
-            {/* Upload / Paste Zone */}
-            <div className="card-flat" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <FileSpreadsheet size={18} color="var(--accent)" />
-                        <h3 style={{ fontWeight: 700 }}>Upload CSV / JSON or Paste Exported Data</h3>
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Card
+                title={
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                        <FileSpreadsheet size={18} color="var(--accent)" /> Upload CSV / JSON or Paste Exported Data
+                    </span>
+                }
+                headerActions={
+                    <>
                         {category !== 'memberships' && (
-                            <select
-                                className="input input-sm"
+                            <Select
+                                size="sm"
                                 value={duplicateMode}
                                 onChange={e => setDuplicateMode(e.target.value)}
-                                style={{ width: 190 }}
+                                style={{ width: 220 }}
                             >
                                 <option value="skip">Duplicates: Skip existing</option>
                                 <option value="update">Duplicates: Update existing</option>
-                            </select>
+                            </Select>
                         )}
                         <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer' }}>
                             <Upload size={14} /> Choose File
                             <input type="file" accept=".csv,.json,.txt" onChange={handleFileUpload} style={{ display: 'none' }} />
                         </label>
-                    </div>
+                    </>
+                }
+            >
+                <div className="ui-form">
+                    {fileName && (
+                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>
+                            Loaded: {fileName} ({parsed.format.toUpperCase()})
+                        </div>
+                    )}
+
+                    <textarea
+                        className="input font-mono"
+                        rows={6}
+                        placeholder={`Paste CSV or JSON array here...\nExample header: ${SAMPLE_TEMPLATES[category].split('\n')[0]}`}
+                        value={rawText}
+                        onChange={e => {
+                            setRawText(e.target.value)
+                            setImportSuccess(null)
+                        }}
+                        style={{ fontSize: 'var(--text-xs)', lineHeight: 1.5 }}
+                    />
                 </div>
+            </Card>
 
-                {fileName && (
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>
-                        Loaded: {fileName} ({parsed.format.toUpperCase()})
-                    </div>
-                )}
-
-                <textarea
-                    className="input font-mono"
-                    rows={6}
-                    placeholder={`Paste CSV or JSON array here...\nExample header: ${SAMPLE_TEMPLATES[category].split('\n')[0]}`}
-                    value={rawText}
-                    onChange={e => {
-                        setRawText(e.target.value)
-                        setImportSuccess(null)
-                    }}
-                    style={{ fontSize: 12, lineHeight: 1.5 }}
-                />
-            </div>
-
-            {/* Preview & Validation Table */}
             {validatedRows.length > 0 && (
-                <div className="card-flat">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 'var(--space-4)' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                            <h3 style={{ fontWeight: 700 }}>Validation Preview ({stats.total} rows)</h3>
+                <Card
+                    title={`Validation Preview (${stats.total} rows)`}
+                    headerActions={
+                        <>
                             <span className="tag tag-success">{stats.valid} ready to import</span>
                             {stats.duplicates > 0 && (
                                 <span className="tag tag-warning">{stats.duplicates} duplicate{stats.duplicates > 1 ? 's' : ''}</span>
@@ -253,99 +307,42 @@ export default function DataMigration() {
                             {stats.errors > 0 && (
                                 <span className="tag tag-danger">{stats.errors} error{stats.errors > 1 ? 's' : ''}</span>
                             )}
-                        </div>
-
-                        <button
-                            className="btn btn-primary btn-sm"
-                            disabled={stats.valid === 0}
-                            onClick={handleImport}
-                        >
-                            <Database size={14} /> Import {stats.valid} Record{stats.valid === 1 ? '' : 's'}
-                        </button>
-                    </div>
-
-                    <div style={{ overflowX: 'auto' }}>
-                        <table className="rev-table" style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
-                            <thead>
-                                <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: 12 }}>
-                                    <th style={{ padding: '10px 0' }}>#</th>
-                                    <th>Name</th>
-                                    {category === 'members' && <><th>Email / Phone</th><th>Plan</th><th>Expiry</th><th>Amount</th></>}
-                                    {category === 'trainers' && <><th>Email</th><th>Specialization</th><th>Exp</th></>}
-                                    {category === 'memberships' && <><th>Plan</th><th>New Expiry</th><th>Amount</th></>}
-                                    <th>Status</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {validatedRows.map(row => {
-                                    const d = row.data
-                                    let badge = <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><CheckCircle2 size={12} /> Ready</span>
-                                    if (!row.valid) {
-                                        badge = <span className="tag tag-danger" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><XCircle size={12} /> {row.errors[0]}</span>
-                                    } else if (row.isDuplicate) {
-                                        badge = (
-                                            <span className="tag tag-warning" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                                <AlertTriangle size={12} /> {duplicateMode === 'update' ? 'Will Update' : 'Duplicate (Skip)'}
-                                            </span>
-                                        )
-                                    }
-
-                                    return (
-                                        <tr key={row.rowIndex} style={{ borderBottom: '1px solid var(--border)', fontSize: 13 }}>
-                                            <td className="font-mono" style={{ padding: '10px 0', color: 'var(--text-muted)' }}>{row.rowIndex}</td>
-                                            <td style={{ fontWeight: 600 }}>{d.name || '—'}</td>
-                                            {category === 'members' && (
-                                                <>
-                                                    <td style={{ color: 'var(--text-secondary)' }}>{d.email}</td>
-                                                    <td><span className="tag tag-info">{d.membershipType.toUpperCase()}</span></td>
-                                                    <td className="font-mono">{d.expiryDate}</td>
-                                                    <td className="font-mono">₹{Number(d.amountPaid || 0).toLocaleString()}</td>
-                                                </>
-                                            )}
-                                            {category === 'trainers' && (
-                                                <>
-                                                    <td style={{ color: 'var(--text-secondary)' }}>{d.email}</td>
-                                                    <td>{d.specialization}</td>
-                                                    <td className="font-mono">{d.experience} yrs</td>
-                                                </>
-                                            )}
-                                            {category === 'memberships' && (
-                                                <>
-                                                    <td><span className="tag tag-info">{(d.membershipType || 'regular').toUpperCase()}</span></td>
-                                                    <td className="font-mono">{d.expiryDate || '—'}</td>
-                                                    <td className="font-mono">{d.amountPaid ? `₹${Number(d.amountPaid).toLocaleString()}` : '—'}</td>
-                                                </>
-                                            )}
-                                            <td>{badge}</td>
-                                        </tr>
-                                    )
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
+                            <button
+                                className="btn btn-primary btn-sm"
+                                disabled={stats.valid === 0}
+                                onClick={handleImport}
+                            >
+                                <Database size={14} /> Import {stats.valid} Record{stats.valid === 1 ? '' : 's'}
+                            </button>
+                        </>
+                    }
+                >
+                    <DataTable
+                        columns={previewColumns}
+                        data={validatedRows}
+                        rowKey={row => row.rowIndex}
+                    />
+                </Card>
             )}
 
-            {/* Migration History */}
             {history.length > 0 && (
-                <div className="card-flat">
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Migration Log (This Session)</h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <Card title="Migration Log (This Session)">
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                         {history.map(h => (
-                            <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', fontSize: 13 }}>
+                            <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-sm)' }}>
                                 <div>
                                     <strong style={{ textTransform: 'capitalize' }}>{h.category}</strong>
                                     <span style={{ color: 'var(--text-muted)', marginLeft: 10 }}>{h.fileName}</span>
                                 </div>
                                 <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                                     <span className="tag tag-success">{h.importedCount} imported</span>
-                                    <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>{h.timestamp}</span>
+                                    <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{h.timestamp}</span>
                                 </div>
                             </div>
                         ))}
                     </div>
-                </div>
+                </Card>
             )}
-        </div>
+        </PageContainer>
     )
 }

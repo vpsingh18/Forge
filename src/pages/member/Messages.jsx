@@ -2,7 +2,9 @@ import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
-import { getInitials, generateUuid, findCurrentMember, isUuid } from '../../utils/helpers'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, Avatar } from '../../components/ui'
+import { generateUuid, findCurrentMember, isUuid } from '../../utils/helpers'
 import { Send } from 'lucide-react'
 
 export default function Messages() {
@@ -48,27 +50,24 @@ export default function Messages() {
     }
 
     return (
-        <div className="animate-fade-in-up" style={{ height: 'calc(100vh - var(--topbar-height) - var(--space-16))', display: 'flex', flexDirection: 'column' }}>
-            <div className="page-header" style={{ marginBottom: 'var(--space-4)' }}>
-                <h1>Messages</h1>
-                <p>Chat with your trainer</p>
-            </div>
+        <PageContainer variant="fullHeight">
+            <PageHeader
+                title="Trainer"
+                accentTitle="Messages"
+                subtitle="Chat with your trainer"
+            />
 
-            {/* Trainer info bar */}
-            <div className="card-flat" style={{ marginBottom: 'var(--space-4)', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--gradient-accent)', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700 }}>
-                    {getInitials(myTrainer?.name || 'Trainer')}
-                </div>
+            <Card padding="compact" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                <Avatar name={myTrainer?.name || 'Trainer'} size="md" />
                 <div>
                     <p style={{ fontWeight: 700 }}>{myTrainer?.name || 'Assigned Trainer'}</p>
                     <p style={{ fontSize: 'var(--text-xs)', color: myTrainer?.status === 'active' ? 'var(--success)' : 'var(--text-muted)' }}>
                         ● {myTrainer?.status === 'active' ? 'Online' : 'Offline'} · {myTrainer?.specialization || 'Personal Trainer'}
                     </p>
                 </div>
-            </div>
+            </Card>
 
-            {/* Messages */}
-            <div className="card-flat" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+            <Card style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                 <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', padding: 'var(--space-2)', gap: 'var(--space-1)' }}>
                     {conversation.length === 0 ? (
                         <div style={{ margin: 'auto', textAlign: 'center', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
@@ -85,7 +84,6 @@ export default function Messages() {
                     )}
                 </div>
 
-                {/* Input */}
                 <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-4)', display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', marginTop: 'var(--space-2)' }}>
                     <textarea
                         className="input"
@@ -102,7 +100,7 @@ export default function Messages() {
                         <Send size={16} />
                     </button>
                 </div>
-            </div>
-        </div>
+            </Card>
+        </PageContainer>
     )
 }
