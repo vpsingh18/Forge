@@ -15,8 +15,11 @@ create table if not exists public.profiles (
     email text unique not null,
     gym_name text default 'Forge Fitness Hub',
     avatar_url text,
+    must_reset_password boolean not null default false,
     created_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists must_reset_password boolean not null default false;
 
 -- Helper function to read current user's role cleanly in RLS policies
 create or replace function public.current_user_role()
@@ -112,9 +115,10 @@ declare
     v_role text := coalesce(new.raw_user_meta_data->>'role', 'member');
     v_name text := coalesce(new.raw_user_meta_data->>'name', split_part(new.email, '@', 1));
     v_gym  text := coalesce(new.raw_user_meta_data->>'gym_name', 'Forge Fitness Hub');
+    v_must_reset boolean := coalesce((new.raw_user_meta_data->>'must_reset_password')::boolean, false);
 begin
-    insert into public.profiles (id, role, name, email, gym_name)
-    values (new.id, v_role, v_name, new.email, v_gym)
+    insert into public.profiles (id, role, name, email, gym_name, must_reset_password)
+    values (new.id, v_role, v_name, new.email, v_gym, v_must_reset)
     on conflict (id) do nothing;
 
     if v_role = 'trainer' then

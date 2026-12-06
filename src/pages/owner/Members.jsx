@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
+import { useAuth } from '../../context/AuthContext'
+import { provisionMemberAccount } from '../../services/supabaseService'
 import { formatDate, daysUntil, getInitials, generateUuid } from '../../utils/helpers'
-import { Search, Plus, Pencil, Trash2, RefreshCw } from 'lucide-react'
+import { Search, Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail } from 'lucide-react'
 import { membershipPlans } from '../../data/plans'
 import Modal from '../../components/Modal'
 import './Members.css'
@@ -33,10 +35,11 @@ function memberToForm(member) {
         age: String(member.age || ''),
         weight: String(member.weight || ''),
         height: String(member.height || ''),
-        amountPaid: String(member.amountPaid || ''),
-        discount: String(member.discount || ''),
+        amountPaid: member.amountPaid != null ? String(member.amountPaid) : '',
+        discount: member.discount != null ? String(member.discount) : '',
         dob: member.dob || '',
-        planId: member.planId || ''
+        planId: member.planId || '',
+        trainerId: member.trainerId || ''
     }
 }
 
@@ -48,9 +51,9 @@ const MODAL_CONFIG = {
         showSteps: true,
     },
     edit: {
-        title: () => 'Edit Member — Personal Details',
+        title: step => step === 1 ? 'Edit Member — Personal Details' : 'Edit Member — Plan Details',
         saveLabel: 'Save Changes',
-        showSteps: false,
+        showSteps: true,
     },
     renew: {
         title: () => 'Renew Membership — Select Plan',
@@ -61,6 +64,7 @@ const MODAL_CONFIG = {
 
 export default function Members() {
     const { state, dispatch } = useApp()
+    const { user } = useAuth()
     const [search, setSearch] = useState('')
     const [filter, setFilter] = useState('all')
     const [deleteConfirm, setDeleteConfirm] = useState(null)
@@ -70,16 +74,23 @@ export default function Members() {
     const [mode, setMode] = useState(null)
     const [step, setStep] = useState(1)
     const [form, setForm] = useState(freshMember)
-    const [memberId, setMemberId] = useState(null) // id of member being edited/renewed
+    const [assignTarget, setAssignTarget] = useState(null)
+    const [selectedTrainerId, setSelectedTrainerId] = useState('')
+    const [provisioning, setProvisioning] = useState(false)
+    const [accountCreatedInfo, setAccountCreatedInfo] = useState(null)
+    const [copiedCreds, setCopiedCreds] = useState(false)
 
     const modalOpen = mode !== null
     const config = mode ? MODAL_CONFIG[mode] : null
-    const showStep1 = mode === 'add' ? step === 1 : mode === 'edit'
-    const showStep2 = mode === 'add' ? step === 2 : mode === 'renew'
+    const showStep1 = (mode === 'add' || mode === 'edit') && step === 1
+    const showStep2 = (mode === 'add' || mode === 'edit') ? step === 2 : mode === 'renew'
 
     const filtered = state.members.filter(m => {
-        const matchSearch = m.name.toLowerCase().includes(search.toLowerCase()) ||
-            m.email.toLowerCase().includes(search.toLowerCase())
+        const assignedTrainer = m.trainerId ? state.trainers.find(t => t.id === m.trainerId) : null
+        const q = search.toLowerCase()
+        const matchSearch = m.name.toLowerCase().includes(q) ||
+            m.email.toLowerCase().includes(q) ||
+            (assignedTrainer?.name || '').toLowerCase().includes(q)
         const matchFilter = filter === 'all' || m.status === filter
         return matchSearch && matchFilter
     })
@@ -91,14 +102,12 @@ export default function Members() {
         setMode('add')
         setStep(1)
         setForm(freshMember())
-        setMemberId(null)
     }
 
     const openEdit = (member) => {
         setMode('edit')
         setStep(1)
         setForm(memberToForm(member))
-        setMemberId(member.id)
     }
 
     const openRenew = (member) => {
@@ -121,7 +130,23 @@ export default function Members() {
             amountPaid: prevPlan ? String(prevPlan.price) : '',
             status: 'active'
         })
-        setMemberId(member.id)
+    }
+
+    const openAssignTrainer = (member) => {
+        setAssignTarget(member)
+        setSelectedTrainerId(member.trainerId || '')
+    }
+
+    const handleSaveTrainerAssignment = () => {
+        if (!assignTarget) return
+        dispatch({
+            type: 'UPDATE_MEMBER',
+            payload: {
+                id: assignTarget.id,
+                trainerId: selectedTrainerId || null,
+            }
+        })
+        setAssignTarget(null)
     }
 
     // ── Field handlers ──
@@ -171,7 +196,7 @@ export default function Members() {
     const canSavePlan = form.planId && form.joinDate
 
     // ── Save ──
-    const handleSave = () => {
+    const handleSave = async () => {
         const payload = {
             ...form,
             age: Number(form.age) || 0,
@@ -184,7 +209,23 @@ export default function Members() {
 
         if (mode === 'add') {
             if (!canProceedStep1 || !canSavePlan) return
+            setProvisioning(true)
             dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: generateUuid() } })
+            const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
+            const result = await provisionMemberAccount({
+                email: payload.email,
+                name: payload.name,
+                gymName,
+            })
+            setProvisioning(false)
+            closeModal()
+            setCopiedCreds(false)
+            setAccountCreatedInfo({
+                name: payload.name,
+                gymName,
+                ...result,
+            })
+            return
         } else if (mode === 'edit') {
             if (!canProceedStep1) return
             dispatch({ type: 'UPDATE_MEMBER', payload })
@@ -221,7 +262,7 @@ export default function Members() {
                     <Search size={16} />
                     <input
                         className="input"
-                        placeholder="Search by name or email..."
+                        placeholder="Search by member, email, or trainer..."
                         value={search}
                         onChange={e => setSearch(e.target.value)}
                         id="members-search"
@@ -244,6 +285,9 @@ export default function Members() {
                 {filtered.map(member => {
                     const days = daysUntil(member.expiryDate)
                     const plan = membershipPlans.find(p => p.id === member.planId)
+                    const assignedTrainer = member.trainerId
+                        ? state.trainers.find(t => t.id === member.trainerId)
+                        : null
                     return (
                         <div className="card member-card" key={member.id}>
                             <div className="member-card-header">
@@ -276,6 +320,23 @@ export default function Members() {
                                     <span className="meta-label">Paid</span>
                                     <span className="meta-value font-mono">₹{(member.amountPaid || 0).toLocaleString('en-IN')}</span>
                                 </div>
+                            </div>
+
+                            <div className="member-trainer-row">
+                                <div className="member-trainer-info">
+                                    <span className="meta-label">Trainer</span>
+                                    <span className={`meta-value ${!assignedTrainer ? 'text-muted-inline' : ''}`}>
+                                        {assignedTrainer ? `${assignedTrainer.name}` : 'Unassigned'}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm member-trainer-btn"
+                                    onClick={() => openAssignTrainer(member)}
+                                >
+                                    <UserCheck size={13} />
+                                    {assignedTrainer ? 'Change' : 'Assign'}
+                                </button>
                             </div>
 
                             <div className="member-expiry">
@@ -314,12 +375,30 @@ export default function Members() {
             {/* ──── Modal ──── */}
             <Modal isOpen={modalOpen} onClose={closeModal} title={config?.title(step)}>
                 <div className="crud-form">
-                    {/* Step Indicator — only for 'add' mode */}
-                    {mode === 'add' && (
+                    {/* Step Indicator — for 'add' and 'edit' modes */}
+                    {config?.showSteps && (
                         <div className="step-indicator">
-                            <div className={`step-dot ${step >= 1 ? 'step-active' : ''}`}>1</div>
+                            <button
+                                type="button"
+                                className={`step-dot ${step === 1 ? 'step-active' : ''}`}
+                                onClick={() => setStep(1)}
+                                title="Personal Details"
+                                style={{ cursor: 'pointer', background: step === 1 ? 'var(--accent)' : 'transparent' }}
+                            >
+                                1
+                            </button>
                             <div className="step-line" />
-                            <div className={`step-dot ${step >= 2 ? 'step-active' : ''}`}>2</div>
+                            <button
+                                type="button"
+                                className={`step-dot ${step === 2 ? 'step-active' : ''}`}
+                                onClick={() => {
+                                    if (mode === 'edit' || canProceedStep1) setStep(2)
+                                }}
+                                title="Membership Plan"
+                                style={{ cursor: mode === 'edit' || canProceedStep1 ? 'pointer' : 'not-allowed', background: step === 2 ? 'var(--accent)' : 'transparent' }}
+                            >
+                                2
+                            </button>
                             <span className="step-label">{step === 1 ? 'Personal Details' : 'Membership Plan'}</span>
                         </div>
                     )}
@@ -368,15 +447,17 @@ export default function Members() {
                                     </select>
                                 </div>
                             </div>
-                            {form.membershipType === 'pt' && (
-                                <div className="crud-row">
-                                    <label className="crud-label">Assign Trainer</label>
-                                    <select className="input" value={form.trainerId || ''} onChange={e => handleField('trainerId', e.target.value || null)}>
-                                        <option value="">— Unassigned —</option>
-                                        {state.trainers.map(t => <option key={t.id} value={t.id}>{t.name} ({t.specialization})</option>)}
-                                    </select>
-                                </div>
-                            )}
+                            <div className="crud-row">
+                                <label className="crud-label">Assign Trainer</label>
+                                <select className="input" value={form.trainerId || ''} onChange={e => handleField('trainerId', e.target.value || null)}>
+                                    <option value="">— Unassigned —</option>
+                                    {state.trainers.map(t => (
+                                        <option key={t.id} value={t.id}>
+                                            {t.name} ({t.specialization} · {t.clientCount || 0} clients)
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
                         </>
                     )}
 
@@ -408,7 +489,14 @@ export default function Members() {
                                 </div>
                                 <div className="crud-row">
                                     <label className="crud-label">Expiry Date</label>
-                                    <input className="input" type="date" value={form.expiryDate} readOnly style={{ opacity: 0.7 }} />
+                                    <input
+                                        className="input"
+                                        type="date"
+                                        value={form.expiryDate}
+                                        readOnly={mode !== 'edit'}
+                                        onChange={e => mode === 'edit' && handleField('expiryDate', e.target.value)}
+                                        style={mode !== 'edit' ? { opacity: 0.7 } : undefined}
+                                    />
                                 </div>
                             </div>
 
@@ -463,15 +551,20 @@ export default function Members() {
 
                     {/* ─── Action Buttons ─── */}
                     <div className="crud-actions">
-                        {mode === 'add' && step === 2 && (
+                        {(mode === 'add' || mode === 'edit') && step === 2 && (
                             <button className="btn btn-ghost" onClick={() => setStep(1)}>← Back</button>
                         )}
                         <div style={{ flex: 1 }} />
-                        <button className="btn btn-secondary" onClick={closeModal}>Cancel</button>
+                        <button className="btn btn-secondary" onClick={closeModal} disabled={provisioning}>Cancel</button>
 
                         {mode === 'add' && step === 1 && (
                             <button className="btn btn-primary" onClick={() => setStep(2)} disabled={!canProceedStep1}>
                                 Next →
+                            </button>
+                        )}
+                        {mode === 'edit' && step === 1 && (
+                            <button className="btn btn-secondary" onClick={() => setStep(2)} disabled={!canProceedStep1}>
+                                Plan Details →
                             </button>
                         )}
                         {mode === 'edit' && (
@@ -480,12 +573,147 @@ export default function Members() {
                             </button>
                         )}
                         {(mode === 'add' && step === 2 || mode === 'renew') && (
-                            <button className="btn btn-primary" onClick={handleSave} disabled={!canSavePlan}>
-                                {config.saveLabel}
+                            <button className="btn btn-primary" onClick={handleSave} disabled={!canSavePlan || provisioning}>
+                                {provisioning ? 'Creating Account...' : config.saveLabel}
                             </button>
                         )}
                     </div>
                 </div>
+            </Modal>
+
+            {/* Assign / Modify Trainer Modal */}
+            <Modal
+                isOpen={!!assignTarget}
+                onClose={() => setAssignTarget(null)}
+                title={assignTarget ? `Assign Trainer — ${assignTarget.name}` : 'Assign Trainer'}
+            >
+                <div className="crud-form">
+                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                        Select a trainer to assign or modify for <strong style={{ color: 'var(--text-primary)' }}>{assignTarget?.name}</strong>.
+                    </p>
+
+                    <div className="trainer-select-list">
+                        <button
+                            type="button"
+                            className={`trainer-select-card ${selectedTrainerId === '' ? 'selected' : ''}`}
+                            onClick={() => setSelectedTrainerId('')}
+                        >
+                            <div className="trainer-select-avatar trainer-select-unassigned">—</div>
+                            <div style={{ flex: 1, textAlign: 'left' }}>
+                                <div className="trainer-select-name">Unassigned</div>
+                                <div className="trainer-select-sub">Remove current trainer assignment</div>
+                            </div>
+                            {selectedTrainerId === '' && <span className="tag tag-warning">Selected</span>}
+                        </button>
+
+                        {state.trainers.map(t => {
+                            const isSelected = selectedTrainerId === t.id
+                            return (
+                                <button
+                                    type="button"
+                                    key={t.id}
+                                    className={`trainer-select-card ${isSelected ? 'selected' : ''}`}
+                                    onClick={() => setSelectedTrainerId(t.id)}
+                                >
+                                    <div className="trainer-select-avatar">{getInitials(t.name)}</div>
+                                    <div style={{ flex: 1, textAlign: 'left' }}>
+                                        <div className="trainer-select-name">
+                                            {t.name}
+                                            {t.status !== 'active' && (
+                                                <span className="tag tag-warning" style={{ marginLeft: 8, fontSize: 10 }}>Inactive</span>
+                                            )}
+                                        </div>
+                                        <div className="trainer-select-sub">
+                                            {t.specialization} · <Star size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.rating || '—'} · <Users size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.clientCount || 0} clients
+                                        </div>
+                                    </div>
+                                    {isSelected && <span className="tag tag-success">Selected</span>}
+                                </button>
+                            )
+                        })}
+
+                        {state.trainers.length === 0 && (
+                            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', padding: 'var(--space-2) 0' }}>
+                                No trainers available. Add a trainer in the Trainers tab first.
+                            </p>
+                        )}
+                    </div>
+
+                    <div className="crud-actions">
+                        <button type="button" className="btn btn-secondary" onClick={() => setAssignTarget(null)}>Cancel</button>
+                        <button type="button" className="btn btn-primary" onClick={handleSaveTrainerAssignment}>
+                            Save Trainer
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+
+            {/* Member Account Provisioned Modal */}
+            <Modal
+                isOpen={!!accountCreatedInfo}
+                onClose={() => setAccountCreatedInfo(null)}
+                title="Member Account Created"
+            >
+                {accountCreatedInfo && (() => {
+                    const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : ''
+                    const credText = `Welcome to ${accountCreatedInfo.gymName}!\nLogin URL: ${loginUrl}\nEmail: ${accountCreatedInfo.email}\nTemporary Password: ${accountCreatedInfo.tempPassword}\nNote: You will be asked to reset your password immediately after signing in.`
+                    const mailtoHref = `mailto:${encodeURIComponent(accountCreatedInfo.email)}?subject=${encodeURIComponent(`Your ${accountCreatedInfo.gymName} Forge Login Credentials`)}&body=${encodeURIComponent(credText)}`
+
+                    return (
+                        <div className="crud-form">
+                            <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                                <strong style={{ color: 'var(--text-primary)' }}>{accountCreatedInfo.name}</strong> has been added and their Forge login account has been created with a temporary password.
+                            </p>
+
+                            {accountCreatedInfo.emailSent ? (
+                                <div className="tag tag-success" style={{ padding: '10px 12px', borderRadius: 'var(--radius-md)', justifyContent: 'flex-start' }}>
+                                    ✓ Temporary password email sent to {accountCreatedInfo.email}
+                                </div>
+                            ) : (
+                                <div className="tag tag-warning" style={{ padding: '10px 12px', borderRadius: 'var(--radius-md)', justifyContent: 'flex-start', whiteSpace: 'normal', textTransform: 'none', lineHeight: 1.4 }}>
+                                    {accountCreatedInfo.warning || 'Share or send these temporary login credentials to the member.'}
+                                </div>
+                            )}
+
+                            <div className="plan-summary">
+                                <div className="plan-summary-row">
+                                    <span>Email</span>
+                                    <strong>{accountCreatedInfo.email}</strong>
+                                </div>
+                                <div className="plan-summary-row">
+                                    <span>Temporary Password</span>
+                                    <strong style={{ color: 'var(--accent)' }}>{accountCreatedInfo.tempPassword}</strong>
+                                </div>
+                                <div className="plan-summary-row">
+                                    <span>First Login Policy</span>
+                                    <strong>Immediate password reset required</strong>
+                                </div>
+                            </div>
+
+                            <div className="crud-actions">
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => {
+                                        navigator.clipboard?.writeText(credText)
+                                        setCopiedCreds(true)
+                                        setTimeout(() => setCopiedCreds(false), 2000)
+                                    }}
+                                >
+                                    {copiedCreds ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy Credentials</>}
+                                </button>
+                                {!accountCreatedInfo.emailSent && (
+                                    <a href={mailtoHref} className="btn btn-secondary btn-sm" style={{ textDecoration: 'none' }}>
+                                        <Mail size={14} /> Send Email
+                                    </a>
+                                )}
+                                <button type="button" className="btn btn-primary btn-sm" onClick={() => setAccountCreatedInfo(null)}>
+                                    Done
+                                </button>
+                            </div>
+                        </div>
+                    )
+                })()}
             </Modal>
 
             {/* Delete Confirmation Modal */}

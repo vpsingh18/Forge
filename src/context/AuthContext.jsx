@@ -5,6 +5,27 @@ import { isUuid } from '../utils/helpers'
 
 const AuthContext = createContext(null)
 
+const LOCAL_ACCOUNTS_KEY = 'forge_local_member_accounts'
+
+export function getLocalMemberAccounts() {
+    try {
+        const raw = localStorage.getItem(LOCAL_ACCOUNTS_KEY)
+        return raw ? JSON.parse(raw) : {}
+    } catch {
+        return {}
+    }
+}
+
+export function saveLocalMemberAccount(email, account) {
+    try {
+        const current = getLocalMemberAccounts()
+        current[email.trim().toLowerCase()] = account
+        localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(current))
+    } catch {
+        // Ignore storage errors
+    }
+}
+
 const DEMO_USERS = {
     owner: {
         id: 'owner-1',
@@ -12,7 +33,8 @@ const DEMO_USERS = {
         email: 'rajesh@forgegym.com',
         role: 'owner',
         avatar: null,
-        gymName: 'Forge Fitness Hub'
+        gymName: 'Forge Fitness Hub',
+        mustResetPassword: false,
     },
     trainer: {
         id: 'trainer-1',
@@ -20,7 +42,8 @@ const DEMO_USERS = {
         email: 'priya@forgegym.com',
         role: 'trainer',
         avatar: null,
-        specialization: 'Strength & Conditioning'
+        specialization: 'Strength & Conditioning',
+        mustResetPassword: false,
     },
     member: {
         id: 'member-1',
@@ -29,7 +52,8 @@ const DEMO_USERS = {
         role: 'member',
         avatar: null,
         membershipType: 'pt',
-        trainerId: 'trainer-1'
+        trainerId: 'trainer-1',
+        mustResetPassword: false,
     }
 }
 
@@ -49,6 +73,7 @@ async function fetchProfileUser(authUser) {
         role: profile?.role || meta.role || 'member',
         gymName: profile?.gym_name || meta.gym_name || 'Forge Fitness Hub',
         avatar: profile?.avatar_url || null,
+        mustResetPassword: Boolean(meta.must_reset_password),
     }
 }
 
@@ -94,10 +119,14 @@ export function AuthProvider({ children }) {
     }, [])
 
     // Local demo login fallback when Supabase is not configured
-    const login = (role) => {
+    const login = (role, customUser = null) => {
         setIsLoading(true)
         setTimeout(() => {
-            setUser(DEMO_USERS[role])
+            if (customUser) {
+                setUser(customUser)
+            } else {
+                setUser(DEMO_USERS[role])
+            }
             setIsLoading(false)
         }, 600)
     }
@@ -167,8 +196,42 @@ export function AuthProvider({ children }) {
         }
     }
 
+    const completePasswordReset = async (newPassword) => {
+        if (!user) return { error: 'No active session.' }
+
+        if (isSupabaseConfigured && supabase) {
+            const { data, error } = await supabase.auth.updateUser({
+                password: newPassword,
+                data: { must_reset_password: false },
+            })
+            if (error) return { error: error.message }
+
+            await linkOwnRoleRecord()
+            const updatedUser = data?.user
+                ? await fetchProfileUser(data.user)
+                : { ...user, mustResetPassword: false }
+            setUser({ ...updatedUser, mustResetPassword: false })
+            return { error: null }
+        }
+
+        // Local demo mode fallback
+        const emailLower = user.email?.toLowerCase()
+        if (emailLower) {
+            const accounts = getLocalMemberAccounts()
+            if (accounts[emailLower]) {
+                saveLocalMemberAccount(emailLower, {
+                    ...accounts[emailLower],
+                    pass: newPassword,
+                    mustResetPassword: false,
+                })
+            }
+        }
+        setUser(prev => (prev ? { ...prev, mustResetPassword: false } : prev))
+        return { error: null }
+    }
+
     return (
-        <AuthContext.Provider value={{ user, isLoading, login, signIn, signUp, logout, updateUserProfile, isSupabaseConfigured }}>
+        <AuthContext.Provider value={{ user, isLoading, login, signIn, signUp, logout, updateUserProfile, completePasswordReset, isSupabaseConfigured }}>
             {children}
         </AuthContext.Provider>
     )

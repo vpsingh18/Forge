@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useAuth } from '../context/AuthContext'
+import { useAuth, getLocalMemberAccounts } from '../context/AuthContext'
 import { isSupabaseConfigured } from '../lib/supabase'
 import './Login.css'
 
@@ -64,6 +64,10 @@ export default function Login() {
                     setError(authErr || 'Incorrect email or password.')
                     return
                 }
+                if (loggedInUser.mustResetPassword) {
+                    navigate('/reset-password', { replace: true })
+                    return
+                }
                 setRedirect({ role: loggedInUser.role, name: loggedInUser.name })
                 setTimeout(() => navigate(`/${loggedInUser.role}`), 1100)
             } else {
@@ -85,6 +89,10 @@ export default function Login() {
                     setMode('signin')
                     return
                 }
+                if (newUser.mustResetPassword) {
+                    navigate('/reset-password', { replace: true })
+                    return
+                }
                 setRedirect({ role: newUser.role, name: newUser.name })
                 setTimeout(() => navigate(`/${newUser.role}`), 1100)
             }
@@ -93,14 +101,39 @@ export default function Login() {
 
         // Local fallback when Supabase .env is not configured
         setTimeout(() => {
-            const account = DEMO_ACCOUNTS[email.trim().toLowerCase()]
+            const emailKey = email.trim().toLowerCase()
+            const localAccounts = getLocalMemberAccounts()
+            const account = localAccounts[emailKey] || DEMO_ACCOUNTS[emailKey]
             if (!account || account.pass !== password) {
                 setLoading(false)
                 setError('Incorrect email or password. Please try again.')
                 return
             }
+            if (account.mustResetPassword) {
+                login(account.role, {
+                    id: account.id || `member-${emailKey}`,
+                    name: account.name,
+                    email: emailKey,
+                    role: account.role,
+                    avatar: null,
+                    mustResetPassword: true,
+                })
+                navigate('/reset-password', { replace: true })
+                return
+            }
             setRedirect({ role: account.role, name: account.name })
-            login(account.role)
+            if (localAccounts[emailKey]) {
+                login(account.role, {
+                    id: account.id || `member-${emailKey}`,
+                    name: account.name,
+                    email: emailKey,
+                    role: account.role,
+                    avatar: null,
+                    mustResetPassword: false,
+                })
+            } else {
+                login(account.role)
+            }
             setTimeout(() => navigate(`/${account.role}`), 1700)
         }, 600)
     }

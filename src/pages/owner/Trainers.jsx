@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
-import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2 } from 'lucide-react'
+import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, Search, UserPlus, UserMinus } from 'lucide-react'
 import { getInitials, generateUuid } from '../../utils/helpers'
 import Modal from '../../components/Modal'
 import './Trainers.css'
@@ -26,6 +26,8 @@ export default function Trainers() {
     const [editing, setEditing] = useState(null)
     const [form, setForm] = useState(EMPTY_TRAINER)
     const [certInput, setCertInput] = useState('')
+    const [manageClientsTrainerId, setManageClientsTrainerId] = useState(null)
+    const [clientSearch, setClientSearch] = useState('')
 
     const openAdd = () => {
         setEditing(null)
@@ -87,6 +89,17 @@ export default function Trainers() {
         setDeleteConfirm(null)
     }
 
+    const manageTrainer = manageClientsTrainerId
+        ? state.trainers.find(t => t.id === manageClientsTrainerId)
+        : null
+
+    const handleAssignMemberToTrainer = (memberId, trainerId) => {
+        dispatch({
+            type: 'UPDATE_MEMBER',
+            payload: { id: memberId, trainerId }
+        })
+    }
+
     return (
         <div className="animate-fade-in-up">
             <div className="page-header">
@@ -120,15 +133,18 @@ export default function Trainers() {
                                 { icon: Users, label: 'Clients', value: trainer.clientCount, mono: true },
                                 { icon: Dumbbell, label: 'Sessions/Month', value: trainer.sessionsThisMonth, mono: true },
                                 { icon: Award, label: 'Experience', value: `${trainer.experience} yrs`, mono: false }
-                            ].map(({ icon: Icon, label, value, mono }) => (
-                                <div key={label} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)', color: 'var(--accent)' }}>
-                                        <Icon size={14} />
-                                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{label}</span>
+                            ].map((stat) => {
+                                const StatIcon = stat.icon
+                                return (
+                                    <div key={stat.label} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)', color: 'var(--accent)' }}>
+                                            <StatIcon size={14} />
+                                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{stat.label}</span>
+                                        </div>
+                                        <span style={{ fontWeight: 700, fontFamily: stat.mono ? 'var(--font-mono)' : undefined }}>{stat.value}</span>
                                     </div>
-                                    <span style={{ fontWeight: 700, fontFamily: mono ? 'var(--font-mono)' : undefined }}>{value}</span>
-                                </div>
-                            ))}
+                                )
+                            })}
                         </div>
 
                         <div style={{ marginBottom: 'var(--space-4)' }}>
@@ -145,6 +161,16 @@ export default function Trainers() {
 
                         {/* Action Buttons */}
                         <div className="member-actions">
+                            <button
+                                className="btn btn-ghost btn-sm"
+                                onClick={() => {
+                                    setClientSearch('')
+                                    setManageClientsTrainerId(trainer.id)
+                                }}
+                                title="Assign or modify members"
+                            >
+                                <Users size={14} /> Clients ({trainer.clientCount || 0})
+                            </button>
                             <button className="btn btn-ghost btn-sm" onClick={() => openEdit(trainer)} title="Edit">
                                 <Pencil size={14} /> Edit
                             </button>
@@ -238,6 +264,109 @@ export default function Trainers() {
                         </button>
                     </div>
                 </div>
+            </Modal>
+
+            {/* Manage Trainer Clients Modal */}
+            <Modal
+                isOpen={!!manageTrainer}
+                onClose={() => setManageClientsTrainerId(null)}
+                title={manageTrainer ? `Manage Members — ${manageTrainer.name}` : 'Manage Members'}
+            >
+                {manageTrainer && (() => {
+                    const q = clientSearch.trim().toLowerCase()
+                    const visibleMembers = state.members.filter(m =>
+                        !q || m.name.toLowerCase().includes(q) || m.email.toLowerCase().includes(q)
+                    )
+                    const assignedMembers = visibleMembers.filter(m => m.trainerId === manageTrainer.id)
+                    const otherMembers = visibleMembers.filter(m => m.trainerId !== manageTrainer.id)
+
+                    return (
+                        <div className="crud-form">
+                            <div className="members-search" style={{ width: '100%' }}>
+                                <Search size={16} />
+                                <input
+                                    className="input"
+                                    placeholder="Search members by name or email..."
+                                    value={clientSearch}
+                                    onChange={e => setClientSearch(e.target.value)}
+                                />
+                            </div>
+
+                            <div style={{ maxHeight: 340, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                                <div>
+                                    <p className="crud-label" style={{ marginBottom: 'var(--space-2)' }}>
+                                        Assigned to {manageTrainer.name} ({assignedMembers.length})
+                                    </p>
+                                    {assignedMembers.length === 0 ? (
+                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>No members assigned yet.</p>
+                                    ) : (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                                            {assignedMembers.map(m => (
+                                                <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                                                        <div className="member-avatar" style={{ width: 32, height: 32, fontSize: 11 }}>{getInitials(m.name)}</div>
+                                                        <div style={{ minWidth: 0 }}>
+                                                            <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700 }}>{m.name}</div>
+                                                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{m.goal} · {m.membershipType === 'pt' ? 'PT' : 'Regular'}</div>
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-secondary btn-sm"
+                                                        style={{ height: 30, color: 'var(--danger)', borderColor: 'var(--danger)' }}
+                                                        onClick={() => handleAssignMemberToTrainer(m.id, null)}
+                                                    >
+                                                        <UserMinus size={13} /> Unassign
+                                                    </button>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+
+                                <div>
+                                    <p className="crud-label" style={{ marginBottom: 'var(--space-2)' }}>
+                                        Other Members ({otherMembers.length})
+                                    </p>
+                                    {otherMembers.length === 0 ? (
+                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>All matching members are assigned to this trainer.</p>
+                                    ) : (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                                            {otherMembers.map(m => {
+                                                const currentTrainer = m.trainerId ? state.trainers.find(t => t.id === m.trainerId) : null
+                                                return (
+                                                    <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                                                            <div className="member-avatar" style={{ width: 32, height: 32, fontSize: 11 }}>{getInitials(m.name)}</div>
+                                                            <div style={{ minWidth: 0 }}>
+                                                                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700 }}>{m.name}</div>
+                                                                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                                                                    {currentTrainer ? `Currently: ${currentTrainer.name}` : 'Unassigned'} · {m.membershipType === 'pt' ? 'PT' : 'Regular'}
+                                                                </div>
+                                                            </div>
+                                                        </div>
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-primary btn-sm"
+                                                            style={{ height: 30 }}
+                                                            onClick={() => handleAssignMemberToTrainer(m.id, manageTrainer.id)}
+                                                        >
+                                                            <UserPlus size={13} /> {currentTrainer ? 'Reassign' : 'Assign'}
+                                                        </button>
+                                                    </div>
+                                                )
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+
+                            <div className="crud-actions">
+                                <button type="button" className="btn btn-primary" onClick={() => setManageClientsTrainerId(null)}>Done</button>
+                            </div>
+                        </div>
+                    )
+                })()}
             </Modal>
 
             {/* Delete Confirmation Modal */}

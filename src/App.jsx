@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
 import Login from './pages/Login'
 import Onboarding from './pages/Onboarding'
+import ResetPassword from './pages/ResetPassword'
 import DashboardLayout from './layouts/DashboardLayout'
 
 // Owner pages
@@ -62,6 +63,7 @@ function ProtectedRoute({ children, allowedRole }) {
   const { user, isLoading } = useAuth()
   if (isLoading) return <AuthLoadingScreen />
   if (!user) return <Navigate to="/login" replace />
+  if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
   if (allowedRole && user.role !== allowedRole) return <Navigate to={`/${user.role}`} replace />
   return <DashboardLayout>{children}</DashboardLayout>
 }
@@ -70,6 +72,7 @@ function RoleRedirect() {
   const { user, isLoading } = useAuth()
   if (isLoading) return <AuthLoadingScreen />
   if (!user) return <Navigate to="/login" replace />
+  if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
   return <Navigate to={`/${user.role}`} replace />
 }
 
@@ -77,6 +80,7 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
       <Route path="/onboarding" element={<Onboarding />} />
       <Route path="/" element={<RoleRedirect />} />
 

@@ -1,5 +1,118 @@
+import { createClient } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { DEFAULT_GYM_SETTINGS, isUuid, programToMemberWorkouts } from '../utils/helpers'
+import { saveLocalMemberAccount } from '../context/AuthContext'
+
+export function generateTemporaryPassword() {
+    const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+    const lower = 'abcdefghijkmnopqrstuvwxyz'
+    const digits = '23456789'
+    const symbols = '!@#$%'
+    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)]
+    const all = upper + lower + digits + symbols
+    const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)]
+    for (let i = 0; i < 6; i++) chars.push(pick(all))
+    return chars.sort(() => Math.random() - 0.5).join('')
+}
+
+export async function provisionMemberAccount({ email, name, gymName = 'Forge Fitness Hub' }) {
+    const cleanEmail = email.trim()
+    const tempPassword = generateTemporaryPassword()
+    const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : ''
+
+    if (!isSupabaseConfigured || !supabase) {
+        saveLocalMemberAccount(cleanEmail, {
+            id: `member-${cleanEmail.toLowerCase()}`,
+            pass: tempPassword,
+            role: 'member',
+            name: name?.trim() || cleanEmail.split('@')[0],
+            mustResetPassword: true,
+        })
+        return {
+            created: true,
+            emailSent: false,
+            tempPassword,
+            email: cleanEmail,
+            warning: 'Demo mode active: account saved locally. Use the email button or copy credentials to share.',
+        }
+    }
+
+    // 1. Try Edge Function (creates confirmed user + sends email via Resend)
+    try {
+        const { data, error } = await supabase.functions.invoke('create-member-account', {
+            body: {
+                email: cleanEmail,
+                name: name?.trim() || cleanEmail.split('@')[0],
+                gymName,
+                tempPassword,
+                loginUrl,
+            },
+        })
+        if (!error && data?.created) {
+            return {
+                created: true,
+                emailSent: Boolean(data.emailSent),
+                tempPassword,
+                email: cleanEmail,
+                warning: data.emailSent ? null : (data.emailError || 'Account created, but automated email delivery is not configured.'),
+            }
+        }
+    } catch {
+        // Fall through to client-side isolated signup
+    }
+
+    // 2. Fallback: non-persisting client signUp so the Owner's active session is preserved
+    try {
+        const isolatedClient = createClient(
+            import.meta.env.VITE_SUPABASE_URL,
+            import.meta.env.VITE_SUPABASE_ANON_KEY,
+            {
+                auth: {
+                    persistSession: false,
+                    autoRefreshToken: false,
+                    detectSessionInUrl: false,
+                },
+            }
+        )
+        const { data, error } = await isolatedClient.auth.signUp({
+            email: cleanEmail,
+            password: tempPassword,
+            options: {
+                emailRedirectTo: loginUrl || undefined,
+                data: {
+                    name: name?.trim() || cleanEmail.split('@')[0],
+                    role: 'member',
+                    gym_name: gymName,
+                    must_reset_password: true,
+                },
+            },
+        })
+        if (error) {
+            return {
+                created: false,
+                emailSent: false,
+                tempPassword,
+                email: cleanEmail,
+                warning: error.message,
+            }
+        }
+        return {
+            created: Boolean(data?.user),
+            emailSent: false,
+            tempPassword,
+            email: cleanEmail,
+            warning: 'Member login account created. Deploy the create-member-account Edge Function with RESEND_API_KEY to send temporary password emails automatically.',
+        }
+    } catch (err) {
+        return {
+            created: false,
+            emailSent: false,
+            tempPassword,
+            email: cleanEmail,
+            warning: err?.message || 'Failed to auto-create member login account.',
+        }
+    }
+}
 
 // ── Row Mappers (DB snake_case <-> App camelCase) ─────────────────────────────
 
