@@ -4,6 +4,7 @@ import { daysUntil, generateUuid } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, Select } from '../../components/ui'
 import { Bell, Send, Users, CheckCircle2, Clock } from 'lucide-react'
+import './Notifications.css'
 
 const TEMPLATES = [
     {
@@ -100,7 +101,7 @@ export default function Notifications() {
                 }
             />
 
-            <div className="grid-2" style={{ alignItems: 'start' }}>
+            <div className="grid-2 notif-grid">
                 <Card
                     as="form"
                     onSubmit={handleSend}
@@ -176,36 +177,41 @@ export default function Notifications() {
                     </div>
                 </Card>
 
-                <Card
-                    title="Sent History"
-                    headerActions={<span className="tag tag-info">{state.notifications.length} sent</span>}
-                >
-                    {state.notifications.length === 0 ? (
-                        <EmptyState
-                            variant="plain"
-                            compact
-                            description="No notifications sent in this session yet. Use the composer to send your first broadcast."
-                        />
-                    ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                            {state.notifications.map(n => (
-                                <div key={n.id} style={{ padding: 'var(--space-4)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', borderLeft: '3px solid var(--accent)' }}>
-                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                                        <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{n.title}</span>
-                                        <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-                                            <Clock size={11} /> {n.sentAt}
-                                        </span>
+                <div className="notif-history-col">
+                    <Card
+                        className="notif-history-card"
+                        title="Sent History"
+                        headerActions={<span className="tag tag-info">{state.notifications.length} sent</span>}
+                    >
+                        {state.notifications.length === 0 ? (
+                            <div className="notif-history-list" style={{ justifyContent: 'center' }}>
+                                <EmptyState
+                                    variant="plain"
+                                    compact
+                                    description="No notifications sent in this session yet. Use the composer to send your first broadcast."
+                                />
+                            </div>
+                        ) : (
+                            <div className="notif-history-list">
+                                {state.notifications.map(n => (
+                                    <div key={n.id} style={{ padding: 'var(--space-4)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', borderLeft: '3px solid var(--accent)', flexShrink: 0 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                                            <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{n.title}</span>
+                                            <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
+                                                <Clock size={11} /> {n.sentAt}
+                                            </span>
+                                        </div>
+                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 'var(--space-2)', lineHeight: 1.5 }}>{n.message}</p>
+                                        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                                            <span className="tag tag-info">{audienceLabel[n.audience] || n.audience}</span>
+                                            <span className="tag tag-success">{n.channel} · {n.recipientCount}</span>
+                                        </div>
                                     </div>
-                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 'var(--space-2)', lineHeight: 1.5 }}>{n.message}</p>
-                                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                                        <span className="tag tag-info">{audienceLabel[n.audience] || n.audience}</span>
-                                        <span className="tag tag-success">{n.channel} · {n.recipientCount}</span>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </Card>
+                                ))}
+                            </div>
+                        )}
+                    </Card>
+                </div>
             </div>
         </PageContainer>
     )

@@ -55,7 +55,8 @@
 
 ### Owner (`src/pages/owner/`)
 - Migrated `OwnerDashboard.jsx`, `Members.jsx`, `Trainers.jsx`, `Revenue.jsx`, `Renewals.jsx`, `Analytics.jsx`, `Schedule.jsx`, `Notifications.jsx`, `DataMigration.jsx`, and `Settings.jsx` to shared UI components and `<Select />`.
-- Cleaned `OwnerDashboard.css` and `Members.css`; added responsive `Settings.css`; deleted `Revenue.css` and `Trainers.css`.
+- Cleaned `OwnerDashboard.css` and `Members.css`; added responsive `Settings.css` and `Notifications.css`; deleted `Revenue.css` and `Trainers.css`.
+- In `Notifications.jsx` / `Notifications.css`, matched the **Sent History** card height strictly to the **Compose Broadcast** card and enabled internal scrolling for the notification list.
 - Migrated `Revenue.jsx` and `Renewals.jsx` modals onto shared `src/components/Modal.jsx`.
 
 ### Trainer (`src/pages/trainer/`)
