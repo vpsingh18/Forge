@@ -1,10 +1,11 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
-import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, Search, UserPlus, UserMinus } from 'lucide-react'
-import { getInitials, generateUuid } from '../../utils/helpers'
+import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, UserPlus, UserMinus } from 'lucide-react'
+import { generateUuid } from '../../utils/helpers'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, Avatar, EmptyState, ActionToolbar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
-import './Trainers.css'
 
 const EMPTY_TRAINER = {
     name: '', email: '', phone: '', specialization: 'Strength & Conditioning',
@@ -117,165 +118,134 @@ export default function Trainers() {
     })
 
     return (
-        <div className="animate-fade-in-up">
-            <div className="page-header">
-                <div>
-                    <h1>Trainers</h1>
-                    <p>Manage trainers and team members</p>
-                </div>
-                <div className="page-header-actions">
+        <PageContainer>
+            <PageHeader
+                title="Trainers"
+                accentTitle="Roster"
+                subtitle="Manage trainers and team members"
+                actions={
                     <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-trainer-btn">
                         <Plus size={16} /> Add Trainer
                     </button>
-                </div>
-            </div>
+                }
+            />
 
-            <div className="members-toolbar card-flat" style={{ marginBottom: 'var(--space-6)' }}>
-                <div className="members-search">
-                    <Search size={16} />
-                    <input
-                        className="input"
-                        placeholder="Search by trainer, specialization, or certification..."
-                        value={search}
-                        onChange={e => setSearch(e.target.value)}
-                    />
-                </div>
-                <div className="members-filters">
-                    {['all', 'active', 'inactive'].map(f => (
-                        <button
-                            key={f}
-                            type="button"
-                            className={`btn btn-sm ${statusFilter === f ? 'btn-primary' : 'btn-secondary'}`}
-                            onClick={() => setStatusFilter(f)}
-                        >
-                            {f.charAt(0).toUpperCase() + f.slice(1)}
-                        </button>
+            <ActionToolbar
+                wrapped
+                searchValue={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search by trainer, specialization, or certification..."
+                filters={['all', 'active', 'inactive'].map(f => ({ value: f, label: f.charAt(0).toUpperCase() + f.slice(1) }))}
+                activeFilter={statusFilter}
+                onFilterChange={setStatusFilter}
+            />
+
+            {filteredTrainers.length > 0 ? (
+                <div className="grid-3">
+                    {filteredTrainers.map(trainer => (
+                        <Card variant="interactive" key={trainer.id} style={{ display: 'flex', flexDirection: 'column' }}>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
+                                <Avatar name={trainer.name} size="lg" />
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                    <h3 style={{ fontWeight: 700, marginBottom: 2 }}>{trainer.name}</h3>
+                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{trainer.specialization}</p>
+                                </div>
+                            </div>
+
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
+                                {[
+                                    { icon: Star, label: 'Rating', value: trainer.rating, mono: true },
+                                    { icon: Users, label: 'Clients', value: trainer.clientCount, mono: true },
+                                    { icon: Dumbbell, label: 'Sessions/Month', value: trainer.sessionsThisMonth, mono: true },
+                                    { icon: Award, label: 'Experience', value: `${trainer.experience} yrs`, mono: false }
+                                ].map((stat) => {
+                                    const StatIcon = stat.icon
+                                    return (
+                                        <div key={stat.label} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)', color: 'var(--accent)' }}>
+                                                <StatIcon size={14} />
+                                                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{stat.label}</span>
+                                            </div>
+                                            <span style={{ fontWeight: 700, fontFamily: stat.mono ? 'var(--font-mono)' : undefined }}>{stat.value}</span>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+
+                            <div style={{ marginBottom: 'var(--space-4)' }}>
+                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Certifications</p>
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                                    {trainer.certifications.map(cert => (
+                                        <span key={cert} className="tag tag-info">{cert}</span>
+                                    ))}
+                                    {trainer.certifications.length === 0 && (
+                                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>No certifications listed</span>
+                                    )}
+                                </div>
+                            </div>
+
+                            <FormActions style={{ marginTop: 'auto', paddingTop: 'var(--space-3)' }}>
+                                <button
+                                    className="btn btn-ghost btn-sm"
+                                    onClick={() => {
+                                        setClientSearch('')
+                                        setManageClientsTrainerId(trainer.id)
+                                    }}
+                                    title="Assign or modify members"
+                                >
+                                    <Users size={14} /> Clients ({trainer.clientCount || 0})
+                                </button>
+                                <button className="btn btn-ghost btn-sm" onClick={() => openEdit(trainer)} title="Edit">
+                                    <Pencil size={14} /> Edit
+                                </button>
+                                <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => setDeleteConfirm(trainer)} title="Delete">
+                                    <Trash2 size={14} /> Delete
+                                </button>
+                            </FormActions>
+                        </Card>
                     ))}
                 </div>
-            </div>
-
-            <div className="grid-3">
-                {filteredTrainers.map(trainer => (
-                    <div className="card" key={trainer.id}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
-                            <div className="member-avatar" style={{ width: 52, height: 52, fontSize: 'var(--text-base)' }}>
-                                {getInitials(trainer.name)}
-                            </div>
-                            <div style={{ flex: 1 }}>
-                                <h3 style={{ fontWeight: 700 }}>{trainer.name}</h3>
-                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{trainer.specialization}</p>
-                            </div>
-                        </div>
-
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
-                            {[
-                                { icon: Star, label: 'Rating', value: trainer.rating, mono: true },
-                                { icon: Users, label: 'Clients', value: trainer.clientCount, mono: true },
-                                { icon: Dumbbell, label: 'Sessions/Month', value: trainer.sessionsThisMonth, mono: true },
-                                { icon: Award, label: 'Experience', value: `${trainer.experience} yrs`, mono: false }
-                            ].map((stat) => {
-                                const StatIcon = stat.icon
-                                return (
-                                    <div key={stat.label} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', marginBottom: 'var(--space-1)', color: 'var(--accent)' }}>
-                                            <StatIcon size={14} />
-                                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{stat.label}</span>
-                                        </div>
-                                        <span style={{ fontWeight: 700, fontFamily: stat.mono ? 'var(--font-mono)' : undefined }}>{stat.value}</span>
-                                    </div>
-                                )
-                            })}
-                        </div>
-
-                        <div style={{ marginBottom: 'var(--space-4)' }}>
-                            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>CERTIFICATIONS</p>
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                                {trainer.certifications.map(cert => (
-                                    <span key={cert} className="tag tag-info">{cert}</span>
-                                ))}
-                                {trainer.certifications.length === 0 && (
-                                    <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>No certifications listed</span>
-                                )}
-                            </div>
-                        </div>
-
-                        {/* Action Buttons */}
-                        <div className="member-actions">
-                            <button
-                                className="btn btn-ghost btn-sm"
-                                onClick={() => {
-                                    setClientSearch('')
-                                    setManageClientsTrainerId(trainer.id)
-                                }}
-                                title="Assign or modify members"
-                            >
-                                <Users size={14} /> Clients ({trainer.clientCount || 0})
-                            </button>
-                            <button className="btn btn-ghost btn-sm" onClick={() => openEdit(trainer)} title="Edit">
-                                <Pencil size={14} /> Edit
-                            </button>
-                            <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => setDeleteConfirm(trainer)} title="Delete">
-                                <Trash2 size={14} /> Delete
-                            </button>
-                        </div>
-                    </div>
-                ))}
-            </div>
-
-            {filteredTrainers.length === 0 && (
-                <div className="empty-state">
-                    <p>{state.trainers.length === 0 ? 'No trainers yet. Add your first trainer to get started.' : 'No trainers match your search.'}</p>
-                </div>
+            ) : (
+                <EmptyState title={state.trainers.length === 0 ? 'No trainers yet. Add your first trainer to get started.' : 'No trainers match your search.'} />
             )}
 
             {/* Add / Edit Modal */}
             <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'Edit Trainer' : 'Add New Trainer'}>
-                <div className="crud-form">
-                    <div className="crud-row">
-                        <label className="crud-label">Full Name *</label>
+                <div className="ui-form">
+                    <FormField label="Full Name" required>
                         <input className="input" value={form.name} onChange={e => handleField('name', e.target.value)} placeholder="Priya Sharma" />
-                    </div>
-                    <div className="crud-row-2">
-                        <div className="crud-row" style={{ display: 'flex', flexDirection: 'column' }}>
-                            <label className="crud-label">Email *</label>
-                            <input className={`input ${emailError ? 'input-error' : ''}`} type="email" value={form.email} onChange={e => handleField('email', e.target.value)} placeholder="priya@forgegym.com" style={emailError ? { borderColor: 'var(--danger)' } : {}} />
-                            {emailError && <span style={{ color: 'var(--danger)', fontSize: 11, marginTop: 4 }}>{emailError}</span>}
-                        </div>
-                        <div className="crud-row" style={{ display: 'flex', flexDirection: 'column' }}>
-                            <label className="crud-label">Phone</label>
-                            <input className={`input ${phoneError ? 'input-error' : ''}`} value={form.phone} onChange={e => handleField('phone', e.target.value)} placeholder="+91 99887 76655" style={phoneError ? { borderColor: 'var(--danger)' } : {}} />
-                            {phoneError && <span style={{ color: 'var(--danger)', fontSize: 11, marginTop: 4 }}>{phoneError}</span>}
-                        </div>
-                    </div>
-                    <div className="crud-row-2">
-                        <div className="crud-row">
-                            <label className="crud-label">Specialization</label>
-                            <select className="input" value={form.specialization} onChange={e => handleField('specialization', e.target.value)}>
+                    </FormField>
+                    <FormGrid cols={2}>
+                        <FormField label="Email" required error={emailError}>
+                            <input className="input" type="email" value={form.email} onChange={e => handleField('email', e.target.value)} placeholder="priya@forgegym.com" style={emailError ? { borderColor: 'var(--danger)' } : undefined} />
+                        </FormField>
+                        <FormField label="Phone" error={phoneError}>
+                            <input className="input" value={form.phone} onChange={e => handleField('phone', e.target.value)} placeholder="+91 99887 76655" style={phoneError ? { borderColor: 'var(--danger)' } : undefined} />
+                        </FormField>
+                    </FormGrid>
+                    <FormGrid cols={2}>
+                        <FormField label="Specialization">
+                            <Select value={form.specialization} onChange={e => handleField('specialization', e.target.value)}>
                                 {SPECIALIZATIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                            </select>
-                        </div>
-                        <div className="crud-row">
-                            <label className="crud-label">Experience (years)</label>
+                            </Select>
+                        </FormField>
+                        <FormField label="Experience (years)">
                             <input className="input" type="number" value={form.experience} onChange={e => handleField('experience', e.target.value)} placeholder="6" />
-                        </div>
-                    </div>
-                    <div className="crud-row-2">
-                        <div className="crud-row">
-                            <label className="crud-label">Status</label>
-                            <select className="input" value={form.status} onChange={e => handleField('status', e.target.value)}>
+                        </FormField>
+                    </FormGrid>
+                    <FormGrid cols={2}>
+                        <FormField label="Status">
+                            <Select value={form.status} onChange={e => handleField('status', e.target.value)}>
                                 <option value="active">Active</option>
                                 <option value="inactive">Inactive</option>
-                            </select>
-                        </div>
-                        <div className="crud-row">
-                            <label className="crud-label">Join Date</label>
+                            </Select>
+                        </FormField>
+                        <FormField label="Join Date">
                             <input className="input" type="date" value={form.joinDate} onChange={e => handleField('joinDate', e.target.value)} />
-                        </div>
-                    </div>
+                        </FormField>
+                    </FormGrid>
 
-                    {/* Certifications */}
-                    <div className="crud-row">
-                        <label className="crud-label">Certifications</label>
+                    <FormField label="Certifications">
                         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
                             <input
                                 className="input"
@@ -289,20 +259,20 @@ export default function Trainers() {
                         {form.certifications.length > 0 && (
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', marginTop: 'var(--space-2)' }}>
                                 {form.certifications.map((c, i) => (
-                                    <span key={i} className="tag tag-info" style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 4 }} onClick={() => removeCert(i)}>
+                                    <span key={i} className="tag tag-info" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }} onClick={() => removeCert(i)}>
                                         {c} <span style={{ fontSize: 10, opacity: 0.7 }}>✕</span>
                                     </span>
                                 ))}
                             </div>
                         )}
-                    </div>
+                    </FormField>
 
-                    <div className="crud-actions">
-                        <button className="btn btn-secondary" onClick={() => setModalOpen(false)}>Cancel</button>
-                        <button className="btn btn-primary" onClick={handleSave} disabled={!form.name.trim() || !form.email.trim()}>
+                    <FormActions>
+                        <button className="btn btn-secondary btn-sm" onClick={() => setModalOpen(false)}>Cancel</button>
+                        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!form.name.trim() || !form.email.trim()}>
                             {editing ? 'Save Changes' : 'Add Trainer'}
                         </button>
-                    </div>
+                    </FormActions>
                 </div>
             </Modal>
 
@@ -321,20 +291,16 @@ export default function Trainers() {
                     const otherMembers = visibleMembers.filter(m => m.trainerId !== manageTrainer.id)
 
                     return (
-                        <div className="crud-form">
-                            <div className="members-search" style={{ width: '100%' }}>
-                                <Search size={16} />
-                                <input
-                                    className="input"
-                                    placeholder="Search members by name or email..."
-                                    value={clientSearch}
-                                    onChange={e => setClientSearch(e.target.value)}
-                                />
-                            </div>
+                        <div className="ui-form">
+                            <ActionToolbar
+                                searchValue={clientSearch}
+                                onSearchChange={setClientSearch}
+                                searchPlaceholder="Search members by name or email..."
+                            />
 
                             <div style={{ maxHeight: 340, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                                 <div>
-                                    <p className="crud-label" style={{ marginBottom: 'var(--space-2)' }}>
+                                    <p className="ui-form-label" style={{ marginBottom: 'var(--space-2)' }}>
                                         Assigned to {manageTrainer.name} ({assignedMembers.length})
                                     </p>
                                     {assignedMembers.length === 0 ? (
@@ -344,7 +310,7 @@ export default function Trainers() {
                                             {assignedMembers.map(m => (
                                                 <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
                                                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                                                        <div className="member-avatar" style={{ width: 32, height: 32, fontSize: 11 }}>{getInitials(m.name)}</div>
+                                                        <Avatar name={m.name} size="sm" />
                                                         <div style={{ minWidth: 0 }}>
                                                             <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700 }}>{m.name}</div>
                                                             <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{m.goal} · {m.membershipType === 'pt' ? 'PT' : 'Regular'}</div>
@@ -352,8 +318,7 @@ export default function Trainers() {
                                                     </div>
                                                     <button
                                                         type="button"
-                                                        className="btn btn-secondary btn-sm"
-                                                        style={{ height: 30, color: 'var(--danger)', borderColor: 'var(--danger)' }}
+                                                        className="btn btn-danger-outline btn-sm"
                                                         onClick={() => handleAssignMemberToTrainer(m.id, null)}
                                                     >
                                                         <UserMinus size={13} /> Unassign
@@ -365,7 +330,7 @@ export default function Trainers() {
                                 </div>
 
                                 <div>
-                                    <p className="crud-label" style={{ marginBottom: 'var(--space-2)' }}>
+                                    <p className="ui-form-label" style={{ marginBottom: 'var(--space-2)' }}>
                                         Other Members ({otherMembers.length})
                                     </p>
                                     {otherMembers.length === 0 ? (
@@ -377,7 +342,7 @@ export default function Trainers() {
                                                 return (
                                                     <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 12px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)' }}>
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                                                            <div className="member-avatar" style={{ width: 32, height: 32, fontSize: 11 }}>{getInitials(m.name)}</div>
+                                                            <Avatar name={m.name} size="sm" />
                                                             <div style={{ minWidth: 0 }}>
                                                                 <div style={{ fontSize: 'var(--text-sm)', fontWeight: 700 }}>{m.name}</div>
                                                                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -388,7 +353,6 @@ export default function Trainers() {
                                                         <button
                                                             type="button"
                                                             className="btn btn-primary btn-sm"
-                                                            style={{ height: 30 }}
                                                             onClick={() => handleAssignMemberToTrainer(m.id, manageTrainer.id)}
                                                         >
                                                             <UserPlus size={13} /> {currentTrainer ? 'Reassign' : 'Assign'}
@@ -401,9 +365,9 @@ export default function Trainers() {
                                 </div>
                             </div>
 
-                            <div className="crud-actions">
-                                <button type="button" className="btn btn-primary" onClick={() => setManageClientsTrainerId(null)}>Done</button>
-                            </div>
+                            <FormActions>
+                                <button type="button" className="btn btn-primary btn-sm" onClick={() => setManageClientsTrainerId(null)}>Done</button>
+                            </FormActions>
                         </div>
                     )
                 })()}
@@ -411,16 +375,16 @@ export default function Trainers() {
 
             {/* Delete Confirmation Modal */}
             <Modal isOpen={!!deleteConfirm} onClose={() => setDeleteConfirm(null)} title="Delete Trainer">
-                <div className="crud-form">
-                    <p style={{ marginBottom: 'var(--space-4)', color: 'var(--text-secondary)' }}>
+                <div className="ui-form">
+                    <p style={{ color: 'var(--text-secondary)' }}>
                         Are you sure you want to remove <strong style={{ color: 'var(--text-primary)' }}>{deleteConfirm?.name}</strong> from the trainers list? Any assigned members will become unassigned.
                     </p>
-                    <div className="crud-actions">
-                        <button className="btn btn-secondary" onClick={() => setDeleteConfirm(null)}>Cancel</button>
-                        <button className="btn btn-danger" onClick={() => handleDelete(deleteConfirm.id)}>Delete Trainer</button>
-                    </div>
+                    <FormActions>
+                        <button className="btn btn-secondary btn-sm" onClick={() => setDeleteConfirm(null)}>Cancel</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(deleteConfirm.id)}>Delete Trainer</button>
+                    </FormActions>
                 </div>
             </Modal>
-        </div>
+        </PageContainer>
     )
 }

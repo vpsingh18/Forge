@@ -1,10 +1,12 @@
-import React, { useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { CalendarDays, CalendarCheck } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { getInitials, generateUuid, findCurrentTrainer, computeMemberStatus } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus } from '../../utils/helpers'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
 import './TrainerDashboard.css'
@@ -26,16 +28,15 @@ function fmt12(t) {
 
 export default function TrainerDashboard() {
     const { state, dispatch } = useApp()
-    const { user }            = useAuth()
-    const navigate            = useNavigate()
+    const { user } = useAuth()
+    const navigate = useNavigate()
 
     const trainerData = findCurrentTrainer(state.trainers, user)
-    const myClients   = state.members.filter(m => m.trainerId === trainerData?.id)
-    const ptClients   = myClients.filter(m => m.membershipType === 'pt')
+    const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
+    const ptClients = myClients.filter(m => m.membershipType === 'pt')
     const clientCount = myClients.length
 
-    // ── Sessions ─────────────────────────────────────────────────────────────
-    const today         = todayISO()
+    const today = todayISO()
     const todaysSessions = (state.sessions || []).filter(
         s => s.trainerId === trainerData?.id && s.date === today && s.status !== 'Cancelled'
     )
@@ -43,35 +44,30 @@ export default function TrainerDashboard() {
         s => s.trainerId === trainerData?.id && s.status === 'Pending'
     )
 
-    // ── Attendance ───────────────────────────────────────────────────────────
     const trainerRecord = (state.trainerAttendance || []).find(
         r => r.trainerId === trainerData?.id && r.date === today
     ) ?? null
 
-    // Which calendar days this month the trainer attended
     const thisMonthPrefix = today.slice(0, 7)
     const attendedDays = (state.trainerAttendance || [])
         .filter(r => r.trainerId === trainerData?.id && r.date.startsWith(thisMonthPrefix))
         .map(r => parseInt(r.date.split('-')[2]))
 
-    // Client attendance counts today
     const clientsMarkedToday = (state.clientAttendance || []).filter(
         r => r.date === today && ptClients.some(c => c.id === r.memberId)
     )
 
-    // ── Modal state ──────────────────────────────────────────────────────────
-    const [sessionModal,    setSessionModal]    = useState(false)
+    const [sessionModal, setSessionModal] = useState(false)
     const [attendanceModal, setAttendanceModal] = useState(false)
 
-    // ── Handlers ─────────────────────────────────────────────────────────────
     function handleBookSession(form) {
         if (!trainerData) return
         dispatch({
             type: 'ADD_SESSION',
             payload: {
-                id:         generateUuid(),
-                trainerId:  trainerData.id,
-                memberId:   form.clientId || form.memberId || null,
+                id: generateUuid(),
+                trainerId: trainerData.id,
+                memberId: form.clientId || form.memberId || null,
                 ...form,
                 status: 'Confirmed',
             }
@@ -96,7 +92,6 @@ export default function TrainerDashboard() {
 
     function handleMarkClientAttendance(member) {
         if (!trainerData) return
-        // Prevent double-marking same client on same day
         const alreadyMarked = (state.clientAttendance || []).some(
             r => r.memberId === member.id && r.date === today
         )
@@ -110,137 +105,167 @@ export default function TrainerDashboard() {
         })
     }
 
-    // ── Client Roster ────────────────────────────────────────────────────────
     const clientRoster = myClients.map((m, idx) => {
         const progressValue = m.goal === 'Weight Loss' ? `${(m.weight - 2).toFixed(1)}kg ↓` :
             m.goal === 'Muscle Gain' ? `+${(m.totalWorkouts * 0.05).toFixed(1)}kg ↑` :
                 m.streak > 5 ? 'On Track' : 'Stagnant'
         const attendanceRate = m.totalWorkouts > 0 ? Math.min(100, Math.round(m.totalWorkouts / 2.5)) : 0
-        const status      = m.streak > 7 ? 'On Fire' : m.streak === 0 ? 'At Risk' : 'Active'
+        const status = m.streak > 7 ? 'On Fire' : m.streak === 0 ? 'At Risk' : 'Active'
         const statusColor = status === 'On Fire' ? 'var(--accent)' : status === 'At Risk' ? 'var(--danger)' : 'var(--success)'
-        const colors      = ['#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#EF4444', '#F59E0B']
-        return { name: m.name, sub: `${m.goal} · ${m.totalWorkouts} workouts`, goal: m.goal, attendance: attendanceRate, progress: progressValue, status, statusColor, initials: getInitials(m.name), color: colors[idx % colors.length] }
+        const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#EF4444', '#F59E0B']
+        return {
+            id: m.id || idx,
+            name: m.name,
+            sub: `${m.goal} · ${m.totalWorkouts} workouts`,
+            goal: m.goal,
+            attendance: attendanceRate,
+            progress: progressValue,
+            status,
+            statusColor,
+            color: colors[idx % colors.length],
+        }
     })
 
+    const rosterColumns = [
+        {
+            key: 'client',
+            label: 'Client',
+            render: c => (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+                    <Avatar name={c.name} size="sm" shape="rounded" style={{ background: c.color, color: '#fff' }} />
+                    <div>
+                        <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{c.name}</p>
+                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{c.sub}</p>
+                    </div>
+                </div>
+            ),
+        },
+        { key: 'goal', label: 'Goal', render: c => c.goal },
+        {
+            key: 'attendance',
+            label: 'Attendance',
+            render: c => (
+                <div style={{ minWidth: 80 }}>
+                    <div className="td-progress-bar">
+                        <div style={{ width: `${c.attendance}%`, background: c.attendance > 60 ? 'var(--success)' : 'var(--danger)' }} />
+                    </div>
+                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{c.attendance}%</span>
+                </div>
+            ),
+        },
+        {
+            key: 'progress',
+            label: 'Progress',
+            render: c => (
+                <span style={{ color: c.progress.includes('↑') ? 'var(--success)' : c.progress.includes('↓') ? 'var(--accent)' : 'var(--text-muted)' }}>
+                    {c.progress}
+                </span>
+            ),
+        },
+        {
+            key: 'status',
+            label: 'Status',
+            render: c => (
+                <span className="tag" style={{ background: `${c.statusColor}22`, color: c.statusColor }}>{c.status}</span>
+            ),
+        },
+        {
+            key: 'action',
+            label: '',
+            align: 'right',
+            render: c => (
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate('/trainer/clients')}>
+                    {c.status === 'At Risk' ? 'Follow Up' : 'Edit Plan'}
+                </button>
+            ),
+        },
+    ]
+
     return (
-        <div className="td animate-fade-in-up">
-            {/* Header */}
-            <div className="page-header">
-                <div>
-                    <h1 className="td-title">
-                        <span style={{ fontWeight: 800 }}>Trainer</span>{' '}
-                        <span className="text-gradient" style={{ fontWeight: 800 }}>Hub</span>
-                    </h1>
-                    <p className="td-sub">
-                        {trainerData?.name || 'Trainer'} · {new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })} · {todaysSessions.length} session{todaysSessions.length !== 1 ? 's' : ''} today
-                    </p>
-                </div>
-                <div className="page-header-actions">
-                    <button className="btn btn-secondary btn-sm" onClick={() => setAttendanceModal(true)}>
-                        <CalendarCheck size={14} /> Mark Attendance
-                    </button>
-                    <button className="btn btn-primary btn-sm" onClick={() => setSessionModal(true)}>
-                        <CalendarDays size={14} /> Book Session
-                    </button>
-                </div>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Trainer"
+                accentTitle="Hub"
+                subtitle={`${trainerData?.name || 'Trainer'} · ${new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'short' })} · ${todaysSessions.length} session${todaysSessions.length !== 1 ? 's' : ''} today`}
+                actions={
+                    <>
+                        <button className="btn btn-secondary btn-sm" onClick={() => setAttendanceModal(true)}>
+                            <CalendarCheck size={14} /> Mark Attendance
+                        </button>
+                        <button className="btn btn-primary btn-sm" onClick={() => setSessionModal(true)}>
+                            <CalendarDays size={14} /> Book Session
+                        </button>
+                    </>
+                }
+            />
 
             <div className="td-layout">
                 <div className="td-main">
-                    {/* KPI Cards */}
-                    <div className="grid-stats" style={{ marginBottom: 'var(--space-6)' }}>
+                    <StatGrid cols={4}>
                         <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} />
                         <StatCard label="Today's Sessions" value={todaysSessions.length} trend="On track" trendVariant="success" trendDirection="none" sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} />
                         <StatCard label="Avg Client Rating" value={trainerData?.rating || '—'} trend="Top trainer" trendVariant="success" trendDirection="none" sub={`From ${clientCount} clients`} />
                         <StatCard label="Client Retention" value={`${clientCount > 0 ? Math.round(myClients.filter(m => computeMemberStatus(m.expiryDate, m.status) !== 'expired').length / clientCount * 100) : 0}%`} trend={`${clientCount} total`} trendDirection="none" sub="Gym avg: 80%" />
-                    </div>
+                    </StatGrid>
 
-                    {/* Client Roster */}
-                    <div className="card-flat" style={{ marginBottom: 'var(--space-6)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 800, letterSpacing: '0.05em' }}>My Client Roster</h3>
-                            <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                    <Card
+                        title="My Client Roster"
+                        headerActions={
+                            <>
                                 <span className="tag tag-success">★ {clientCount} clients</span>
                                 <button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/clients')}>View All →</button>
-                            </div>
-                        </div>
-                        {clientRoster.length > 0 ? (
-                            <div className="td-roster-table">
-                                <div className="td-roster-header">
-                                    <span>CLIENT</span><span>GOAL</span><span>ATTENDANCE</span><span>PROGRESS</span><span>STATUS</span><span></span>
-                                </div>
-                                {clientRoster.map((c, i) => (
-                                    <div key={i} className="td-roster-row">
-                                        <div className="td-client-cell">
-                                            <div className="td-client-avatar" style={{ background: c.color }}>{c.initials}</div>
-                                            <div>
-                                                <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{c.name}</p>
-                                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{c.sub}</p>
-                                            </div>
-                                        </div>
-                                        <span style={{ fontSize: 'var(--text-sm)' }}>{c.goal}</span>
-                                        <div>
-                                            <div className="td-progress-bar"><div style={{ width: `${c.attendance}%`, background: c.attendance > 60 ? 'var(--success)' : 'var(--danger)' }} /></div>
-                                            <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{c.attendance}%</span>
-                                        </div>
-                                        <span style={{ fontSize: 'var(--text-sm)', color: c.progress.includes('↑') ? 'var(--success)' : c.progress.includes('↓') ? 'var(--accent)' : 'var(--text-muted)' }}>{c.progress}</span>
-                                        <span className="tag" style={{ background: `${c.statusColor}22`, color: c.statusColor }}>{c.status}</span>
-                                        <button className="btn btn-secondary btn-sm" style={{ fontSize: 10, padding: '4px 8px' }} onClick={() => navigate('/trainer/clients')}>{c.status === 'At Risk' ? 'Follow Up' : 'Edit Plan'}</button>
-                                    </div>
-                                ))}
-                            </div>
-                        ) : (
-                            <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', padding: 'var(--space-4)' }}>No clients assigned to you yet.</p>
-                        )}
-                    </div>
+                            </>
+                        }
+                    >
+                        <DataTable
+                            columns={rosterColumns}
+                            data={clientRoster}
+                            emptyText="No clients assigned to you yet."
+                        />
+                    </Card>
 
-                    {/* Assignments + Diet */}
                     <div className="grid-2">
-                        <div className="card-flat">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                                <h3 style={{ fontWeight: 700 }}>Today's Assignments</h3>
-                                <span className="tag tag-success">★ AI Suggested</span>
-                            </div>
+                        <Card
+                            title="Today's Assignments"
+                            headerActions={<span className="tag tag-success">★ AI Suggested</span>}
+                        >
                             {myClients.length > 0 ? (
-                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)' }}>
                                     <div>
                                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{myClients[0].name} — {myClients[0].goal}</p>
                                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Assigned by you · {myClients[0].totalWorkouts} workouts done</p>
                                     </div>
-                                    <button className="btn btn-primary btn-sm" style={{ fontSize: 10 }} onClick={() => navigate('/trainer/workout-builder')}>Edit</button>
+                                    <button className="btn btn-primary btn-sm" onClick={() => navigate('/trainer/workout-builder')}>Edit</button>
                                 </div>
                             ) : (
                                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No assignments today.</p>
                             )}
-                        </div>
-                        <div className="card-flat">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                                <h3 style={{ fontWeight: 700 }}>Diet Chart Builder</h3>
-                                <span className="tag tag-success">★ AI Generated</span>
-                            </div>
+                        </Card>
+                        <Card
+                            title="Diet Chart Builder"
+                            headerActions={<span className="tag tag-success">★ AI Generated</span>}
+                        >
                             {ptClients.length > 0 ? (
-                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)' }}>
                                     <div>
                                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{ptClients[0].name} — {ptClients[0].goal} Plan</p>
                                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>2,500 kcal · High Protein</p>
                                     </div>
-                                    <button className="btn btn-primary btn-sm" style={{ fontSize: 10 }} onClick={() => navigate('/trainer/diet-builder')}>Edit</button>
+                                    <button className="btn btn-primary btn-sm" onClick={() => navigate('/trainer/diet-builder')}>Edit</button>
                                 </div>
                             ) : (
                                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No PT clients for diet charts.</p>
                             )}
-                        </div>
+                        </Card>
                     </div>
                 </div>
 
                 {/* Right Sidebar */}
                 <div className="td-right">
-                    {/* Today's Sessions — from real state */}
-                    <div className="card-flat">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 700 }}>Today's Sessions</h3>
-                            <button className="btn btn-ghost btn-sm" style={{ fontSize: 10 }} onClick={() => setSessionModal(true)}>+ Book</button>
-                        </div>
+                    <Card
+                        title="Today's Sessions"
+                        headerActions={<button className="btn btn-ghost btn-sm" onClick={() => setSessionModal(true)}>+ Book</button>}
+                    >
                         {todaysSessions.length > 0 ? todaysSessions.map(s => (
                             <div key={s.id} className="td-session-card" style={{ borderLeft: `3px solid ${s.status === 'Confirmed' ? 'var(--success)' : 'var(--warning)'}` }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -251,21 +276,21 @@ export default function TrainerDashboard() {
                                 {s.notes && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{s.notes}</p>}
                             </div>
                         )) : (
-                            <div style={{ textAlign: 'center', padding: 'var(--space-4)' }}>
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No sessions today.</p>
-                                <button className="btn btn-primary btn-sm" style={{ marginTop: 8 }} onClick={() => setSessionModal(true)}>Book Session</button>
-                            </div>
+                            <EmptyState
+                                variant="plain"
+                                compact
+                                description="No sessions today."
+                                action={<button className="btn btn-primary btn-sm" onClick={() => setSessionModal(true)}>Book Session</button>}
+                            />
                         )}
-                    </div>
+                    </Card>
 
-                    {/* Trainer Attendance Calendar */}
-                    <div className="card-flat">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                            <h3 style={{ fontWeight: 700 }}>My Attendance</h3>
-                            <button className="btn btn-ghost btn-sm" style={{ fontSize: 10 }} onClick={() => setAttendanceModal(true)}>Mark</button>
-                        </div>
+                    <Card
+                        title="My Attendance"
+                        headerActions={<button className="btn btn-ghost btn-sm" onClick={() => setAttendanceModal(true)}>Mark</button>}
+                    >
                         <div className="td-cal-grid">
-                            {['M','T','W','T','F','S','S'].map((d, i) => <span key={i} className="td-cal-label">{d}</span>)}
+                            {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i} className="td-cal-label">{d}</span>)}
                             {CALENDAR_DAYS.map(d => (
                                 <div key={d} className={`td-cal-day ${attendedDays.includes(d) ? 'td-cal-attended' : ''}`}>{d}</div>
                             ))}
@@ -276,37 +301,33 @@ export default function TrainerDashboard() {
                                 : <span style={{ color: 'var(--text-muted)' }}>Not clocked in today</span>}
                         </div>
                         <div style={{ marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                            Clients today: <span style={{ color: '#22c55e', fontWeight: 700 }}>{clientsMarkedToday.length}</span> / {ptClients.length}
+                            Clients today: <span style={{ color: 'var(--success)', fontWeight: 700 }}>{clientsMarkedToday.length}</span> / {ptClients.length}
                         </div>
-                    </div>
+                    </Card>
 
-                    {/* Pending Member Requests */}
                     {pendingSessions.length > 0 && (
-                        <div className="card-flat">
-                            <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-3)' }}>Session Requests ({pendingSessions.length})</h3>
+                        <Card title={`Session Requests (${pendingSessions.length})`}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                 {pendingSessions.slice(0, 4).map(s => (
-                                    <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                                    <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)' }}>
                                             <strong>{s.clientName}</strong>
                                             <span style={{ color: 'var(--text-muted)' }}>{s.date} · {s.timeFrom}</span>
                                         </div>
-                                        <div style={{ display: 'flex', gap: 6 }}>
-                                            <button className="btn btn-primary btn-sm" style={{ fontSize: 10, padding: '3px 8px' }} onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
-                                            <button className="btn btn-secondary btn-sm" style={{ fontSize: 10, padding: '3px 8px' }} onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Decline</button>
+                                        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                                            <button className="btn btn-primary btn-sm" onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
+                                            <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Decline</button>
                                         </div>
                                     </div>
                                 ))}
                             </div>
-                        </div>
+                        </Card>
                     )}
 
-                    {/* Messages */}
-                    <div className="card-flat">
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
-                            <h3 style={{ fontWeight: 700 }}>Messages</h3>
-                            <button className="btn btn-ghost btn-sm" style={{ fontSize: 10 }} onClick={() => navigate('/trainer/messages')}>Open Chat →</button>
-                        </div>
+                    <Card
+                        title="Messages"
+                        headerActions={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/messages')}>Open Chat →</button>}
+                    >
                         {(() => {
                             const trainerProfileId = trainerData?.profileId || user?.id
                             const recentMsgs = state.messages
@@ -322,11 +343,10 @@ export default function TrainerDashboard() {
                                 <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No messages yet.</p>
                             )
                         })()}
-                    </div>
+                    </Card>
                 </div>
             </div>
 
-            {/* ── Session Booking Modal ── */}
             <SessionBookingModal
                 isOpen={sessionModal}
                 onClose={() => setSessionModal(false)}
@@ -334,7 +354,6 @@ export default function TrainerDashboard() {
                 onConfirm={handleBookSession}
             />
 
-            {/* ── Attendance Modal ── */}
             <AttendanceModal
                 isOpen={attendanceModal}
                 onClose={() => setAttendanceModal(false)}
@@ -346,6 +365,6 @@ export default function TrainerDashboard() {
                 onMarkClientAttendance={handleMarkClientAttendance}
                 clientAttendance={state.clientAttendance || []}
             />
-        </div>
+        </PageContainer>
     )
 }

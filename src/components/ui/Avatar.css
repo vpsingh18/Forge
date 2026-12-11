@@ -1,0 +1,43 @@
+.ui-avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--gradient-accent);
+    color: var(--text-inverse);
+    font-weight: 800;
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+}
+
+.ui-avatar--circle {
+    border-radius: var(--radius-full);
+}
+
+.ui-avatar--rounded {
+    border-radius: var(--radius-md);
+}
+
+.ui-avatar--sm {
+    width: 34px;
+    height: 34px;
+    font-size: var(--text-xs);
+}
+
+.ui-avatar--md {
+    width: 44px;
+    height: 44px;
+    font-size: var(--text-sm);
+}
+
+.ui-avatar--lg {
+    width: 52px;
+    height: 52px;
+    font-size: var(--text-base);
+}
+
+.ui-avatar--xl {
+    width: 64px;
+    height: 64px;
+    font-size: var(--text-xl);
+    border-radius: var(--radius-lg);
+}

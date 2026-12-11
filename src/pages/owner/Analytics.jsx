@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, StatGrid, Select } from '../../components/ui'
 import StatCard from '../../components/StatCard'
 import { computeMemberStatus } from '../../utils/helpers'
 
@@ -25,18 +27,15 @@ export default function Analytics() {
 
     const scale = TIMEFRAME_SCALE[timeframe] || 1
 
-    // Deterministic heatmap derived from member count + clientAttendance + timeframe
     const heatmapData = useMemo(() => {
         const baseFactor = Math.max(1, Math.round(state.members.length / 4))
         return DAYS.map((day, dIdx) => {
             return HOURS.map((hour, hIdx) => {
-                // Morning peak (6-9a) & evening peak (5-8p)
                 const isMorningPeak = hIdx >= 0 && hIdx <= 3
                 const isEveningPeak = hIdx >= 11 && hIdx <= 14
                 let val = isEveningPeak ? 65 : isMorningPeak ? 52 : 22
-                // Deterministic variation by day & hour
                 val += ((dIdx * 7 + hIdx * 11) % 25) + baseFactor * 3
-                if (dIdx >= 5) val = Math.round(val * 0.65) // Weekends lighter
+                if (dIdx >= 5) val = Math.round(val * 0.65)
                 return Math.min(100, Math.round(val * scale))
             })
         })
@@ -64,25 +63,21 @@ export default function Analytics() {
     }, [state.trainers])
 
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="page-header">
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>GYM</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>ANALYTICS</span>
-                    </h1>
-                    <p className="od-sub">Usage trends and performance metrics · {timeframe}</p>
-                </div>
-                <div className="page-header-actions">
-                    <select className="input input-sm" style={{ width: 150 }} value={timeframe} onChange={e => setTimeframe(e.target.value)}>
+        <PageContainer>
+            <PageHeader
+                title="Gym"
+                accentTitle="Analytics"
+                subtitle={`Usage trends and performance metrics · ${timeframe}`}
+                actions={
+                    <Select size="sm" style={{ width: 150 }} value={timeframe} onChange={e => setTimeframe(e.target.value)}>
                         <option>This Week</option>
                         <option>Last Week</option>
                         <option>This Month</option>
-                    </select>
-                </div>
-            </div>
+                    </Select>
+                }
+            />
 
-            <div className="grid-stats">
+            <StatGrid cols={3}>
                 <StatCard
                     label="Est. Daily Footfall"
                     value={avgDailyFootfall}
@@ -104,12 +99,10 @@ export default function Analytics() {
                     trendDirection="none"
                     trendVariant="info"
                 />
-            </div>
+            </StatGrid>
 
             <div className="grid-2">
-                {/* Heatmap */}
-                <div className="card-flat">
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Peak Hour Usage ({timeframe})</h3>
+                <Card title={`Peak Hour Usage (${timeframe})`}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ display: 'flex', paddingLeft: 40, gap: 4 }}>
                             {HOURS.map(h => <div key={h} style={{ flex: 1, textAlign: 'center', fontSize: 10, color: 'var(--text-muted)' }}>{h}</div>)}
@@ -133,17 +126,15 @@ export default function Analytics() {
                             </div>
                         ))}
                     </div>
-                    <div style={{ display: 'flex', gap: 16, marginTop: 'var(--space-4)', fontSize: 12, color: 'var(--text-muted)', justifyContent: 'center' }}>
+                    <div style={{ display: 'flex', gap: 'var(--space-4)', marginTop: 'var(--space-4)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)', justifyContent: 'center' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><div style={{ width: 12, height: 12, background: '#2A2A2A', borderRadius: 2 }} /> Low</div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><div style={{ width: 12, height: 12, background: '#22C55E', borderRadius: 2 }} /> Moderate</div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><div style={{ width: 12, height: 12, background: '#F59E0B', borderRadius: 2 }} /> Busy</div>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}><div style={{ width: 12, height: 12, background: '#EF4444', borderRadius: 2 }} /> Peak</div>
                     </div>
-                </div>
+                </Card>
 
-                {/* Trainer Performance */}
-                <div className="card-flat">
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Trainer Performance Score</h3>
+                <Card title="Trainer Performance Score">
                     <div style={{ height: 300 }}>
                         <ResponsiveContainer width="100%" height="100%">
                             <BarChart data={trainerPerformance} layout="vertical" margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
@@ -158,8 +149,8 @@ export default function Analytics() {
                             </BarChart>
                         </ResponsiveContainer>
                     </div>
-                </div>
+                </Card>
             </div>
-        </div>
+        </PageContainer>
     )
 }

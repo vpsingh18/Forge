@@ -28,20 +28,27 @@ export default function AttendanceModal({
     const streamRef = useRef(null)
 
     // Stop camera on modal close or mode switch away from client
-    const stopCamera = useCallback(() => {
+    const releaseCamera = useCallback(() => {
         if (rafRef.current) cancelAnimationFrame(rafRef.current)
         if (streamRef.current) streamRef.current.getTracks().forEach(t => t.stop())
         streamRef.current = null
-        setScanning(false)
     }, [])
 
-    useEffect(() => {
-        if (!isOpen) { stopCamera(); setScanResult(null); setSessionComplete(false) }
-    }, [isOpen, stopCamera])
+    const stopCamera = useCallback(() => {
+        releaseCamera()
+        setScanning(false)
+    }, [releaseCamera])
 
+    // Release the camera hardware whenever the modal closes or unmounts
     useEffect(() => {
-        if (mode !== 'client') stopCamera()
-    }, [mode, stopCamera])
+        if (!isOpen) releaseCamera()
+        return releaseCamera
+    }, [isOpen, releaseCamera])
+
+    function handleModeChange(nextMode) {
+        if (nextMode !== 'client') stopCamera()
+        setMode(nextMode)
+    }
 
     function handleClose() {
         stopCamera()
@@ -58,6 +65,8 @@ export default function AttendanceModal({
 
     // ── Reset after "Session Complete" screen is dismissed ────────────────────
     function handleSessionDone() {
+        stopCamera()
+        setScanResult(null)
         setSessionComplete(false)
         onClose()
     }
@@ -120,7 +129,7 @@ export default function AttendanceModal({
                 {/* ── Mode tab switcher ── */}
                 <div style={{ display: 'flex', background: 'var(--bg-input)', borderRadius: 'var(--radius-lg)', padding: 3 }}>
                     {[['self', 'My Attendance'], ['client', 'Client Attendance']].map(([key, label]) => (
-                        <button key={key} onClick={() => setMode(key)} style={{
+                        <button key={key} onClick={() => handleModeChange(key)} style={{
                             flex: 1, padding: '8px 0', border: 'none', borderRadius: 'var(--radius-md)', cursor: 'pointer',
                             fontWeight: 700, fontSize: 'var(--text-xs)',
                             background: mode === key ? 'var(--accent)' : 'transparent',

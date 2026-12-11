@@ -1,0 +1,82 @@
+.ui-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+}
+
+.ui-form-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+    min-width: 0;
+}
+
+.ui-form-label {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    display: block;
+}
+
+.ui-form-hint {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+}
+
+.ui-form-error {
+    font-size: var(--text-xs);
+    color: var(--danger);
+    font-weight: 600;
+}
+
+.ui-form-grid {
+    display: grid;
+    gap: var(--space-4);
+}
+
+.ui-form-grid--1 {
+    grid-template-columns: 1fr;
+}
+
+.ui-form-grid--2 {
+    grid-template-columns: repeat(2, 1fr);
+}
+
+.ui-form-grid--3 {
+    grid-template-columns: repeat(3, 1fr);
+}
+
+.ui-form-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
+.ui-form-actions--end {
+    justify-content: flex-end;
+}
+
+.ui-form-actions--between {
+    justify-content: space-between;
+}
+
+.ui-form-actions--start {
+    justify-content: flex-start;
+}
+
+.ui-form-actions--bordered {
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+    margin-top: var(--space-2);
+}
+
+@media (max-width: 640px) {
+    .ui-form-grid--2,
+    .ui-form-grid--3 {
+        grid-template-columns: 1fr;
+    }
+}

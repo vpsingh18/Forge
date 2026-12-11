@@ -1,13 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { generateUuid } from '../../utils/helpers'
-import { Plus, Trash2, Save, Dumbbell, ChevronDown, ChevronUp, Search, X, Minus, Calendar, Eye } from 'lucide-react'
+import { Plus, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'lucide-react'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, EmptyState, FormField, FormGrid, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
+import './WorkoutBuilder.css'
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Static data
-// ─────────────────────────────────────────────────────────────────────────────
 const EXERCISE_LIBRARY = [
     { name: 'Barbell Bench Press', category: 'Strength Training', muscle: 'Chest', type: 'Compound', equipment: 'Barbell' },
     { name: 'Incline Barbell Press', category: 'Strength Training', muscle: 'Chest', type: 'Compound', equipment: 'Barbell' },
@@ -121,10 +121,6 @@ function getInputSchema(ex) {
     return { isTimeBased, showWeight }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Component
-// ─────────────────────────────────────────────────────────────────────────────
-// Monotonic unique-ID generator — never produces duplicates even in the same ms
 let _uid = Date.now()
 const uid = () => `${++_uid}-${Math.random().toString(36).slice(2, 7)}`
 
@@ -134,28 +130,25 @@ export default function WorkoutBuilder() {
     const search = searchParams.get('q') || ''
     const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
 
-    // ── Program state ─────────────────────────────────────────────────────────
     const [programName, setProgramName] = useState('My Program')
     const [days, setDays] = useState([])
     const [activeDayId, setActiveDayId] = useState(null)
     const [saved, setSaved] = useState(false)
 
-    // ── Library filter state ──────────────────────────────────────────────────
     const [categoryFilter, setCategoryFilter] = useState('All')
     const [muscleFilter, setMuscleFilter] = useState('All')
 
-    // ── View program modal ──────────────────────────────────────────────
     const [viewingProgramId, setViewingProgramId] = useState(null)
-    const [viewingDayId,     setViewingDayId]     = useState(null)
+    const [viewingDayId, setViewingDayId] = useState(null)
+    const builderScrollRef = useRef(null)
+    const lastAddedExIdRef = useRef(null)
 
-    // Always derive from live state so the modal reflects the actual saved data
     const viewingProgram = viewingProgramId
         ? state.programs.find(p => p.id === viewingProgramId) ?? null
         : null
 
     const activeDay = days.find(d => d.id === activeDayId) ?? null
 
-    // ── Library filtering ─────────────────────────────────────────────────────
     const filteredLibrary = EXERCISE_LIBRARY.filter(ex => {
         const matchCat = categoryFilter === 'All' || ex.category === categoryFilter
         const matchMuscle = muscleFilter === 'All' || ex.muscle === muscleFilter
@@ -163,7 +156,6 @@ export default function WorkoutBuilder() {
         return matchCat && matchMuscle && matchSearch
     })
 
-    // ── Day management ────────────────────────────────────────────────────────
     const addDay = () => {
         const usedDays = days.map(d => d.day)
         const nextDay = DAYS_OF_WEEK.find(d => !usedDays.includes(d)) ?? 'Monday'
@@ -182,7 +174,6 @@ export default function WorkoutBuilder() {
         setDays(prev => prev.map(d => d.id === dayId ? { ...d, [field]: value } : d))
     }
 
-    // ── Exercise management ───────────────────────────────────────────────────
     const addExercise = (ex) => {
         if (!activeDayId) return
         const { isTimeBased, showWeight } = getInputSchema(ex)
@@ -196,10 +187,21 @@ export default function WorkoutBuilder() {
             type: ex.type, equipment: ex.equipment, isTimeBased, showWeight,
             sets: [defaultSet],
         }
+        lastAddedExIdRef.current = newEx.id
         setDays(prev => prev.map(d =>
             d.id === activeDayId ? { ...d, exercises: [...d.exercises, newEx] } : d
         ))
     }
+
+    useEffect(() => {
+        const targetId = lastAddedExIdRef.current
+        if (!targetId || !builderScrollRef.current) return
+        const el = builderScrollRef.current.querySelector(`[data-ex-id="${targetId}"]`)
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'end' })
+        }
+        lastAddedExIdRef.current = null
+    }, [activeDay?.exercises?.length])
 
     const removeExercise = (exId) => {
         setDays(prev => prev.map(d =>
@@ -207,7 +209,6 @@ export default function WorkoutBuilder() {
         ))
     }
 
-    // ── Set management ────────────────────────────────────────────────────────
     const addSet = (exId) => {
         setDays(prev => prev.map(d => {
             if (d.id !== activeDayId) return d
@@ -255,7 +256,6 @@ export default function WorkoutBuilder() {
         }))
     }
 
-    // ── Save program ──────────────────────────────────────────────────────────
     const handleSave = () => {
         if (!programName.trim() || days.length === 0) return
         dispatch({
@@ -279,62 +279,55 @@ export default function WorkoutBuilder() {
     const totalExercises = days.reduce((acc, d) => acc + d.exercises.length, 0)
 
     return (
-        <div className="animate-fade-in-up">
-            <div className="page-header">
-                <h1><span>Workout</span> <span className="text-gradient">Builder</span></h1>
-                <p>{state.programs.length} saved program{state.programs.length !== 1 ? 's' : ''} · Assign to PT clients after saving</p>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Workout"
+                accentTitle="Builder"
+                subtitle={`${state.programs.length} saved program${state.programs.length !== 1 ? 's' : ''} · Assign to PT clients after saving`}
+            />
 
-            <div className="wb-layout">
-
-                {/* ══ LEFT: Exercise Library ══ */}
-                <div className="card-flat" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>Exercise Library</h3>
-
-                    {/* Search */}
+            <div className="wb-workspace">
+                {/* LEFT: Exercise Library */}
+                <Card title="Exercise Library" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                     <div style={{ position: 'relative', marginBottom: 'var(--space-3)' }}>
                         <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
-                        <input className="input" placeholder="Search exercises…" value={search}
+                        <input
+                            className="input input-sm"
+                            placeholder="Search exercises…"
+                            value={search}
                             onChange={e => setSearch(e.target.value)}
-                            style={{ paddingLeft: 32, fontSize: 'var(--text-sm)' }} />
+                            style={{ paddingLeft: 32 }}
+                        />
                     </div>
 
-                    {/* Dropdowns */}
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-3)' }}>
-                        <div>
-                            <label style={filterLabelStyle}>Category</label>
-                            <select className="input" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}
-                                style={{ fontSize: 'var(--text-xs)', padding: 'var(--space-2) var(--space-3)' }}>
+                    <FormGrid cols={2} style={{ marginBottom: 'var(--space-3)', gap: 'var(--space-3)' }}>
+                        <FormField label="Category">
+                            <Select size="sm" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}>
                                 {CATEGORIES.map(c => <option key={c} value={c}>{c}</option>)}
-                            </select>
-                        </div>
-                        <div>
-                            <label style={filterLabelStyle}>Muscle</label>
-                            <select className="input" value={muscleFilter} onChange={e => setMuscleFilter(e.target.value)}
-                                style={{ fontSize: 'var(--text-xs)', padding: 'var(--space-2) var(--space-3)' }}>
+                            </Select>
+                        </FormField>
+                        <FormField label="Muscle">
+                            <Select size="sm" value={muscleFilter} onChange={e => setMuscleFilter(e.target.value)}>
                                 {MUSCLE_GROUPS.map(g => <option key={g} value={g}>{g}</option>)}
-                            </select>
-                        </div>
-                    </div>
+                            </Select>
+                        </FormField>
+                    </FormGrid>
 
-                    {/* Result count */}
                     <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>
                         {filteredLibrary.length} exercise{filteredLibrary.length !== 1 ? 's' : ''}
                         {!activeDayId && days.length === 0 && (
-                            <span style={{ color: 'var(--warning, #f59e0b)', marginLeft: 8 }}>← Add a day first</span>
+                            <span style={{ color: 'var(--warning)', marginLeft: 8 }}>← Add a day first</span>
                         )}
                     </p>
 
-                    {/* Exercise list */}
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+                    <div className="wb-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 4 }}>
                         {filteredLibrary.length === 0 ? (
-                            <div style={{ textAlign: 'center', padding: 'var(--space-6)', color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>
-                                No exercises match.
-                            </div>
+                            <EmptyState variant="plain" compact description="No exercises match." />
                         ) : filteredLibrary.map(ex => {
                             const ec = EQUIP_COLORS[ex.equipment] ?? EQUIP_COLORS['None']
                             return (
-                                <div key={ex.name}
+                                <div
+                                    key={ex.name}
                                     style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 12px', background: 'var(--bg-input)', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', gap: 10, transition: 'border-color 0.15s' }}
                                     onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent)'}
                                     onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border)'}
@@ -351,8 +344,6 @@ export default function WorkoutBuilder() {
                                         disabled={!activeDayId}
                                         title={activeDayId ? `Add to ${activeDay?.label || activeDay?.day}` : 'Select a day first'}
                                         style={{ width: 28, height: 28, borderRadius: '50%', background: activeDayId ? 'var(--accent)' : 'var(--bg-card)', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: activeDayId ? 'pointer' : 'not-allowed', flexShrink: 0, transition: 'transform 0.15s, opacity 0.15s', opacity: activeDayId ? 1 : 0.35 }}
-                                        onMouseEnter={e => activeDayId && (e.currentTarget.style.transform = 'scale(1.15)')}
-                                        onMouseLeave={e => (e.currentTarget.style.transform = 'scale(1)')}
                                     >
                                         <Plus size={15} color="#fff" />
                                     </button>
@@ -360,30 +351,26 @@ export default function WorkoutBuilder() {
                             )
                         })}
                     </div>
-                </div>
+                </Card>
 
-                {/* ══ RIGHT: Program Builder ══ */}
-                <div className="card-flat" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-
-                    {/* Program name */}
+                {/* RIGHT: Program Builder */}
+                <Card style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
                     <div style={{ display: 'flex', alignItems: 'flex-end', gap: 'var(--space-4)', marginBottom: 'var(--space-5)', flexWrap: 'wrap', flexShrink: 0 }}>
-                        <div style={{ flex: 1, minWidth: 200 }}>
-                            <label style={filterLabelStyle}>Program Name</label>
+                        <FormField label="Program Name" style={{ flex: 1, minWidth: 200 }}>
                             <input className="input" value={programName} onChange={e => setProgramName(e.target.value)} placeholder="e.g. PPL Hypertrophy" id="program-name" style={{ fontSize: 'var(--text-base)', fontWeight: 600 }} />
-                        </div>
+                        </FormField>
                         {days.length > 0 && (
                             <button
-                                className={`btn ${saved ? 'btn-secondary' : 'btn-primary'}`}
+                                className={`btn btn-sm ${saved ? 'btn-secondary' : 'btn-primary'}`}
                                 onClick={handleSave}
                                 style={{ minWidth: 180 }}
                             >
-                                <Save size={16} />
+                                <Save size={15} />
                                 {saved ? '✓ Saved!' : `Save Program (${days.length} days)`}
                             </button>
                         )}
                     </div>
 
-                    {/* Day tabs */}
                     <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', marginBottom: 'var(--space-5)', paddingBottom: 'var(--space-4)', flexShrink: 0 }}>
                         {days.map(day => (
                             <div
@@ -419,143 +406,130 @@ export default function WorkoutBuilder() {
                         </button>
                     </div>
 
-                    {/* ── Scrollable content area ── */}
-                    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+                    <div ref={builderScrollRef} className="wb-scroll-area" style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 4 }}>
+                        {days.length === 0 && (
+                            <EmptyState
+                                variant="dashed"
+                                icon={<Calendar size={32} />}
+                                title="No days yet"
+                                description="Click Add Day above to start building your program."
+                            />
+                        )}
 
-                    {/* ── No days state ── */}
-                    {days.length === 0 && (
-                        <div style={{ textAlign: 'center', padding: 'var(--space-14)', color: 'var(--text-muted)', border: '2px dashed var(--border)', borderRadius: 'var(--radius-lg)' }}>
-                            <Calendar size={32} style={{ margin: '0 auto 12px', opacity: 0.25 }} />
-                            <p style={{ fontWeight: 600, marginBottom: 4 }}>No days yet</p>
-                            <p style={{ fontSize: 'var(--text-sm)' }}>Click <strong>Add Day</strong> above to start building your program.</p>
-                        </div>
-                    )}
-
-                    {/* ── Active day content ── */}
-                    {activeDay && (
-                        <div>
-                            {/* Day settings row */}
-                            <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-5)', flexWrap: 'wrap' }}>
-                                <div>
-                                    <label style={filterLabelStyle}>Day of Week</label>
-                                    <select className="input" value={activeDay.day} onChange={e => updateDay(activeDayId, 'day', e.target.value)} style={{ fontSize: 'var(--text-sm)', minWidth: 130 }}>
-                                        {DAYS_OF_WEEK.map(d => <option key={d}>{d}</option>)}
-                                    </select>
+                        {activeDay && (
+                            <div>
+                                <div style={{ display: 'flex', gap: 'var(--space-3)', marginBottom: 'var(--space-5)', flexWrap: 'wrap' }}>
+                                    <FormField label="Day of Week">
+                                        <Select size="sm" value={activeDay.day} onChange={e => updateDay(activeDayId, 'day', e.target.value)} style={{ minWidth: 140 }}>
+                                            {DAYS_OF_WEEK.map(d => <option key={d}>{d}</option>)}
+                                        </Select>
+                                    </FormField>
+                                    <FormField label="Session Name" style={{ flex: 1, minWidth: 160 }}>
+                                        <input
+                                            className="input input-sm"
+                                            placeholder="e.g. Push Day, Legs, Upper Body…"
+                                            value={activeDay.label}
+                                            onChange={e => updateDay(activeDayId, 'label', e.target.value)}
+                                        />
+                                    </FormField>
                                 </div>
-                                <div style={{ flex: 1, minWidth: 160 }}>
-                                    <label style={filterLabelStyle}>Session Name</label>
-                                    <input className="input" placeholder="e.g. Push Day, Legs, Upper Body…"
-                                        value={activeDay.label}
-                                        onChange={e => updateDay(activeDayId, 'label', e.target.value)}
-                                        style={{ fontSize: 'var(--text-sm)' }} />
-                                </div>
-                            </div>
 
-                            {/* Exercises empty state */}
-                            {activeDay.exercises.length === 0 ? (
-                                <div style={{ textAlign: 'center', padding: 'var(--space-10)', color: 'var(--text-muted)', border: '2px dashed var(--border)', borderRadius: 'var(--radius-lg)', fontSize: 'var(--text-sm)' }}>
-                                    <Dumbbell size={24} style={{ margin: '0 auto 8px', opacity: 0.25 }} />
-                                    Click <strong>+</strong> on any exercise in the library to add it here.
-                                </div>
-                            ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
-                                    {activeDay.exercises.map((ex, exIdx) => {
-                                        const ec = EQUIP_COLORS[ex.equipment] ?? EQUIP_COLORS['None']
-                                        // grid cols: # | [time or reps] | [weight?] | del
-                                        const gridCols = ex.isTimeBased
-                                            ? '28px 1fr 28px'
-                                            : ex.showWeight
-                                                ? '28px 1fr 1fr 28px'
-                                                : '28px 1fr 28px'
+                                {activeDay.exercises.length === 0 ? (
+                                    <EmptyState
+                                        variant="dashed"
+                                        compact
+                                        icon={<Dumbbell size={24} />}
+                                        description="Click + on any exercise in the library to add it here."
+                                    />
+                                ) : (
+                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                                        {activeDay.exercises.map((ex, exIdx) => {
+                                            const ec = EQUIP_COLORS[ex.equipment] ?? EQUIP_COLORS['None']
+                                            const gridCols = ex.isTimeBased
+                                                ? '28px 1fr 28px'
+                                                : ex.showWeight
+                                                    ? '28px 1fr 1fr 28px'
+                                                    : '28px 1fr 28px'
 
-                                        return (
-                                            <div key={ex.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', overflow: 'hidden' }}>
-                                                {/* Exercise header */}
-                                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)' }}>
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                                                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 700, minWidth: 24 }}>#{exIdx + 1}</span>
-                                                        <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{ex.name}</span>
-                                                        <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: ec.bg, color: ec.text }}>{ex.equipment}</span>
-                                                        <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: ex.isTimeBased ? '#064e3b' : ex.type === 'Compound' ? '#1e3a5f' : '#3b1d60', color: '#fff' }}>
-                                                            {ex.isTimeBased ? '⏱ Timed' : ex.type}
-                                                        </span>
-                                                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{ex.muscle}</span>
-                                                    </div>
-                                                    <button onClick={() => removeExercise(ex.id)}
-                                                        style={{ background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: 4, display: 'flex' }}>
-                                                        <Trash2 size={15} />
-                                                    </button>
-                                                </div>
-
-                                                {/* Set table */}
-                                                <div style={{ padding: '10px 14px' }}>
-                                                    {/* Table header */}
-                                                    <div style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 8, marginBottom: 6 }}>
-                                                        <span style={thStyle}>Set</span>
-                                                        {ex.isTimeBased ? <span style={thStyle}>Time (s)</span> : <span style={thStyle}>Reps</span>}
-                                                        {ex.showWeight && !ex.isTimeBased && <span style={thStyle}>Weight (kg)</span>}
-                                                        <span />
-                                                    </div>
-
-                                                    {/* Set rows */}
-                                                    {ex.sets.map((set, si) => (
-                                                        <div key={set.id} style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 8, marginBottom: 6, alignItems: 'center' }}>
-                                                            <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center', paddingTop: 6 }}>{si + 1}</span>
-
-                                                            {ex.isTimeBased ? (
-                                                                <input type="number" className="input" style={setInputStyle}
-                                                                    value={set.duration ?? 30} min={5}
-                                                                    onChange={e => updateSet(ex.id, set.id, 'duration', e.target.value)} />
-                                                            ) : (
-                                                                <input type="number" className="input" style={setInputStyle}
-                                                                    value={set.reps ?? 10} min={1}
-                                                                    onChange={e => updateSet(ex.id, set.id, 'reps', e.target.value)} />
-                                                            )}
-
-                                                            {ex.showWeight && !ex.isTimeBased && (
-                                                                <input type="text" className="input" style={setInputStyle}
-                                                                    value={set.weight ?? ''} placeholder="kg"
-                                                                    onChange={e => updateSet(ex.id, set.id, 'weight', e.target.value)} />
-                                                            )}
-
-                                                            <button
-                                                                onClick={() => removeSet(ex.id, set.id)}
-                                                                disabled={ex.sets.length <= 1}
-                                                                style={{ background: 'none', border: 'none', color: ex.sets.length <= 1 ? 'var(--border)' : 'var(--danger)', cursor: ex.sets.length <= 1 ? 'default' : 'pointer', display: 'flex', justifyContent: 'center', padding: 0 }}
-                                                            >
-                                                                <Minus size={14} />
-                                                            </button>
+                                            return (
+                                                <div key={ex.id} data-ex-id={ex.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', overflow: 'hidden' }}>
+                                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)' }}>
+                                                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                                                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 700, minWidth: 24 }}>#{exIdx + 1}</span>
+                                                            <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{ex.name}</span>
+                                                            <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: ec.bg, color: ec.text }}>{ex.equipment}</span>
+                                                            <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 7px', borderRadius: 4, background: ex.isTimeBased ? '#064e3b' : ex.type === 'Compound' ? '#1e3a5f' : '#3b1d60', color: '#fff' }}>
+                                                                {ex.isTimeBased ? '⏱ Timed' : ex.type}
+                                                            </span>
+                                                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{ex.muscle}</span>
                                                         </div>
-                                                    ))}
+                                                        <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => removeExercise(ex.id)}>
+                                                            <Trash2 size={15} />
+                                                        </button>
+                                                    </div>
 
-                                                    {/* Add Set button */}
-                                                    <button className="btn btn-secondary btn-sm" onClick={() => addSet(ex.id)}
-                                                        style={{ marginTop: 4, fontSize: 'var(--text-xs)' }}>
-                                                        <Plus size={13} /> Add Set
-                                                    </button>
+                                                    <div style={{ padding: '10px 14px' }}>
+                                                        <div style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 8, marginBottom: 6 }}>
+                                                            <span style={thStyle}>Set</span>
+                                                            {ex.isTimeBased ? <span style={thStyle}>Time (s)</span> : <span style={thStyle}>Reps</span>}
+                                                            {ex.showWeight && !ex.isTimeBased && <span style={thStyle}>Weight (kg)</span>}
+                                                            <span />
+                                                        </div>
+
+                                                        {ex.sets.map((set, si) => (
+                                                            <div key={set.id} style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 8, marginBottom: 6, alignItems: 'center' }}>
+                                                                <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center' }}>{si + 1}</span>
+
+                                                                {ex.isTimeBased ? (
+                                                                    <input type="number" className="input input-sm" style={{ textAlign: 'center' }}
+                                                                        value={set.duration ?? 30} min={5}
+                                                                        onChange={e => updateSet(ex.id, set.id, 'duration', e.target.value)} />
+                                                                ) : (
+                                                                    <input type="number" className="input input-sm" style={{ textAlign: 'center' }}
+                                                                        value={set.reps ?? 10} min={1}
+                                                                        onChange={e => updateSet(ex.id, set.id, 'reps', e.target.value)} />
+                                                                )}
+
+                                                                {ex.showWeight && !ex.isTimeBased && (
+                                                                    <input type="text" className="input input-sm" style={{ textAlign: 'center' }}
+                                                                        value={set.weight ?? ''} placeholder="kg"
+                                                                        onChange={e => updateSet(ex.id, set.id, 'weight', e.target.value)} />
+                                                                )}
+
+                                                                <button
+                                                                    onClick={() => removeSet(ex.id, set.id)}
+                                                                    disabled={ex.sets.length <= 1}
+                                                                    style={{ background: 'none', border: 'none', color: ex.sets.length <= 1 ? 'var(--border)' : 'var(--danger)', cursor: ex.sets.length <= 1 ? 'default' : 'pointer', display: 'flex', justifyContent: 'center', padding: 0 }}
+                                                                >
+                                                                    <Minus size={14} />
+                                                                </button>
+                                                            </div>
+                                                        ))}
+
+                                                        <button className="btn btn-secondary btn-sm" onClick={() => addSet(ex.id)} style={{ marginTop: 4 }}>
+                                                            <Plus size={13} /> Add Set
+                                                        </button>
+                                                    </div>
                                                 </div>
-                                            </div>
-                                        )
-                                    })}
-                                </div>
-                            )}
+                                            )
+                                        })}
+                                    </div>
+                                )}
 
-                            {/* Summary bar when exercises exist */}
-                            {activeDay.exercises.length > 0 && (
-                                <div style={{ marginTop: 'var(--space-4)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 'var(--space-3) var(--space-4)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                                    <span>{activeDay.exercises.length} exercise{activeDay.exercises.length !== 1 ? 's' : ''} · {activeDay.exercises.reduce((a, e) => a + e.sets.length, 0)} total sets</span>
-                                    <span>Program total: {days.length} day{days.length !== 1 ? 's' : ''} · {totalExercises} exercises</span>
-                                </div>
-                            )}
-                        </div>
-                    )}
-                    </div>{/* end scrollable content */}
-                </div>
+                                {activeDay.exercises.length > 0 && (
+                                    <div style={{ marginTop: 'var(--space-4)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 'var(--space-3) var(--space-4)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                                        <span>{activeDay.exercises.length} exercise{activeDay.exercises.length !== 1 ? 's' : ''} · {activeDay.exercises.reduce((a, e) => a + e.sets.length, 0)} total sets</span>
+                                        <span>Program total: {days.length} day{days.length !== 1 ? 's' : ''} · {totalExercises} exercises</span>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                    </div>
+                </Card>
             </div>
 
-            {/* ══ Saved Programs ══ */}
             {state.programs.length > 0 && (
-                <div style={{ marginTop: 'var(--space-8)' }}>
+                <div>
                     <h2 style={{ fontWeight: 700, fontSize: 'var(--text-lg)', marginBottom: 'var(--space-4)' }}>
                         Saved Programs
                     </h2>
@@ -563,8 +537,7 @@ export default function WorkoutBuilder() {
                         {state.programs.map(prog => {
                             const totalEx = prog.days.reduce((a, d) => a + d.exercises.length, 0)
                             return (
-                                <div key={prog.id} className="card" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', padding: 'var(--space-5)' }}>
-                                    {/* Header row */}
+                                <Card variant="interactive" key={prog.id} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
                                         <div style={{ width: 44, height: 44, borderRadius: 'var(--radius-md)', background: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                                             <Dumbbell size={20} color="#fff" />
@@ -576,7 +549,6 @@ export default function WorkoutBuilder() {
                                             </p>
                                         </div>
                                     </div>
-                                    {/* Day pills */}
                                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                                         {prog.days.map(day => (
                                             <span key={day.id} style={{ fontSize: 10, padding: '3px 9px', borderRadius: 999, background: 'var(--bg-input)', border: '1px solid var(--border)', fontWeight: 600, color: 'var(--text-secondary)' }}>
@@ -585,26 +557,27 @@ export default function WorkoutBuilder() {
                                             </span>
                                         ))}
                                     </div>
-                                    {/* Actions */}
                                     <div style={{ marginTop: 'auto', display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end', paddingTop: 'var(--space-3)', borderTop: '1px solid var(--border)' }}>
-                                        <button className="btn btn-secondary btn-sm"
-                                            onClick={() => { setViewingProgramId(prog.id); setViewingDayId(prog.days[0]?.id ?? null) }}>
+                                        <button
+                                            className="btn btn-secondary btn-sm"
+                                            onClick={() => { setViewingProgramId(prog.id); setViewingDayId(prog.days[0]?.id ?? null) }}
+                                        >
                                             <Eye size={13} /> View
                                         </button>
-                                        <button className="btn btn-sm"
-                                            style={{ color: 'var(--danger)', background: 'transparent', border: '1px solid var(--danger)' }}
-                                            onClick={() => dispatch({ type: 'DELETE_PROGRAM', payload: prog.id })}>
+                                        <button
+                                            className="btn btn-danger-outline btn-sm"
+                                            onClick={() => dispatch({ type: 'DELETE_PROGRAM', payload: prog.id })}
+                                        >
                                             <Trash2 size={13} />
                                         </button>
                                     </div>
-                                </div>
+                                </Card>
                             )
                         })}
                     </div>
                 </div>
             )}
 
-            {/* ══ View Program Modal ══ */}
             <Modal isOpen={!!viewingProgram} onClose={() => { setViewingProgramId(null); setViewingDayId(null) }} title={viewingProgram?.name ?? ''} className="modal-content--wide">
                 {viewingProgram && (() => {
                     const vProg = viewingProgram
@@ -612,8 +585,6 @@ export default function WorkoutBuilder() {
                     const activeViewDay = vProg.days.find(d => d.id === activeDayIdV) ?? vProg.days[0]
                     return (
                         <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-
-                            {/* ── Day-tab row (non-scrolling) ── */}
                             <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', paddingBottom: 'var(--space-3)', marginBottom: 'var(--space-3)', borderBottom: '1px solid var(--border)', flexShrink: 0 }}>
                                 {vProg.days.map(day => (
                                     <button key={day.id} onClick={() => setViewingDayId(day.id)}
@@ -632,21 +603,18 @@ export default function WorkoutBuilder() {
                                 ))}
                             </div>
 
-                            {/* ── Scrollable exercise list (fills remaining modal height) ── */}
                             {activeViewDay && (
                                 <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', paddingRight: 4 }}>
                                     {activeViewDay.exercises.length === 0 ? (
-                                        <p style={{ textAlign: 'center', color: 'var(--text-muted)', padding: 'var(--space-8)', fontSize: 'var(--text-sm)' }}>No exercises in this session.</p>
+                                        <EmptyState variant="plain" compact description="No exercises in this session." />
                                     ) : activeViewDay.exercises.map((ex, exIdx) => {
                                         const ec = EQUIP_COLORS[ex.equipment] ?? EQUIP_COLORS['None']
                                         const hasWeight = ex.showWeight && !ex.isTimeBased
-                                        // columns: set# | reps-or-time | [weight]
                                         const gridCols = ex.isTimeBased
                                             ? '36px 1fr'
                                             : hasWeight ? '36px 1fr 1fr' : '36px 1fr'
                                         return (
                                             <div key={`vex-${exIdx}`} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', overflow: 'hidden', flexShrink: 0 }}>
-                                                {/* Exercise header */}
                                                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', padding: '10px 16px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)' }}>
                                                     <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 700, minWidth: 24 }}>#{exIdx + 1}</span>
                                                     <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{ex.name}</span>
@@ -660,9 +628,7 @@ export default function WorkoutBuilder() {
                                                     </span>
                                                 </div>
 
-                                                {/* Set table */}
                                                 <div style={{ padding: '12px 16px' }}>
-                                                    {/* Column headers */}
                                                     <div style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 8, marginBottom: 8 }}>
                                                         <span style={thStyle}>SET</span>
                                                         {ex.isTimeBased
@@ -670,7 +636,6 @@ export default function WorkoutBuilder() {
                                                             : <span style={{ ...thStyle, textAlign: 'center' }}>REPS</span>}
                                                         {hasWeight && <span style={{ ...thStyle, textAlign: 'center' }}>WEIGHT (KG)</span>}
                                                     </div>
-                                                    {/* Set rows — one per actual set */}
                                                     {ex.sets.map((set, si) => (
                                                         <div key={`vex${exIdx}-s${si}`} style={{ display: 'grid', gridTemplateColumns: gridCols, gap: 8, marginBottom: 6, alignItems: 'center' }}>
                                                             <span style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--text-muted)', textAlign: 'center' }}>{si + 1}</span>
@@ -689,7 +654,6 @@ export default function WorkoutBuilder() {
                                         )
                                     })}
 
-                                    {/* Summary footer */}
                                     <div style={{ flexShrink: 0, marginTop: 'var(--space-1)', padding: 'var(--space-3) var(--space-4)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)', display: 'flex', justifyContent: 'space-between' }}>
                                         <span>{activeViewDay.exercises.length} exercise{activeViewDay.exercises.length !== 1 ? 's' : ''} · {activeViewDay.exercises.reduce((a, e) => a + e.sets.length, 0)} total sets</span>
                                         <span>{vProg.days.length} day{vProg.days.length !== 1 ? 's' : ''}/week · {vProg.days.reduce((a, d) => a + d.exercises.length, 0)} total exercises</span>
@@ -700,19 +664,11 @@ export default function WorkoutBuilder() {
                     )
                 })()}
             </Modal>
-        </div>
+        </PageContainer>
     )
 }
 
-// ── Shared micro-styles ────────────────────────────────────────────────────────
-const filterLabelStyle = {
-    fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase',
-    fontWeight: 700, letterSpacing: '0.06em', display: 'block', marginBottom: 4,
-}
 const thStyle = {
     fontSize: 10, color: 'var(--text-muted)', textTransform: 'uppercase',
     fontWeight: 700, letterSpacing: '0.05em',
-}
-const setInputStyle = {
-    padding: 'var(--space-2)', fontSize: 'var(--text-sm)', textAlign: 'center',
 }

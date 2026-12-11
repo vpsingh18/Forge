@@ -1,0 +1,93 @@
+# Handover Notes — UI & Layout Unification
+
+**Author:** Arjun  
+**Branch:** `forgev1.1_ui-polish` (synced with `main` at `3c50fe3`)  
+**Date:** 2026-12-07
+
+> **Note for AI Agents & Contributors:**  
+> Please read [GEMINI.md](./GEMINI.md) alongside this file before adding or modifying pages in `owner`, `trainer`, or `member`. All three role modules now share a single layout wrapper and UI component library in `src/layouts/` and `src/components/ui/`.
+
+---
+
+## 1. What Changed (Summary)
+
+1. **Pulled latest `main` into the branch** (`3598b16`..`3c50fe3`, including Supabase auth/DB integration, member auto-provisioning, forced password reset, and topbar sync updates).
+2. **Built a shared layout & UI component library** (`src/layouts/` and `src/components/ui/`) to eliminate duplicate headers, forms, tables, cards, avatars, empty states, and cross-module CSS leakage across `owner`, `trainer`, and `member`.
+3. **Migrated all role pages & shared profile** (`src/pages/owner/*`, `src/pages/trainer/*`, `src/pages/member/*`, and `src/pages/UserProfile.jsx`) onto the shared components.
+4. **Replaced all native `<select>` dropdowns globally** with a custom Forge-themed `<Select />` component (`src/components/ui/Select.jsx`) that blends with `.input`, properly insets the chevron arrow, portals above `overflow: hidden` containers while inheriting the active role theme, and opens upward or downward based on viewport space.
+5. **Expanded narrow member & profile pages** (`BookSessions.jsx`, `Profile.jsx`, and `UserProfile.jsx`) to full workspace width so there is no empty trailing space on the right.
+6. **Redesigned `DietBuilder` visual hierarchy** (`src/pages/trainer/DietBuilder.jsx` & `DietBuilder.css`) to clearly separate the top 3 configuration/macro telemetry/quick-add cards from the meal plan schedule cards below.
+7. **Cleaned up obsolete & conflicting CSS**: removed `src/pages/owner/Revenue.css` and `src/pages/owner/Trainers.css`, removed `.btn-danger !important` overrides and cross-module leaks from `Members.css`, and stripped dead/duplicate `.od-*`, `.md-*`, `.td-*`, `.crud-*`, `.rev-*`, `.member-avatar`, and `.members-title` selectors.
+
+---
+
+## 2. New Shared Files & Components
+
+### Layout Wrapper
+- `src/layouts/PageContainer.jsx` & `PageContainer.css`
+  - Variants: `default` (full width), `narrow` (`max-width: 880px`), `fullHeight` (for chat views like `Messages.jsx`).
+  - Manages `animate-fade-in-up`, `flex-direction: column`, and `gap: var(--space-6)` uniformly.
+
+### Reusable UI Components (`src/components/ui/index.js`)
+- **`PageHeader`** (`PageHeader.jsx`): Standardizes two-tone uppercase `<h1>` (`title` + gradient `accentTitle`), stacked `subtitle`, and right-aligned `actions` (fixes broken `.page-header` flex alignment).
+- **`Card`** (`Card.jsx`, `Card.css`): Supports `variant="flat" | "interactive"`, `padding="default" | "compact" | "none"`, `accentPosition="none" | "top" | "left"`, `accentColor`, `title`, `subtitle`, `headerActions`, and `as` (e.g. `"form"` or `"button"`).
+- **`StatGrid`** (`StatGrid.jsx`): Responsive grid for `<StatCard />` that automatically sizes to 2, 3, or 4 columns (`grid-stats--2`, `grid-stats--3`, `grid-stats`) so 2- and 3-card pages don't leave empty trailing tracks.
+- **`DataTable`** (`DataTable.jsx`, `DataTable.css`): Semantic `<table>` with uniform `12px 14px` padding across all columns, `overflow-x: auto`, `stickyHeader`, `maxHeight`, column alignment (`left | center | right`), and built-in empty state.
+- **`FormField`, `FormGrid`, `FormActions`** (`Form.jsx`, `Form.css`): Unified form label, hint/error display, responsive 1/2/3-column grids, and consistent footer action alignment.
+- **`Select`** (`Select.jsx`, `Select.css`): Custom portal-based dropdown supporting `<option>` children or `options` array, `size="sm" | "md"`, `placeholder`, keyboard navigation, theme inheritance, and automatic up/down flip positioning.
+- **`ActionToolbar`** (`ActionToolbar.jsx`, `ActionToolbar.css`): Search bar + filter pills + right action slot.
+- **`Avatar`** (`Avatar.jsx`, `Avatar.css`): Sizes `sm | md | lg | xl`, shapes `circle | rounded`.
+- **`EmptyState`** (`EmptyState.jsx`, `EmptyState.css`): `card | dashed | plain` variants.
+- **`ProfileBanner`** (`ProfileBanner.jsx`, `ProfileBanner.css`): Shared identity card used by `src/pages/member/Profile.jsx` and `src/pages/UserProfile.jsx`.
+
+### Global Styles (`src/index.css`)
+- Added mobile `@media (max-width: 768px)` stacking for `.page-header`.
+- Added `.grid-stats--2` and `.grid-stats--3` with responsive breakpoints.
+- Added `.btn-danger-outline` and `.btn-danger-text` button classes.
+- Added fallback styling for any `select.input`.
+
+### UI Rules File (`GEMINI.md`)
+- Added `GEMINI.md` documenting UI & Layout Standards (shared layout wrapper, spacing scale, typography, form/table formatting, and no duplicated UI primitives inside role modules).
+
+---
+
+## 3. Module-by-Module Changes
+
+### Owner (`src/pages/owner/`)
+- Migrated `OwnerDashboard.jsx`, `Members.jsx`, `Trainers.jsx`, `Revenue.jsx`, `Renewals.jsx`, `Analytics.jsx`, `Schedule.jsx`, `Notifications.jsx`, `DataMigration.jsx`, and `Settings.jsx` to shared UI components and `<Select />`.
+- Cleaned `OwnerDashboard.css` and `Members.css`; added responsive `Settings.css` and `Notifications.css`; deleted `Revenue.css` and `Trainers.css`.
+- In `Notifications.jsx` / `Notifications.css`, matched the **Sent History** card height strictly to the **Compose Broadcast** card and enabled internal scrolling for the notification list.
+- Migrated `Revenue.jsx` and `Renewals.jsx` modals onto shared `src/components/Modal.jsx`.
+
+### Trainer (`src/pages/trainer/`)
+- Migrated `TrainerDashboard.jsx`, `Clients.jsx`, `WorkoutBuilder.jsx`, `DietBuilder.jsx`, `ProgressTracker.jsx`, `ProgressPhotos.jsx`, `Messages.jsx`, and `SessionBookingModal.jsx` to shared UI components and `<Select />`.
+- Cleaned `TrainerDashboard.css` and added responsive layout CSS in `WorkoutBuilder.css`, `DietBuilder.css`, `ProgressPhotos.css`, and `Messages.css`.
+- **`DietBuilder` redesign**:
+  - Top 3 controls live inside `.db-controls-panel` (`Plan Configuration & Macro Telemetry`):
+    1. *Client & Daily Targets* (`accentPosition="top"`)
+    2. *Live Macro Telemetry* (4 `.db-macro-tile` cards with progress bars)
+    3. *Quick Add Custom Food* (dashed `.db-quick-add-card`)
+  - Followed by a `Meal Plan Schedule` section header (`.db-meals-divider`) and left-accented meal cards.
+
+### Member & Shared Profile (`src/pages/member/` & `src/pages/UserProfile.jsx`)
+- Migrated `MemberDashboard.jsx`, `WorkoutLog.jsx`, `CaloriesBurnt.jsx`, `DietPlan.jsx`, `Attendance.jsx`, `BookSessions.jsx`, `Leaderboard.jsx`, `Messages.jsx`, `MyProgress.jsx`, `Challenges.jsx`, `Profile.jsx`, and `UserProfile.jsx`.
+- Fixed broken `.page-header` subtitle alignment in `WorkoutLog`, `CaloriesBurnt`, `Attendance`, `Leaderboard`, and `Messages` (and in Trainer's `Clients`, `WorkoutBuilder`, `ProgressTracker`, `ProgressPhotos`).
+- Expanded `BookSessions.jsx`, `Profile.jsx`, and `UserProfile.jsx` to full width (`<PageContainer>`).
+- Cleaned `MemberDashboard.css` and added responsive `DietPlan.css`.
+
+---
+
+## 4. Verification Run Before Commit
+
+- **Native `<select>` check**: `grep -rn "<select" src/` — 0 remaining native `<select>` elements.
+- **Legacy CSS check**: Zero remaining references to `.od-header`, `.od-title`, `.od-sub`, `.md-header`, `.td-header`, `.rev-table`, `.rev-fg`, `.rev-modal`, `.crud-*`, `.member-avatar`, `.members-title`, `Revenue.css`, or `Trainers.css`.
+- **Build**: `npm run build` passed (`2527 modules transformed`, 0 errors).
+- **ESLint**: `npx eslint` on all refactored/new files passed with **0 errors and 0 warnings** *(note: `src/context/AppContext.jsx`, `src/context/AuthContext.jsx`, and `src/pages/trainer/AttendanceModal.jsx` have pre-existing lint errors from earlier commits and were left untouched).*
+
+---
+
+## 5. Conventions for Future Development
+
+- Import layout & UI primitives from `src/layouts/PageContainer` and `src/components/ui` — do not duplicate headers, tables, forms, or cards inside individual role folders.
+- Always use `<Select>` from `src/components/ui` instead of raw `<select>`.
+- Keep `src/pages/trainer/AttendanceModal.jsx` untouched unless addressing its pre-existing `react-hooks/set-state-in-effect` lint error separately.

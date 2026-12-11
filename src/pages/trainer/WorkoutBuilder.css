@@ -1,0 +1,36 @@
+.wb-workspace {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: var(--space-6);
+    height: calc(100vh - 210px);
+}
+
+.wb-scroll-area {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-light) transparent;
+}
+
+.wb-scroll-area::-webkit-scrollbar {
+    display: block;
+    width: 6px;
+}
+
+.wb-scroll-area::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.wb-scroll-area::-webkit-scrollbar-thumb {
+    background: var(--border-light);
+    border-radius: var(--radius-full);
+}
+
+.wb-scroll-area::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+}
+
+@media (max-width: 960px) {
+    .wb-workspace {
+        grid-template-columns: 1fr;
+        height: auto;
+    }
+}

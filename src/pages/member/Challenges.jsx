@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { Flame, Trophy, CheckCircle2, Users, Zap } from 'lucide-react'
+import { Trophy, CheckCircle2, Users, Zap } from 'lucide-react'
 import { findCurrentMember } from '../../utils/helpers'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card } from '../../components/ui'
 
 const INITIAL_CHALLENGES = [
     {
@@ -100,28 +102,29 @@ export default function Challenges() {
     const joinedCount = challenges.filter(c => c.joined).length
 
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="page-header">
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>GYM</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>CHALLENGES</span>
-                    </h1>
-                    <p className="od-sub">Compete with fellow members, earn bonus points, and unlock badges</p>
-                </div>
-                <div className="page-header-actions">
+        <PageContainer>
+            <PageHeader
+                title="Gym"
+                accentTitle="Challenges"
+                subtitle="Compete with fellow members, earn bonus points, and unlock badges"
+                actions={
                     <span className="tag tag-warning font-mono">{joinedCount} Active · {memberData?.points || 0} pts</span>
-                </div>
-            </div>
+                }
+            />
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 'var(--space-5)' }}>
+            <div className="grid-3">
                 {challenges.map(ch => {
                     const current = getProgress(ch)
                     const pct = Math.min(100, Math.round((current / ch.target) * 100))
                     const completed = current >= ch.target
 
                     return (
-                        <div key={ch.id} className="card-flat" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 'var(--space-4)', borderTop: ch.joined ? '3px solid var(--accent)' : '3px solid transparent' }}>
+                        <Card
+                            key={ch.id}
+                            accentPosition="top"
+                            accentColor={ch.joined ? 'var(--accent)' : 'transparent'}
+                            style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: 'var(--space-4)' }}
+                        >
                             <div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
                                     <span className="tag tag-info">{ch.badge}</span>
@@ -144,7 +147,7 @@ export default function Challenges() {
                                 </div>
 
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <div style={{ display: 'flex', gap: 12, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                                    <div style={{ display: 'flex', gap: 'var(--space-3)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
                                         <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Trophy size={13} color="var(--accent)" /> +{ch.rewardPoints} pts</span>
                                         <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Users size={13} /> {ch.participants}</span>
                                     </div>
@@ -163,10 +166,10 @@ export default function Challenges() {
                                     )}
                                 </div>
                             </div>
-                        </div>
+                        </Card>
                     )
                 })}
             </div>
-        </div>
+        </PageContainer>
     )
 }

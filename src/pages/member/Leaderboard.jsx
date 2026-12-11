@@ -1,6 +1,8 @@
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { findCurrentMember } from '../../utils/helpers'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, Avatar } from '../../components/ui'
 
 export default function Leaderboard() {
     const { state } = useApp()
@@ -19,23 +21,31 @@ export default function Leaderboard() {
     }
 
     return (
-        <div className="animate-fade-in-up">
-            <div className="page-header">
-                <h1>Leaderboard</h1>
-                <p>Top members ranked by points this month</p>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Gym"
+                accentTitle="Leaderboard"
+                subtitle="Top members ranked by points this month"
+            />
 
-            {/* Top 3 Podium */}
-            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: 'var(--space-4)', marginBottom: 'var(--space-8)' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'flex-end', gap: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
                 {[ranked[1], ranked[0], ranked[2]].filter(Boolean).map((m) => {
                     const style = RANK_STYLE[m.rank] || {}
                     const heights = { 1: 120, 2: 90, 3: 70 }
                     return (
                         <div key={m.id} style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
                             <div style={{ fontSize: '1.5rem', marginBottom: 'var(--space-2)' }}>{style.emoji}</div>
-                            <div style={{ width: 48, height: 48, borderRadius: '50%', background: style.bg || 'var(--bg-card)', color: style.color || 'var(--text-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 'var(--text-sm)', marginBottom: 'var(--space-2)' }}>
-                                {m.name.split(' ').map(n => n[0]).join('')}
-                            </div>
+                            <Avatar
+                                name={m.name}
+                                size="md"
+                                style={{
+                                    width: 48,
+                                    height: 48,
+                                    background: style.bg || 'var(--bg-card)',
+                                    color: style.color || 'var(--text-primary)',
+                                    marginBottom: 'var(--space-2)',
+                                }}
+                            />
                             <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{m.name.split(' ')[0]}</p>
                             <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--accent)', fontWeight: 700 }}>{m.points}pts</p>
                             <div style={{ width: 80, height: heights[m.rank] || 60, background: m.rank === 1 ? 'var(--gradient-accent)' : 'var(--bg-card)', marginTop: 'var(--space-2)', borderRadius: '8px 8px 0 0', border: '1px solid var(--border)' }} />
@@ -44,8 +54,7 @@ export default function Leaderboard() {
                 })}
             </div>
 
-            {/* Full Rankings */}
-            <div className="card-flat">
+            <Card>
                 {ranked.map((m) => {
                     const isCurrentUser = m.id === memberData?.id || m.profileId === user?.id || m.id === (user?.id || 'member-1')
                     return (
@@ -53,9 +62,7 @@ export default function Leaderboard() {
                             <div style={{ width: 32, textAlign: 'center', fontFamily: 'var(--font-mono)', fontWeight: 700, color: m.rank <= 3 ? '#F59E0B' : 'var(--text-muted)', fontSize: m.rank <= 3 ? 'var(--text-lg)' : 'var(--text-base)' }}>
                                 {m.rank <= 3 ? RANK_STYLE[m.rank].emoji : `#${m.rank}`}
                             </div>
-                            <div style={{ width: 36, height: 36, borderRadius: '50%', background: 'var(--gradient-accent)', color: '#000', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, fontSize: 'var(--text-xs)', flexShrink: 0 }}>
-                                {m.name.split(' ').map(n => n[0]).join('')}
-                            </div>
+                            <Avatar name={m.name} size="sm" />
                             <div style={{ flex: 1 }}>
                                 <p style={{ fontWeight: isCurrentUser ? 700 : 600, fontSize: 'var(--text-sm)' }}>{m.name} {isCurrentUser && <span style={{ color: 'var(--accent)', fontSize: 'var(--text-xs)' }}>← You</span>}</p>
                                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>🔥 {m.streak} streak · {m.totalWorkouts} workouts</p>
@@ -70,7 +77,7 @@ export default function Leaderboard() {
                         </div>
                     )
                 })}
-            </div>
-        </div>
+            </Card>
+        </PageContainer>
     )
 }

@@ -2,7 +2,10 @@ import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { findCurrentTrainer } from '../../utils/helpers'
-import { Plus, Trash2, Save, UtensilsCrossed, CheckCircle2, Flame } from 'lucide-react'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, FormField, Select } from '../../components/ui'
+import { Plus, Trash2, Save, UtensilsCrossed, CheckCircle2, Flame, Target, Sparkles } from 'lucide-react'
+import './DietBuilder.css'
 
 const FOOD_PRESETS = [
     { name: 'Oats with Milk', qty: '100g', calories: 380, protein: 14, carbs: 62, fat: 8 },
@@ -153,193 +156,234 @@ export default function DietBuilder() {
     }
 
     const selectedClient = ptClients.find(c => c.id === selectedMemberId)
+    const totalFoodItems = meals.reduce((sum, m) => sum + m.items.length, 0)
 
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="page-header">
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>DIET</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>BUILDER</span>
-                    </h1>
-                    <p className="od-sub">Create and assign personalised meal plans for PT clients</p>
-                </div>
-                <div className="page-header-actions" style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                    {savedToast && (
-                        <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <CheckCircle2 size={14} /> Assigned to {selectedClient?.name}
-                        </span>
+        <PageContainer>
+            <PageHeader
+                title="Diet"
+                accentTitle="Builder"
+                subtitle="Create and assign personalised meal plans for PT clients"
+                actions={
+                    <>
+                        {savedToast && (
+                            <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <CheckCircle2 size={14} /> Assigned to {selectedClient?.name}
+                            </span>
+                        )}
+                        <button className="btn btn-primary btn-sm" onClick={handleSavePlan}>
+                            <Save size={15} /> Assign Diet Chart
+                        </button>
+                    </>
+                }
+            />
+
+            {/* ══ Setup, Targets & Quick-Add Controls Panel ══ */}
+            <section className="db-controls-panel" aria-label="Diet Builder Controls">
+                <div className="db-controls-label">
+                    <span>Plan Configuration &amp; Macro Telemetry</span>
+                    {selectedClient && (
+                        <span className="tag tag-info">{selectedClient.name} · {selectedClient.goal}</span>
                     )}
-                    <button className="btn btn-primary btn-sm" onClick={handleSavePlan}>
-                        <Save size={15} /> Assign Diet Chart
-                    </button>
                 </div>
-            </div>
 
-            {/* Client & Macro Targets */}
-            <div className="card-flat db-targets-grid">
-                <div className="rev-fg">
-                    <label className="rev-fg-label">PT Client</label>
-                    <select className="input" value={selectedMemberId} onChange={e => setSelectedMemberId(e.target.value)}>
-                        {ptClients.map(c => (
-                            <option key={c.id} value={c.id}>{c.name} ({c.goal})</option>
+                {/* 1. Client & Macro Targets */}
+                <Card
+                    accentPosition="top"
+                    accentColor="var(--accent)"
+                    title={
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                            <Target size={16} color="var(--accent)" /> Client &amp; Daily Targets
+                        </span>
+                    }
+                    subtitle="Select client and adjust calorie/macro goals"
+                >
+                    <div className="db-targets-grid">
+                        <FormField label="PT Client">
+                            <Select value={selectedMemberId} onChange={e => setSelectedMemberId(e.target.value)}>
+                                {ptClients.map(c => (
+                                    <option key={c.id} value={c.id}>{c.name} ({c.goal})</option>
+                                ))}
+                            </Select>
+                        </FormField>
+                        {[
+                            { key: 'calories', label: 'Target kcal' },
+                            { key: 'protein', label: 'Protein (g)' },
+                            { key: 'carbs', label: 'Carbs (g)' },
+                            { key: 'fat', label: 'Fat (g)' },
+                        ].map(({ key, label }) => (
+                            <FormField key={key} label={label}>
+                                <input
+                                    className="input font-mono"
+                                    type="number"
+                                    value={targets[key]}
+                                    onChange={e => setTargets(prev => ({ ...prev, [key]: e.target.value }))}
+                                />
+                            </FormField>
                         ))}
-                    </select>
-                </div>
-                {[
-                    { key: 'calories', label: 'Target kcal' },
-                    { key: 'protein', label: 'Protein (g)' },
-                    { key: 'carbs', label: 'Carbs (g)' },
-                    { key: 'fat', label: 'Fat (g)' },
-                ].map(({ key, label }) => (
-                    <div key={key} className="rev-fg">
-                        <label className="rev-fg-label">{label}</label>
-                        <input
-                            className="input font-mono"
-                            type="number"
-                            value={targets[key]}
-                            onChange={e => setTargets(prev => ({ ...prev, [key]: e.target.value }))}
-                        />
                     </div>
-                ))}
-            </div>
+                </Card>
 
-            {/* Live Macro Summary */}
-            <div className="card-flat grid-stats" style={{ textAlign: 'center' }}>
-                {[
-                    { label: 'Planned Calories', actual: totals.calories, target: targets.calories, unit: 'kcal', color: 'var(--accent)' },
-                    { label: 'Protein', actual: totals.protein, target: targets.protein, unit: 'g', color: 'var(--success)' },
-                    { label: 'Carbs', actual: totals.carbs, target: targets.carbs, unit: 'g', color: 'var(--info)' },
-                    { label: 'Fat', actual: totals.fat, target: targets.fat, unit: 'g', color: 'var(--danger)' },
-                ].map(m => (
-                    <div key={m.label}>
-                        <div className="font-mono" style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, color: m.color }}>
-                            {m.actual}<span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>/{m.target}{m.unit}</span>
-                        </div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>{m.label}</div>
+                {/* 2. Live Macro Telemetry Tiles */}
+                <div className="db-macro-grid">
+                    {[
+                        { label: 'Planned Calories', actual: totals.calories, target: Number(targets.calories) || 0, unit: 'kcal', color: 'var(--accent)' },
+                        { label: 'Protein', actual: totals.protein, target: Number(targets.protein) || 0, unit: 'g', color: 'var(--success)' },
+                        { label: 'Carbs', actual: totals.carbs, target: Number(targets.carbs) || 0, unit: 'g', color: 'var(--info)' },
+                        { label: 'Fat', actual: totals.fat, target: Number(targets.fat) || 0, unit: 'g', color: 'var(--danger)' },
+                    ].map(m => {
+                        const pct = m.target > 0 ? Math.min(100, Math.round((m.actual / m.target) * 100)) : 0
+                        return (
+                            <div key={m.label} className="db-macro-tile">
+                                <div className="db-macro-tile-head">
+                                    <span>{m.label}</span>
+                                    <span style={{ color: m.color }}>{pct}%</span>
+                                </div>
+                                <div className="font-mono" style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, color: m.color, lineHeight: 1.1 }}>
+                                    {m.actual}
+                                    <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 600 }}>
+                                        /{m.target}{m.unit}
+                                    </span>
+                                </div>
+                                <div className="db-macro-bar">
+                                    <div className="db-macro-bar-fill" style={{ width: `${pct}%`, background: m.color }} />
+                                </div>
+                            </div>
+                        )
+                    })}
+                </div>
+
+                {/* 3. Quick Add Custom Food */}
+                <Card
+                    as="form"
+                    onSubmit={handleAddCustom}
+                    className="db-quick-add-card"
+                    title={
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
+                            <Sparkles size={15} color="var(--accent)" /> Quick Add Custom Food
+                        </span>
+                    }
+                    headerActions={<span className="tag" style={{ background: 'var(--bg-input)', color: 'var(--text-muted)' }}>Custom Entry</span>}
+                >
+                    <div className="db-quick-add-grid">
+                        <FormField label="Add to Meal">
+                            <Select value={customFood.mealId} onChange={e => setCustomFood(p => ({ ...p, mealId: e.target.value }))}>
+                                {meals.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                            </Select>
+                        </FormField>
+                        <FormField label="Food Item">
+                            <input className="input" placeholder="e.g. Greek Yogurt" value={customFood.name} onChange={e => setCustomFood(p => ({ ...p, name: e.target.value }))} />
+                        </FormField>
+                        <FormField label="Qty">
+                            <input className="input" placeholder="150g" value={customFood.qty} onChange={e => setCustomFood(p => ({ ...p, qty: e.target.value }))} />
+                        </FormField>
+                        <FormField label="kcal">
+                            <input className="input font-mono" type="number" placeholder="120" value={customFood.calories} onChange={e => setCustomFood(p => ({ ...p, calories: e.target.value }))} />
+                        </FormField>
+                        <FormField label="P (g)">
+                            <input className="input font-mono" type="number" placeholder="15" value={customFood.protein} onChange={e => setCustomFood(p => ({ ...p, protein: e.target.value }))} />
+                        </FormField>
+                        <FormField label="C (g)">
+                            <input className="input font-mono" type="number" placeholder="8" value={customFood.carbs} onChange={e => setCustomFood(p => ({ ...p, carbs: e.target.value }))} />
+                        </FormField>
+                        <FormField label="F (g)">
+                            <input className="input font-mono" type="number" placeholder="2" value={customFood.fat} onChange={e => setCustomFood(p => ({ ...p, fat: e.target.value }))} />
+                        </FormField>
+                        <button type="submit" className="btn btn-primary">
+                            <Plus size={15} /> Add
+                        </button>
                     </div>
-                ))}
-            </div>
+                </Card>
+            </section>
 
-            {/* Quick Add Custom Food */}
-            <form className="card-flat db-custom-food-grid" onSubmit={handleAddCustom}>
-                <div className="rev-fg">
-                    <label className="rev-fg-label">Add to Meal</label>
-                    <select className="input" value={customFood.mealId} onChange={e => setCustomFood(p => ({ ...p, mealId: e.target.value }))}>
-                        {meals.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-                    </select>
+            {/* ══ Built Diet Plan Meals Section ══ */}
+            <div className="db-meals-divider">
+                <div className="db-meals-heading">
+                    <h2>Meal Plan Schedule</h2>
+                    <span className="tag tag-info">{meals.length} slots · {totalFoodItems} items</span>
                 </div>
-                <div className="rev-fg">
-                    <label className="rev-fg-label">Food Item</label>
-                    <input className="input" placeholder="e.g. Greek Yogurt" value={customFood.name} onChange={e => setCustomFood(p => ({ ...p, name: e.target.value }))} />
-                </div>
-                <div className="rev-fg">
-                    <label className="rev-fg-label">Qty</label>
-                    <input className="input" placeholder="150g" value={customFood.qty} onChange={e => setCustomFood(p => ({ ...p, qty: e.target.value }))} />
-                </div>
-                <div className="rev-fg">
-                    <label className="rev-fg-label">kcal</label>
-                    <input className="input font-mono" type="number" placeholder="120" value={customFood.calories} onChange={e => setCustomFood(p => ({ ...p, calories: e.target.value }))} />
-                </div>
-                <div className="rev-fg">
-                    <label className="rev-fg-label">P (g)</label>
-                    <input className="input font-mono" type="number" placeholder="15" value={customFood.protein} onChange={e => setCustomFood(p => ({ ...p, protein: e.target.value }))} />
-                </div>
-                <div className="rev-fg">
-                    <label className="rev-fg-label">C (g)</label>
-                    <input className="input font-mono" type="number" placeholder="8" value={customFood.carbs} onChange={e => setCustomFood(p => ({ ...p, carbs: e.target.value }))} />
-                </div>
-                <div className="rev-fg">
-                    <label className="rev-fg-label">F (g)</label>
-                    <input className="input font-mono" type="number" placeholder="2" value={customFood.fat} onChange={e => setCustomFood(p => ({ ...p, fat: e.target.value }))} />
-                </div>
-                <button type="submit" className="btn btn-primary btn-sm" style={{ height: 40 }}>
-                    <Plus size={15} /> Add
+                <button type="button" className="btn btn-secondary btn-sm" onClick={addMealSlot}>
+                    <Plus size={14} /> Add Meal Slot
                 </button>
-            </form>
+            </div>
 
-            {/* Meal Slots */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                 {meals.map(meal => {
                     const mealCals = meal.items.reduce((s, it) => s + (Number(it.calories) || 0), 0)
                     return (
-                        <div key={meal.id} className="card-flat">
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)', flexWrap: 'wrap', gap: 10 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                    <UtensilsCrossed size={16} color="var(--accent)" />
+                        <Card key={meal.id} accentPosition="left" accentColor="var(--accent)">
+                            <div className="db-meal-header">
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                                    <div className="db-meal-icon">
+                                        <UtensilsCrossed size={16} />
+                                    </div>
                                     <input
-                                        className="input"
-                                        style={{ width: 170, fontWeight: 700, padding: '6px 10px' }}
+                                        className="input input-sm"
+                                        style={{ width: 170, fontWeight: 700 }}
                                         value={meal.name}
                                         onChange={e => setMeals(prev => prev.map(m => m.id === meal.id ? { ...m, name: e.target.value } : m))}
                                     />
                                     <input
-                                        className="input font-mono"
-                                        style={{ width: 110, fontSize: 'var(--text-xs)', padding: '6px 10px' }}
+                                        className="input input-sm font-mono"
+                                        style={{ width: 110 }}
                                         value={meal.time}
                                         onChange={e => setMeals(prev => prev.map(m => m.id === meal.id ? { ...m, time: e.target.value } : m))}
                                     />
                                 </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                    <span className="font-mono" style={{ color: 'var(--accent)', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
-                                        <Flame size={14} /> {mealCals} kcal
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                                    <span className="db-meal-cals-pill font-mono">
+                                        <Flame size={13} /> {mealCals} kcal · {meal.items.length} {meal.items.length === 1 ? 'item' : 'items'}
                                     </span>
-                                    <select
-                                        className="input"
-                                        style={{ width: 190, padding: '6px 10px', fontSize: 'var(--text-xs)' }}
+                                    <Select
+                                        size="sm"
+                                        style={{ width: 220 }}
+                                        placeholder="+ Quick add preset..."
                                         value=""
                                         onChange={e => {
                                             const preset = FOOD_PRESETS.find(f => f.name === e.target.value)
                                             if (preset) addPresetToMeal(meal.id, preset)
                                         }}
                                     >
-                                        <option value="">+ Quick add preset...</option>
                                         {FOOD_PRESETS.map(f => (
                                             <option key={f.name} value={f.name}>{f.name} ({f.calories} kcal)</option>
                                         ))}
-                                    </select>
+                                    </Select>
                                     {meals.length > 1 && (
-                                        <button className="btn btn-ghost btn-sm" onClick={() => removeMealSlot(meal.id)} title="Remove meal">
-                                            <Trash2 size={14} color="var(--danger)" />
+                                        <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => removeMealSlot(meal.id)} title="Remove meal">
+                                            <Trash2 size={14} />
                                         </button>
                                     )}
                                 </div>
                             </div>
 
                             {meal.items.length === 0 ? (
-                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', padding: 'var(--space-3) 0' }}>
+                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', padding: 'var(--space-2) 0' }}>
                                     No items yet — pick a preset food above or add a custom item.
                                 </p>
                             ) : (
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                     {meal.items.map((item, idx) => (
-                                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)' }}>
+                                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                                             <div>
                                                 <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{item.name}</span>
                                                 <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginLeft: 8 }}>{item.qty}</span>
                                             </div>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
                                                 <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
                                                     {item.calories} kcal · P:{item.protein}g C:{item.carbs}g F:{item.fat}g
                                                 </span>
-                                                <button className="btn btn-ghost btn-sm" onClick={() => removeItemFromMeal(meal.id, idx)}>
-                                                    <Trash2 size={13} color="var(--danger)" />
+                                                <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => removeItemFromMeal(meal.id, idx)}>
+                                                    <Trash2 size={13} />
                                                 </button>
                                             </div>
                                         </div>
                                     ))}
                                 </div>
                             )}
-                        </div>
+                        </Card>
                     )
                 })}
             </div>
-
-            <div>
-                <button className="btn btn-secondary btn-sm" onClick={addMealSlot}>
-                    <Plus size={14} /> Add Meal Slot
-                </button>
-            </div>
-        </div>
+        </PageContainer>
     )
 }
