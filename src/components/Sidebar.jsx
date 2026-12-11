@@ -5,8 +5,8 @@ import { getInitials, findCurrentMember, findCurrentTrainer } from '../utils/hel
 import {
     LayoutDashboard, Users, Dumbbell, UtensilsCrossed,
     TrendingUp, Bell, UserCircle, Trophy,
-    MessageSquare, CalendarCheck, Flame, ChevronLeft,
-    Target, ChartBar, Camera, Activity, CalendarDays, Key, MapPin, Database
+    MessageSquare, CalendarCheck, Flame,
+    ChartBar, Camera, Activity, CalendarDays, Key, Database, Settings
 } from 'lucide-react'
 import './Sidebar.css'
 
@@ -31,28 +31,29 @@ function buildMenuItems(role, state, user) {
             { path: '/owner/trainers', icon: Dumbbell, label: 'Trainers' },
             { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule' },
             { path: '/owner/notifications', icon: Bell, label: 'Notifications' },
-            { path: '/owner/migration', icon: Database, label: 'Data Migration' }
-            // To be added as part of future implementation
-            // { path: '/owner/facilities', icon: MapPin, label: 'Facilities' },
-
+            { path: '/owner/migration', icon: Database, label: 'Data Migration' },
+            { section: 'System' },
+            { path: '/owner/settings', icon: Settings, label: 'Settings' },
+            { path: '/owner/profile', icon: UserCircle, label: 'Profile' },
         ],
         trainer: [
             { path: '/trainer', icon: LayoutDashboard, label: 'Dashboard' },
             { path: '/trainer/clients', icon: Users, label: 'My Clients' },
             { path: '/trainer/workout-builder', icon: Dumbbell, label: 'Workout Plans' },
             { path: '/trainer/diet-builder', icon: UtensilsCrossed, label: 'Diet Charts' },
-            { path: '/trainer/progress', icon: TrendingUp, label: 'Progress Tracking' },
-            { path: '/trainer/photos', icon: Camera, label: 'Progress Photos' },
+            { path: '/trainer/progress', icon: TrendingUp, label: 'Progress' },
+            { path: '/trainer/photos', icon: Camera, label: 'Photos' },
             { path: '/trainer/messages', icon: MessageSquare, label: 'Messages', badge: myMsgCount > 0 ? String(myMsgCount) : undefined },
+            { path: '/trainer/profile', icon: UserCircle, label: 'Profile' },
         ],
         member: [
             { path: '/member', icon: LayoutDashboard, label: 'Dashboard' },
             { path: '/member/workout-log', icon: Dumbbell, label: 'Workouts' },
-            { path: '/member/calories', icon: Activity, label: 'Calories Burnt' },
+            { path: '/member/calories', icon: Activity, label: 'Calories' },
             { path: '/member/diet', icon: UtensilsCrossed, label: 'Diet Plan' },
-            { path: '/member/attendance', icon: CalendarCheck, label: 'Attendance & QR' },
-            { path: '/member/progress', icon: TrendingUp, label: 'My Progress' },
-            { path: '/member/book', icon: CalendarDays, label: 'Book Sessions' },
+            { path: '/member/attendance', icon: CalendarCheck, label: 'Attendance' },
+            { path: '/member/progress', icon: TrendingUp, label: 'Progress' },
+            { path: '/member/book', icon: CalendarDays, label: 'Book' },
             { path: '/member/leaderboard', icon: Trophy, label: 'Leaderboard', badgeText: 'LIVE', badgeType: 'danger' },
             { path: '/member/challenges', icon: Flame, label: 'Challenges' },
             { path: '/member/messages', icon: MessageSquare, label: 'Messages', badge: myMsgCount > 0 ? String(myMsgCount) : undefined },

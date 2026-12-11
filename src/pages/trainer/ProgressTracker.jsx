@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { TrendingUp, TrendingDown, Minus, ClipboardList, History, Save } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getInitials, generateUuid, findCurrentTrainer } from '../../utils/helpers'
+import { getInitials, generateUuid, findCurrentTrainer, computeMemberStatus } from '../../utils/helpers'
 import Modal from '../../components/Modal'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 
@@ -132,6 +132,7 @@ export default function ProgressTracker() {
                         const goalKey = mapGoalToEnum(client.goal)
                         const trend   = analyzeTrends(latest, prev, goalKey)
                         const meta    = GOAL_META[client.goal] ?? GOAL_META['General Fitness']
+                        const effectiveStatus = computeMemberStatus(client.expiryDate, client.status)
 
                         return (
                             <div className="card" key={client.id} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', padding: 'var(--space-5)', height: '100%' }}>
@@ -150,7 +151,7 @@ export default function ProgressTracker() {
                                         </div>
                                     </div>
                                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                        <span style={statusPill(client.status)}>{client.status}</span>
+                                        <span style={statusPill(effectiveStatus)}>{effectiveStatus}</span>
                                         <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 5 }}>
                                             {logs.length === 0 ? 'No check-ins' : `${logs.length} check-in${logs.length !== 1 ? 's' : ''}`}
                                         </div>

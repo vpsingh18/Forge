@@ -4,7 +4,7 @@ import { CalendarDays, CalendarCheck } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
-import { getInitials, generateUuid, findCurrentTrainer } from '../../utils/helpers'
+import { getInitials, generateUuid, findCurrentTrainer, computeMemberStatus } from '../../utils/helpers'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
 import './TrainerDashboard.css'
@@ -152,7 +152,7 @@ export default function TrainerDashboard() {
                         <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} />
                         <StatCard label="Today's Sessions" value={todaysSessions.length} trend="On track" trendVariant="success" trendDirection="none" sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} />
                         <StatCard label="Avg Client Rating" value={trainerData?.rating || '—'} trend="Top trainer" trendVariant="success" trendDirection="none" sub={`From ${clientCount} clients`} />
-                        <StatCard label="Client Retention" value={`${clientCount > 0 ? Math.round(myClients.filter(m => m.status === 'active').length / clientCount * 100) : 0}%`} trend={`${clientCount} total`} trendDirection="none" sub="Gym avg: 80%" />
+                        <StatCard label="Client Retention" value={`${clientCount > 0 ? Math.round(myClients.filter(m => computeMemberStatus(m.expiryDate, m.status) !== 'expired').length / clientCount * 100) : 0}%`} trend={`${clientCount} total`} trendDirection="none" sub="Gym avg: 80%" />
                     </div>
 
                     {/* Client Roster */}

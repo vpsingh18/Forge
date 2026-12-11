@@ -1,12 +1,26 @@
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { calculateCalories, findCurrentMember } from '../../utils/helpers'
+import { Search } from 'lucide-react'
 
 export default function WorkoutLog() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
+
     const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
+    const q = search.trim().toLowerCase()
+    const filteredWorkouts = q
+        ? workouts.filter(w =>
+            w.name?.toLowerCase().includes(q) ||
+            w.day?.toLowerCase().includes(q) ||
+            (w.exercises || []).some(ex => ex.name?.toLowerCase().includes(q))
+        )
+        : workouts
 
     const toggle = (workoutId, exerciseId) => {
         const workout = workouts.find(w => w.id === workoutId)
@@ -41,8 +55,23 @@ export default function WorkoutLog() {
             {workouts.length === 0 ? (
                 <div className="card-flat" style={{ textAlign: 'center', padding: 'var(--space-16)', color: 'var(--text-muted)' }}>No workout plans assigned yet. Ask your trainer!</div>
             ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                    {workouts.map(workout => {
+                <>
+                    <div className="card-flat" style={{ marginBottom: 'var(--space-5)', display: 'flex', alignItems: 'center', gap: 10 }}>
+                        <Search size={16} color="var(--text-muted)" />
+                        <input
+                            className="input"
+                            placeholder="Filter workouts by name, day, or exercise..."
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                        />
+                    </div>
+                    {filteredWorkouts.length === 0 ? (
+                        <div className="card-flat" style={{ textAlign: 'center', padding: 'var(--space-12)', color: 'var(--text-muted)' }}>
+                            No workouts match &ldquo;{search}&rdquo;.
+                        </div>
+                    ) : (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+                            {filteredWorkouts.map(workout => {
                         const done = workout.exercises.filter(e => e.completed).length
                         const total = workout.exercises.length
                         return (
@@ -83,7 +112,9 @@ export default function WorkoutLog() {
                             </div>
                         )
                     })}
-                </div>
+                        </div>
+                    )}
+                </>
             )}
         </div>
     )

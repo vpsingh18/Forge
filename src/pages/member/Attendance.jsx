@@ -2,13 +2,14 @@ import { useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import QRCode from '../../components/QRCode'
-import { findCurrentMember } from '../../utils/helpers'
+import { findCurrentMember, computeMemberStatus } from '../../utils/helpers'
 
 export default function Attendance() {
     const { state } = useApp()
     const { user } = useAuth()
     const memberData = findCurrentMember(state.members, user)
     const memberId = memberData?.id || user?.id || 'member-1'
+    const memberStatus = computeMemberStatus(memberData?.expiryDate, memberData?.status)
 
     const myRecords = useMemo(() => {
         return (state.clientAttendance || [])
@@ -37,8 +38,8 @@ export default function Attendance() {
                     <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
                         ID: {memberId}
                     </p>
-                    <span className={`tag ${memberData?.status === 'active' ? 'tag-success' : 'tag-warning'}`}>
-                        {memberData?.status === 'active' ? '✓ Active Member' : '⚠ Check Membership'}
+                    <span className={`tag ${memberStatus === 'active' ? 'tag-success' : memberStatus === 'expiring' ? 'tag-warning' : 'tag-danger'}`}>
+                        {memberStatus === 'active' ? '✓ Active Member' : memberStatus === 'expiring' ? '⚠ Expiring Soon' : '✕ Membership Expired'}
                     </span>
                 </div>
 

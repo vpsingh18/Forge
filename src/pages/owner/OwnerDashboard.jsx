@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, buildMonthlyRevenueSeries } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -24,10 +24,18 @@ export default function OwnerDashboard() {
     const expiringMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= 30)
     const overdueMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0 && daysUntil(m.expiryDate) >= -30)
 
-    const activeMembers = state.members.filter(m => m.status === 'active').length
+    const activeMembers = state.members.filter(m => computeMemberStatus(m.expiryDate, m.status) === 'active').length
     const expiringMembers = expiringMembersList.length
     const expiredMembers = overdueMembersList.length
-    const totalRevenue = state.members.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
+    const totalRevenue = (state.payments && state.payments.length > 0)
+        ? state.payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+        : state.members.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
+    const revenueTrendData = buildMonthlyRevenueSeries(
+        (state.payments && state.payments.length > 0)
+            ? state.payments
+            : state.members.map(m => ({ amount: m.amountPaid || 0, date: m.joinDate })),
+        7
+    )
     const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
     const ptMembers = state.members.filter(m => m.membershipType === 'pt').length
     const trainerCount = state.trainers.length
@@ -36,11 +44,14 @@ export default function OwnerDashboard() {
     const renewalsList = [...expiringMembersList, ...overdueMembersList]
         .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
         .slice(0, 5)
-        .map(m => ({
-            name: `${m.name.split(' ')[0]} ${m.name.split(' ').pop()[0]}.`,
-            plan: m.membershipType === 'pt' ? 'Premium' : 'Standard',
-            expires: formatDate(m.expiryDate)
-        }))
+        .map(m => {
+            const plan = resolveMemberPlan(m, state.settings)
+            return {
+                name: `${m.name.split(' ')[0]} ${m.name.split(' ').pop()[0]}.`,
+                plan: plan?.name || (m.membershipType === 'pt' ? 'Premium' : 'Standard'),
+                expires: formatDate(m.expiryDate)
+            }
+        })
 
     // Trainer performance from actual trainer data
     const trainerPerformance = state.trainers
@@ -148,9 +159,9 @@ export default function OwnerDashboard() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
 
                 {/* TOP ROW: Charts + Action Feed */}
-                <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: hasAlerts ? '1fr 300px' : '1fr', gap: 'var(--space-6)' }}>
+                <div className={`od-split-row ${hasAlerts ? 'od-split-row--with-side' : ''}`}>
                     {hasAlerts && (
-                        <div style={{ position: 'absolute', right: 'calc(300px + var(--space-6) / 2)', top: 0, bottom: renewalsList.length > 0 ? 'calc(-1 * var(--space-6))' : 0, width: 1, background: 'var(--border)', zIndex: 0 }} />
+                        <div className="od-split-divider" style={{ bottom: renewalsList.length > 0 ? 'calc(-1 * var(--space-6))' : 0 }} />
                     )}
                     <div className="grid-2" style={{ marginBottom: 0 }}>
                         <div className="card-flat" style={{ display: 'flex', flexDirection: 'column' }}>
@@ -160,10 +171,10 @@ export default function OwnerDashboard() {
                             </div>
                             {/* Increased Chart height taking advantage of removed banners */}
                             <ResponsiveContainer width="100%" height={260}>
-                                <LineChart data={analytics.revenue.breakdown}>
+                                <LineChart data={revenueTrendData}>
                                     <XAxis dataKey="month" tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} />
                                     <YAxis tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={v => `₹${v / 1000}k`} />
-                                    <Tooltip contentStyle={TooltipStyle} formatter={v => [formatCurrency(v), 'Revenue']} />
+                                    <Tooltip contentStyle={TooltipStyle} formatter={v => [formatCurrency(v, state.settings?.currency), 'Revenue']} />
                                     <Line type="monotone" dataKey="value" stroke="#F59E0B" strokeWidth={2.5} dot={{ fill: '#F59E0B', r: 4 }} />
                                 </LineChart>
                             </ResponsiveContainer>
@@ -219,16 +230,16 @@ export default function OwnerDashboard() {
                 </div>
 
                 {/* BOTTOM ROW: Quick Send + Renewals Due */}
-                <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: renewalsList.length > 0 ? '1fr 300px' : '1fr', gap: 'var(--space-6)' }}>
+                <div className={`od-split-row ${renewalsList.length > 0 ? 'od-split-row--with-side' : ''}`}>
                     {renewalsList.length > 0 && (
-                        <div style={{ position: 'absolute', right: 'calc(300px + var(--space-6) / 2)', top: 0, bottom: 0, width: 1, background: 'var(--border)', zIndex: 0 }} />
+                        <div className="od-split-divider" style={{ bottom: 0 }} />
                     )}
                     <div className="card-flat" style={{ marginBottom: 0 }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                             <h3 style={{ fontWeight: 700 }}>Quick Send Message</h3>
                             {quickSent && <span className="tag tag-success" style={{ fontSize: 11 }}>✓ Sent to members</span>}
                         </div>
-                        <div style={{ display: 'grid', gridTemplateColumns: '200px 1fr auto', gap: 'var(--space-4)', alignItems: 'end' }}>
+                        <div className="od-quick-send-grid">
                             <div>
                                 <label style={{ fontSize: 10, fontWeight: 800, color: 'var(--text-muted)', letterSpacing: '0.1em', textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>AUDIENCE</label>
                                 <select className="input" value={quickAudience} onChange={e => setQuickAudience(e.target.value)}>

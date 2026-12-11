@@ -1,16 +1,32 @@
 import { useState } from 'react'
-import { Save, Pencil, Dumbbell, ChevronDown, ChevronUp, CheckCircle2, Calendar } from 'lucide-react'
+import { useSearchParams, useNavigate } from 'react-router-dom'
+import { Save, Pencil, ChevronDown, ChevronUp, CheckCircle2, Calendar, Search, MessageSquare } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getInitials, formatDate, BADGES, findCurrentTrainer } from '../../utils/helpers'
+import { getInitials, BADGES, findCurrentTrainer, computeMemberStatus } from '../../utils/helpers'
 import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
 
 export default function Clients() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
+    const navigate = useNavigate()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
+    const [typeFilter, setTypeFilter] = useState('all')
+
     const trainerData = findCurrentTrainer(state.trainers, user)
     const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
+    const filteredClients = myClients.filter(c => {
+        const q = search.trim().toLowerCase()
+        const matchSearch = !q ||
+            c.name?.toLowerCase().includes(q) ||
+            c.email?.toLowerCase().includes(q) ||
+            c.goal?.toLowerCase().includes(q)
+        const matchType = typeFilter === 'all' || c.membershipType === typeFilter
+        return matchSearch && matchType
+    })
 
     // ── Body composition edit state ──
     const [editingClient, setEditingClient] = useState(null)
@@ -126,10 +142,45 @@ export default function Clients() {
                     No clients assigned yet.
                 </div>
             ) : (
-                /* ── Grid of box cards ── */
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 'var(--space-5)', alignItems: 'stretch' }}>
-                    {myClients.map(client => {
+                <>
+                    <div className="members-toolbar card-flat" style={{ marginBottom: 'var(--space-6)' }}>
+                        <div className="members-search">
+                            <Search size={16} />
+                            <input
+                                className="input"
+                                placeholder="Search clients by name, email, or goal..."
+                                value={search}
+                                onChange={e => setSearch(e.target.value)}
+                            />
+                        </div>
+                        <div className="members-filters">
+                            {[
+                                { id: 'all', label: 'All' },
+                                { id: 'pt', label: 'PT' },
+                                { id: 'regular', label: 'Regular' },
+                            ].map(f => (
+                                <button
+                                    key={f.id}
+                                    type="button"
+                                    className={`btn btn-sm ${typeFilter === f.id ? 'btn-primary' : 'btn-secondary'}`}
+                                    onClick={() => setTypeFilter(f.id)}
+                                >
+                                    {f.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
+                    {filteredClients.length === 0 ? (
+                        <div className="card-flat" style={{ textAlign: 'center', padding: 'var(--space-12)', color: 'var(--text-muted)' }}>
+                            No clients match your search.
+                        </div>
+                    ) : (
+                    /* ── Grid of box cards ── */
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--space-5)', alignItems: 'stretch' }}>
+                        {filteredClients.map(client => {
                         const assignedProg = state.programs.find(p => p.id === client.assignedProgramId)
+                        const effectiveStatus = computeMemberStatus(client.expiryDate, client.status)
 
                         return (
                             <div className="card" key={client.id} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', padding: 'var(--space-5)', height: '100%' }}>
@@ -157,7 +208,7 @@ export default function Clients() {
                                             </span>
                                         </div>
                                     </div>
-                                    <span style={statusBadgeStyle(client.status)}>{client.status}</span>
+                                    <span style={statusBadgeStyle(effectiveStatus)}>{effectiveStatus}</span>
                                 </div>
 
                                 {/* ── Age / Weight / Height ── */}
@@ -194,7 +245,10 @@ export default function Clients() {
                                 </div>
 
                                 {/* ── Actions — right aligned ── */}
-                                <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', paddingTop: 'var(--space-3)', borderTop: '1px solid var(--border)' }}>
+                                <div style={{ marginTop: 'auto', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: 'var(--space-2)', paddingTop: 'var(--space-3)', borderTop: '1px solid var(--border)', flexWrap: 'wrap' }}>
+                                    <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/trainer/messages?clientId=${encodeURIComponent(client.id)}`)} title="Message client">
+                                        <MessageSquare size={13} /> Chat
+                                    </button>
                                     <button className="btn btn-secondary btn-sm" onClick={() => openEdit(client)}>
                                         <Pencil size={13} /> Edit
                                     </button>
@@ -208,6 +262,8 @@ export default function Clients() {
                         )
                     })}
                 </div>
+                    )}
+                </>
             )}
 
             {/* ══ Body Composition Modal ══ */}
@@ -389,21 +445,6 @@ const fieldLabelStyle = {
     fontWeight: 600,
     textTransform: 'uppercase',
     letterSpacing: '0.05em',
-}
-
-const chipStyle = {
-    display: 'inline-flex', alignItems: 'center', gap: 4,
-    padding: '3px 10px', borderRadius: 'var(--radius-full)',
-    fontSize: 'var(--text-xs)', fontWeight: 600,
-    background: 'var(--bg-input)', border: '1px solid var(--border)',
-    color: 'var(--text-secondary)',
-}
-
-const actionBtnStyle = {
-    display: 'flex', alignItems: 'center', gap: 6,
-    background: 'none', border: 'none', cursor: 'pointer',
-    color: 'var(--text-secondary)', fontSize: 'var(--text-sm)',
-    fontWeight: 600, padding: 0,
 }
 
 function statusBadgeStyle(status) {

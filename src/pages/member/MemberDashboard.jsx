@@ -1,17 +1,20 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useNavigate, Link } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
-import { getInitials, formatDate, daysUntil, findCurrentMember } from '../../utils/helpers'
+import { getInitials, formatDate, daysUntil, findCurrentMember, computeMemberStatus } from '../../utils/helpers'
 import './MemberDashboard.css'
 
 const CALENDAR_DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
 
 export default function MemberDashboard() {
-    const { state } = useApp()
-    const { user } = useAuth()
+    const { state, refreshData } = useApp()
+    const { user, joinGymByCode, isSupabaseConfigured } = useAuth()
     const navigate = useNavigate()
+    const [joinCodeInput, setJoinCodeInput] = useState('')
+    const [joinError, setJoinError] = useState('')
+    const [joiningGym, setJoiningGym] = useState(false)
 
     // ── Get current member from state ──
     const memberData = findCurrentMember(state.members, user)
@@ -24,7 +27,7 @@ export default function MemberDashboard() {
     const memberWeight = memberData?.weight || 0
     const memberStreak = memberData?.streak || 0
     const memberPoints = memberData?.points || 0
-    const memberStatus = memberData?.status || 'active'
+    const memberStatus = computeMemberStatus(memberData?.expiryDate, memberData?.status)
     const expiryDate = memberData?.expiryDate || ''
     const daysLeft = expiryDate ? daysUntil(expiryDate) : 0
 
@@ -59,8 +62,45 @@ export default function MemberDashboard() {
     const myRank = leaderboard.find(l => l.isYou)
     const aboveRank = leaderboard.find(l => l.rank === (myRank?.rank || 0) - 1)
 
+    const handleJoinGym = async (e) => {
+        e.preventDefault()
+        setJoinError('')
+        setJoiningGym(true)
+        const { error } = await joinGymByCode(joinCodeInput)
+        setJoiningGym(false)
+        if (error) {
+            setJoinError(error)
+        } else {
+            setJoinCodeInput('')
+            refreshData?.({ silent: false })
+        }
+    }
+
     return (
         <div className="md animate-fade-in-up">
+            {isSupabaseConfigured && !user?.gymId && (
+                <form className="card-flat" onSubmit={handleJoinGym} style={{ marginBottom: 'var(--space-6)', borderLeft: '4px solid var(--accent)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+                    <div>
+                        <h3 style={{ fontWeight: 700, marginBottom: 4 }}>Connect to Your Gym</h3>
+                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+                            Enter the Gym Invite Code from your gym owner to access your workouts, diet plan, and leaderboard.
+                        </p>
+                        {joinError && <p style={{ fontSize: 11, color: 'var(--danger)', marginTop: 4 }}>{joinError}</p>}
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                        <input
+                            className="input font-mono"
+                            style={{ width: 170 }}
+                            placeholder="FORGE-XXXXXX"
+                            value={joinCodeInput}
+                            onChange={e => setJoinCodeInput(e.target.value.toUpperCase())}
+                        />
+                        <button type="submit" className="btn btn-primary btn-sm" disabled={joiningGym || !joinCodeInput.trim()}>
+                            {joiningGym ? 'Joining...' : 'Join Gym'}
+                        </button>
+                    </div>
+                </form>
+            )}
             {/* Header */}
             <div className="page-header">
                 <div>

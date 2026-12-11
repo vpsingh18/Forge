@@ -1,7 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, getInitials, formatDate, daysUntil, generateUuid } from '../../utils/helpers'
-import { membershipPlans } from '../../data/plans'
+import { formatCurrency, getInitials, formatDate, daysUntil, generateUuid, resolveMemberPlan, computeMemberStatus } from '../../utils/helpers'
 import { Bell } from 'lucide-react'
 
 export default function Renewals() {
@@ -35,7 +34,7 @@ export default function Renewals() {
     const totalOverdueAmount = overdue.reduce((s, m) => s + (m.amountPaid || 0), 0)
 
     const openReminderModal = (target) => {
-        const isOverdue = target === 'overdue' || target?.status === 'expired'
+        const isOverdue = target === 'overdue' || (typeof target === 'object' && computeMemberStatus(target?.expiryDate, target?.status) === 'expired')
         setReminderMessage(
             isOverdue
                 ? `Hi ${typeof target === 'object' ? target.name : '{name}'}, your gym membership at Forge Fitness is overdue. Please clear your dues to continue your fitness journey!`
@@ -145,7 +144,7 @@ export default function Renewals() {
                                             </div>
                                         </td>
                                         <td style={{ color: 'var(--text-muted)' }}>
-                                            {(membershipPlans.find(p => p.id === m.planId)?.name || (m.membershipType === 'pt' ? 'PT' : 'Standard'))} ({m.membershipType})
+                                            {(resolveMemberPlan(m, state.settings)?.name || m.plan || (m.membershipType === 'pt' ? 'PT' : 'Standard'))} ({m.membershipType})
                                         </td>
                                         <td style={{ fontFamily: 'var(--font-mono)' }}>{formatDate(m.expiryDate)}</td>
                                         <td>
@@ -153,7 +152,7 @@ export default function Renewals() {
                                                 {isOverdue ? `${Math.abs(d)} days` : `${d} days`}
                                             </span>
                                         </td>
-                                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{formatCurrency(m.amountPaid || 0)}</td>
+                                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{formatCurrency(m.amountPaid || 0, state.settings?.currency)}</td>
                                         <td>
                                             <button className="btn btn-secondary btn-sm" onClick={() => handleRemindSingle(m)}>Remind</button>
                                         </td>

@@ -177,7 +177,7 @@ export default function DietBuilder() {
             </div>
 
             {/* Client & Macro Targets */}
-            <div className="card-flat" style={{ display: 'grid', gridTemplateColumns: '1.4fr repeat(4, 1fr)', gap: 'var(--space-4)', alignItems: 'end' }}>
+            <div className="card-flat db-targets-grid">
                 <div className="rev-fg">
                     <label className="rev-fg-label">PT Client</label>
                     <select className="input" value={selectedMemberId} onChange={e => setSelectedMemberId(e.target.value)}>
@@ -205,7 +205,7 @@ export default function DietBuilder() {
             </div>
 
             {/* Live Macro Summary */}
-            <div className="card-flat" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-4)', textAlign: 'center' }}>
+            <div className="card-flat grid-stats" style={{ textAlign: 'center' }}>
                 {[
                     { label: 'Planned Calories', actual: totals.calories, target: targets.calories, unit: 'kcal', color: 'var(--accent)' },
                     { label: 'Protein', actual: totals.protein, target: targets.protein, unit: 'g', color: 'var(--success)' },
@@ -222,7 +222,7 @@ export default function DietBuilder() {
             </div>
 
             {/* Quick Add Custom Food */}
-            <form className="card-flat" onSubmit={handleAddCustom} style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.4fr 0.9fr 0.7fr 0.7fr 0.7fr 0.7fr auto', gap: 10, alignItems: 'end' }}>
+            <form className="card-flat db-custom-food-grid" onSubmit={handleAddCustom}>
                 <div className="rev-fg">
                     <label className="rev-fg-label">Add to Meal</label>
                     <select className="input" value={customFood.mealId} onChange={e => setCustomFood(p => ({ ...p, mealId: e.target.value }))}>

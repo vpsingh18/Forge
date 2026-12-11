@@ -233,6 +233,42 @@
     font-weight: 700;
 }
 
+.wb-layout {
+    display: grid;
+    grid-template-columns: 300px 1fr;
+    gap: var(--space-6);
+    height: calc(100vh - 210px);
+}
+
+.db-targets-grid {
+    display: grid;
+    grid-template-columns: 1.4fr repeat(4, 1fr);
+    gap: var(--space-4);
+    align-items: end;
+}
+
+.db-custom-food-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1.4fr 0.9fr 0.7fr 0.7fr 0.7fr 0.7fr auto;
+    gap: 10px;
+    align-items: end;
+}
+
+.split-pane-220 {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: var(--space-6);
+    align-items: start;
+}
+
+.split-pane-240 {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 240px 1fr;
+    gap: var(--space-4);
+}
+
 @media (max-width: 1200px) {
     .td-layout {
         grid-template-columns: 1fr;
@@ -243,6 +279,25 @@
         padding-left: 0;
         border-top: 1px solid var(--border);
         padding-top: var(--space-4);
+    }
+
+    .db-targets-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .db-custom-food-grid {
+        grid-template-columns: repeat(3, 1fr);
+    }
+}
+
+@media (max-width: 900px) {
+    .wb-layout {
+        grid-template-columns: 1fr;
+        height: auto;
+    }
+
+    .wb-layout > .card-flat {
+        max-height: 460px;
     }
 }
 
@@ -256,5 +311,12 @@
     .td-roster-header,
     .td-roster-row {
         grid-template-columns: 1fr 1fr;
+    }
+
+    .db-targets-grid,
+    .db-custom-food-grid,
+    .split-pane-220,
+    .split-pane-240 {
+        grid-template-columns: 1fr;
     }
 }

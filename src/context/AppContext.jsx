@@ -3,7 +3,7 @@ import { analytics } from '../data/analytics'
 import { useAuth } from './AuthContext'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { fetchAllData, subscribeToRealtimeChanges, db } from '../services/supabaseService'
-import { DEFAULT_GYM_SETTINGS, programToMemberWorkouts } from '../utils/helpers'
+import { DEFAULT_GYM_SETTINGS, programToMemberWorkouts, computeMemberStatus } from '../utils/helpers'
 
 const AppContext = createContext(null)
 
@@ -21,6 +21,7 @@ const initialState = {
     clientAttendance: [],
     notifications: [],
     messages: [],
+    payments: [],
     settings: DEFAULT_GYM_SETTINGS,
     leaderboard: [],
 }
@@ -32,20 +33,34 @@ function recomputeTrainerClients(trainers, members) {
     })
 }
 
+function normalizeMemberStatus(member) {
+    if (!member) return member
+    return {
+        ...member,
+        status: computeMemberStatus(member.expiryDate, member.status),
+    }
+}
+
 function appReducer(state, action) {
     switch (action.type) {
-        case 'LOAD_ALL_DATA':
+        case 'LOAD_ALL_DATA': {
+            const payload = action.payload || {}
+            const normalizedMembers = Array.isArray(payload.members)
+                ? payload.members.map(normalizeMemberStatus)
+                : state.members
             return {
                 ...state,
-                ...action.payload,
+                ...payload,
+                members: normalizedMembers,
             }
+        }
 
         case 'RESET_DATA':
             return initialState
 
         // ── Members CRUD ────────────────────────
         case 'ADD_MEMBER': {
-            const members = [...state.members, action.payload]
+            const members = [...state.members, normalizeMemberStatus(action.payload)]
             return {
                 ...state,
                 members,
@@ -55,7 +70,7 @@ function appReducer(state, action) {
 
         case 'UPDATE_MEMBER': {
             const members = state.members.map(m =>
-                m.id === action.payload.id ? { ...m, ...action.payload } : m
+                m.id === action.payload.id ? normalizeMemberStatus({ ...m, ...action.payload }) : m
             )
             return {
                 ...state,
@@ -239,6 +254,12 @@ function appReducer(state, action) {
                 messages: [...state.messages, action.payload],
             }
 
+        case 'ADD_PAYMENT':
+            return {
+                ...state,
+                payments: [action.payload, ...(state.payments || [])],
+            }
+
         case 'SAVE_DIET_PLAN': {
             const exists = state.diets.find(d => d.memberId === action.payload.memberId)
             return {
@@ -260,11 +281,12 @@ function appReducer(state, action) {
             const { records, updateExisting } = action.payload
             let nextMembers = [...state.members]
             for (const rec of records) {
-                const idx = nextMembers.findIndex(m => m.id === rec.id)
+                const normalized = normalizeMemberStatus(rec)
+                const idx = nextMembers.findIndex(m => m.id === normalized.id)
                 if (idx >= 0) {
-                    if (updateExisting) nextMembers[idx] = { ...nextMembers[idx], ...rec }
+                    if (updateExisting) nextMembers[idx] = normalizeMemberStatus({ ...nextMembers[idx], ...normalized })
                 } else {
-                    nextMembers.push(rec)
+                    nextMembers.push(normalized)
                 }
             }
             return {
@@ -296,7 +318,7 @@ function appReducer(state, action) {
             return {
                 ...state,
                 members: state.members.map(m =>
-                    updatesById.has(m.id) ? { ...m, ...updatesById.get(m.id) } : m
+                    updatesById.has(m.id) ? normalizeMemberStatus({ ...m, ...updatesById.get(m.id) }) : m
                 ),
             }
         }
@@ -309,30 +331,34 @@ function appReducer(state, action) {
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
         case 'ADD_MEMBER':
-            return db.addMember(action.payload)
+            return db.addMember({ ...action.payload, gymId: action.payload?.gymId || currentUser?.gymId })
         case 'UPDATE_MEMBER':
             return db.updateMember(action.payload)
-        case 'DELETE_MEMBER':
-            return db.deleteMember(action.payload)
+        case 'DELETE_MEMBER': {
+            const target = currentState.members.find(m => m.id === action.payload)
+            return db.deleteMember(target || { id: action.payload })
+        }
         case 'BULK_IMPORT_MEMBERS': {
             const toPersist = action.payload.updateExisting
                 ? action.payload.records
                 : action.payload.records.filter(r => !currentState.members.some(m => m.id === r.id))
-            return db.bulkImportMembers(toPersist)
+            return db.bulkImportMembers(toPersist.map(r => ({ ...r, gymId: r.gymId || currentUser?.gymId })))
         }
         case 'BULK_UPDATE_MEMBERSHIPS':
             return db.bulkImportMembers(action.payload.records)
         case 'ADD_TRAINER':
-            return db.addTrainer(action.payload)
+            return db.addTrainer({ ...action.payload, gymId: action.payload?.gymId || currentUser?.gymId })
         case 'UPDATE_TRAINER':
             return db.updateTrainer(action.payload)
-        case 'DELETE_TRAINER':
-            return db.deleteTrainer(action.payload)
+        case 'DELETE_TRAINER': {
+            const target = currentState.trainers.find(t => t.id === action.payload)
+            return db.deleteTrainer(target || { id: action.payload })
+        }
         case 'BULK_IMPORT_TRAINERS': {
             const toPersist = action.payload.updateExisting
                 ? action.payload.records
                 : action.payload.records.filter(r => !currentState.trainers.some(t => t.id === r.id))
-            return db.bulkImportTrainers(toPersist)
+            return db.bulkImportTrainers(toPersist.map(r => ({ ...r, gymId: r.gymId || currentUser?.gymId })))
         }
         case 'ADD_PROGRAM':
             return db.addProgram(action.payload)
@@ -380,8 +406,10 @@ function persistActionToDb(action, currentState, currentUser) {
             return db.addNotification(action.payload)
         case 'ADD_MESSAGE':
             return db.addMessage(action.payload)
+        case 'ADD_PAYMENT':
+            return db.addPayment({ ...action.payload, gymId: action.payload?.gymId || currentUser?.gymId })
         case 'SAVE_SETTINGS':
-            return db.saveGymSettings(action.payload, currentUser?.id)
+            return db.saveGymSettings(action.payload, currentUser?.id, currentUser?.gymId)
         default:
             return null
     }
@@ -409,7 +437,7 @@ export function AppProvider({ children }) {
         isRefreshingRef.current = true
         if (!silent) setIsSyncing(true)
         try {
-            const data = await fetchAllData()
+            const data = await fetchAllData(userRef.current?.gymId)
             if (data && pendingWritesRef.current === 0) {
                 rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
                 if (data.settings?.theme) {
@@ -451,7 +479,7 @@ export function AppProvider({ children }) {
 
         let mounted = true
         setIsSyncing(true)
-        fetchAllData()
+        fetchAllData(user?.gymId)
             .then(data => {
                 if (mounted && data) {
                     rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
@@ -497,7 +525,20 @@ export function AppProvider({ children }) {
     const dispatch = useCallback((action) => {
         const currentState = stateRef.current
         rawDispatch(action)
-        if (!isSupabaseConfigured) return
+        if (!isSupabaseConfigured) {
+            if (action.type === 'DELETE_MEMBER') {
+                const target = currentState.members.find(m => m.id === action.payload)
+                db.deleteMember(target || { id: action.payload })
+            } else if (action.type === 'DELETE_TRAINER') {
+                const target = currentState.trainers.find(t => t.id === action.payload)
+                db.deleteTrainer(target || { id: action.payload })
+            } else if (action.type === 'ADD_MEMBER') {
+                db.restoreLocalAccess?.(action.payload?.email)
+            } else if (action.type === 'ADD_TRAINER') {
+                db.restoreLocalAccess?.(action.payload?.email)
+            }
+            return
+        }
 
         const writePromise = persistActionToDb(action, currentState, userRef.current)
         if (!writePromise) return
@@ -520,6 +561,7 @@ export function AppProvider({ children }) {
     )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components
 export function useApp() {
     const context = useContext(AppContext)
     if (!context) throw new Error('useApp must be used within AppProvider')

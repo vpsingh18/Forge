@@ -2,22 +2,27 @@ import { useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { useApp } from '../../context/AppContext'
 import { DEFAULT_GYM_SETTINGS } from '../../utils/helpers'
-import { Save, CheckCircle2, Plus, Trash2 } from 'lucide-react'
+import { Save, CheckCircle2, Plus, Trash2, Copy, Check } from 'lucide-react'
 
 export default function Settings() {
-    const { user } = useAuth()
+    const { user, updateUserProfile } = useAuth()
     const { state, dispatch } = useApp()
     const current = state.settings || DEFAULT_GYM_SETTINGS
 
     const [draft, setDraft] = useState(null)
     const [savedToast, setSavedToast] = useState(false)
+    const [copiedCode, setCopiedCode] = useState(false)
 
     const active = draft ?? {
         gymName: current.gymName || user?.gymName || DEFAULT_GYM_SETTINGS.gymName,
         currency: current.currency || DEFAULT_GYM_SETTINGS.currency,
         logoUrl: current.logoUrl || '',
         theme: current.theme || 'dark',
-        tiers: Array.isArray(current.tiers) ? current.tiers : DEFAULT_GYM_SETTINGS.tiers,
+        tiers: (Array.isArray(current.tiers) && current.tiers.length ? current.tiers : DEFAULT_GYM_SETTINGS.tiers).map(t => ({
+            ...t,
+            duration: t.duration ?? '30',
+            membershipType: t.membershipType || (/\bpt\b|personal/i.test(t.name || '') ? 'pt' : 'regular'),
+        })),
     }
     const { gymName, currency, logoUrl, theme, tiers } = active
 
@@ -37,7 +42,7 @@ export default function Settings() {
     const handleAddTier = () => {
         setTiers(prev => [
             ...prev,
-            { id: Date.now(), name: 'New Tier', price: '3000', features: 'Gym access' }
+            { id: `tier-${Date.now()}`, name: 'New Tier', price: '3000', duration: '30', membershipType: 'regular', features: 'Gym access' }
         ])
     }
 
@@ -50,6 +55,7 @@ export default function Settings() {
         e.preventDefault()
         const payload = { gymName, currency, logoUrl, theme, tiers }
         dispatch({ type: 'SAVE_SETTINGS', payload })
+        updateUserProfile({ gymName })
         document.documentElement.setAttribute('data-theme', theme)
         setDraft(null)
         setSavedToast(true)
@@ -105,6 +111,25 @@ export default function Settings() {
                             onChange={e => setLogoUrl(e.target.value)}
                         />
                     </div>
+                    {user?.gymCode && (
+                        <div className="rev-fg" style={{ marginTop: 'var(--space-4)' }}>
+                            <label className="rev-fg-label">Gym Invite Code (for member self-registration)</label>
+                            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+                                <input className="input font-mono" value={user.gymCode} readOnly style={{ maxWidth: 220, fontWeight: 700, letterSpacing: '0.08em' }} />
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => {
+                                        navigator.clipboard?.writeText(user.gymCode)
+                                        setCopiedCode(true)
+                                        setTimeout(() => setCopiedCode(false), 2000)
+                                    }}
+                                >
+                                    {copiedCode ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy Code</>}
+                                </button>
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 <div style={{ height: 1, background: 'var(--border)' }} />
@@ -113,41 +138,66 @@ export default function Settings() {
                     <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)', color: 'var(--accent)' }}>Membership Tiers</h3>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                         {tiers.map((tier, index) => (
-                            <div key={tier.id} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 2fr auto', gap: 12, alignItems: 'end' }}>
-                                <div className="rev-fg">
-                                    <label className="rev-fg-label" style={{ fontSize: 10 }}>Tier Name</label>
-                                    <input className="input" value={tier.name} onChange={e => {
-                                        const newTiers = [...tiers]
-                                        newTiers[index] = { ...newTiers[index], name: e.target.value }
-                                        setTiers(newTiers)
-                                    }} />
+                            <div key={tier.id} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 'var(--space-3)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+                                <div className="crud-row-3" style={{ alignItems: 'end' }}>
+                                    <div className="rev-fg" style={{ marginBottom: 0 }}>
+                                        <label className="rev-fg-label" style={{ fontSize: 10 }}>Tier Name</label>
+                                        <input className="input" value={tier.name} onChange={e => {
+                                            const newTiers = [...tiers]
+                                            newTiers[index] = { ...newTiers[index], name: e.target.value }
+                                            setTiers(newTiers)
+                                        }} />
+                                    </div>
+                                    <div className="rev-fg" style={{ marginBottom: 0 }}>
+                                        <label className="rev-fg-label" style={{ fontSize: 10 }}>Price</label>
+                                        <input className="input" type="number" min="0" value={tier.price} onChange={e => {
+                                            const newTiers = [...tiers]
+                                            newTiers[index] = { ...newTiers[index], price: e.target.value }
+                                            setTiers(newTiers)
+                                        }} />
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                                        <div className="rev-fg" style={{ marginBottom: 0 }}>
+                                            <label className="rev-fg-label" style={{ fontSize: 10 }}>Duration (Days)</label>
+                                            <input className="input" type="number" min="1" value={tier.duration ?? '30'} onChange={e => {
+                                                const newTiers = [...tiers]
+                                                newTiers[index] = { ...newTiers[index], duration: e.target.value }
+                                                setTiers(newTiers)
+                                            }} />
+                                        </div>
+                                        <div className="rev-fg" style={{ marginBottom: 0 }}>
+                                            <label className="rev-fg-label" style={{ fontSize: 10 }}>Access Type</label>
+                                            <select className="input" value={tier.membershipType || 'regular'} onChange={e => {
+                                                const newTiers = [...tiers]
+                                                newTiers[index] = { ...newTiers[index], membershipType: e.target.value }
+                                                setTiers(newTiers)
+                                            }}>
+                                                <option value="regular">Regular</option>
+                                                <option value="pt">PT</option>
+                                            </select>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div className="rev-fg">
-                                    <label className="rev-fg-label" style={{ fontSize: 10 }}>Monthly Price</label>
-                                    <input className="input" type="number" value={tier.price} onChange={e => {
-                                        const newTiers = [...tiers]
-                                        newTiers[index] = { ...newTiers[index], price: e.target.value }
-                                        setTiers(newTiers)
-                                    }} />
+                                <div style={{ display: 'flex', gap: 8, alignItems: 'end' }}>
+                                    <div className="rev-fg" style={{ flex: 1, marginBottom: 0 }}>
+                                        <label className="rev-fg-label" style={{ fontSize: 10 }}>Features (comma separated)</label>
+                                        <input className="input" value={tier.features} onChange={e => {
+                                            const newTiers = [...tiers]
+                                            newTiers[index] = { ...newTiers[index], features: e.target.value }
+                                            setTiers(newTiers)
+                                        }} />
+                                    </div>
+                                    <button
+                                        type="button"
+                                        className="btn btn-secondary"
+                                        style={{ padding: '8px 12px', borderColor: 'var(--danger)', color: 'var(--danger)', height: 42 }}
+                                        onClick={() => handleRemoveTier(tier.id)}
+                                        disabled={tiers.length <= 1}
+                                        title="Remove tier"
+                                    >
+                                        <Trash2 size={14} />
+                                    </button>
                                 </div>
-                                <div className="rev-fg">
-                                    <label className="rev-fg-label" style={{ fontSize: 10 }}>Features (comma separated)</label>
-                                    <input className="input" value={tier.features} onChange={e => {
-                                        const newTiers = [...tiers]
-                                        newTiers[index] = { ...newTiers[index], features: e.target.value }
-                                        setTiers(newTiers)
-                                    }} />
-                                </div>
-                                <button
-                                    type="button"
-                                    className="btn btn-secondary"
-                                    style={{ padding: '8px 12px', borderColor: 'var(--danger)', color: 'var(--danger)' }}
-                                    onClick={() => handleRemoveTier(tier.id)}
-                                    disabled={tiers.length <= 1}
-                                    title="Remove tier"
-                                >
-                                    <Trash2 size={14} />
-                                </button>
                             </div>
                         ))}
                     </div>

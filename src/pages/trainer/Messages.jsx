@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
@@ -16,7 +17,8 @@ export default function TrainerMessages() {
         [state.members, trainerData?.id]
     )
 
-    const [selectedId, setSelectedId] = useState('')
+    const [searchParams] = useSearchParams()
+    const [selectedId, setSelectedId] = useState(() => searchParams.get('clientId') || '')
     const selectedMemberId = myClients.some(c => c.id === selectedId) ? selectedId : (myClients[0]?.id || '')
     const setSelectedMemberId = setSelectedId
 
@@ -73,7 +75,7 @@ export default function TrainerMessages() {
                     No clients assigned to you yet.
                 </div>
             ) : (
-                <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '240px 1fr', gap: 'var(--space-4)' }}>
+                <div className="split-pane-240">
                     {/* Client List */}
                     <div className="card-flat" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                         <p style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>

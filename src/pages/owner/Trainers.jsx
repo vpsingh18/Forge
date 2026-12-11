@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, Search, UserPlus, UserMinus } from 'lucide-react'
 import { getInitials, generateUuid } from '../../utils/helpers'
@@ -21,6 +22,10 @@ const SPECIALIZATIONS = [
 
 export default function Trainers() {
     const { state, dispatch } = useApp()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
+    const [statusFilter, setStatusFilter] = useState('all')
     const [modalOpen, setModalOpen] = useState(false)
     const [deleteConfirm, setDeleteConfirm] = useState(null)
     const [editing, setEditing] = useState(null)
@@ -100,6 +105,17 @@ export default function Trainers() {
         })
     }
 
+    const filteredTrainers = state.trainers.filter(t => {
+        const q = search.trim().toLowerCase()
+        const matchSearch = !q ||
+            t.name?.toLowerCase().includes(q) ||
+            t.email?.toLowerCase().includes(q) ||
+            t.specialization?.toLowerCase().includes(q) ||
+            (t.certifications || []).some(c => c.toLowerCase().includes(q))
+        const matchStatus = statusFilter === 'all' || t.status === statusFilter
+        return matchSearch && matchStatus
+    })
+
     return (
         <div className="animate-fade-in-up">
             <div className="page-header">
@@ -114,8 +130,32 @@ export default function Trainers() {
                 </div>
             </div>
 
+            <div className="members-toolbar card-flat" style={{ marginBottom: 'var(--space-6)' }}>
+                <div className="members-search">
+                    <Search size={16} />
+                    <input
+                        className="input"
+                        placeholder="Search by trainer, specialization, or certification..."
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                    />
+                </div>
+                <div className="members-filters">
+                    {['all', 'active', 'inactive'].map(f => (
+                        <button
+                            key={f}
+                            type="button"
+                            className={`btn btn-sm ${statusFilter === f ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => setStatusFilter(f)}
+                        >
+                            {f.charAt(0).toUpperCase() + f.slice(1)}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
             <div className="grid-3">
-                {state.trainers.map(trainer => (
+                {filteredTrainers.map(trainer => (
                     <div className="card" key={trainer.id}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
                             <div className="member-avatar" style={{ width: 52, height: 52, fontSize: 'var(--text-base)' }}>
@@ -182,9 +222,9 @@ export default function Trainers() {
                 ))}
             </div>
 
-            {state.trainers.length === 0 && (
+            {filteredTrainers.length === 0 && (
                 <div className="empty-state">
-                    <p>No trainers yet. Add your first trainer to get started.</p>
+                    <p>{state.trainers.length === 0 ? 'No trainers yet. Add your first trainer to get started.' : 'No trainers match your search.'}</p>
                 </div>
             )}
 

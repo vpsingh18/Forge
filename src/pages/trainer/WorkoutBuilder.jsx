@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { generateUuid } from '../../utils/helpers'
 import { Plus, Trash2, Save, Dumbbell, ChevronDown, ChevronUp, Search, X, Minus, Calendar, Eye } from 'lucide-react'
@@ -129,6 +130,9 @@ const uid = () => `${++_uid}-${Math.random().toString(36).slice(2, 7)}`
 
 export default function WorkoutBuilder() {
     const { state, dispatch } = useApp()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
 
     // ── Program state ─────────────────────────────────────────────────────────
     const [programName, setProgramName] = useState('My Program')
@@ -139,7 +143,6 @@ export default function WorkoutBuilder() {
     // ── Library filter state ──────────────────────────────────────────────────
     const [categoryFilter, setCategoryFilter] = useState('All')
     const [muscleFilter, setMuscleFilter] = useState('All')
-    const [search, setSearch] = useState('')
 
     // ── View program modal ──────────────────────────────────────────────
     const [viewingProgramId, setViewingProgramId] = useState(null)
@@ -282,7 +285,7 @@ export default function WorkoutBuilder() {
                 <p>{state.programs.length} saved program{state.programs.length !== 1 ? 's' : ''} · Assign to PT clients after saving</p>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 'var(--space-6)', height: 'calc(100vh - 210px)' }}>
+            <div className="wb-layout">
 
                 {/* ══ LEFT: Exercise Library ══ */}
                 <div className="card-flat" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>

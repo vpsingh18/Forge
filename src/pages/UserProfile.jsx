@@ -114,7 +114,12 @@ export default function UserProfile() {
                                 <span className="tag tag-success">{trainerData.specialization}</span>
                             )}
                             {isOwner && (
-                                <span className="tag tag-warning">{currentGymSettings.gymName || user?.gymName}</span>
+                                <>
+                                    <span className="tag tag-warning">{currentGymSettings.gymName || user?.gymName}</span>
+                                    {user?.gymCode && (
+                                        <span className="tag tag-info font-mono">Code: {user.gymCode}</span>
+                                    )}
+                                </>
                             )}
                         </div>
                     </div>

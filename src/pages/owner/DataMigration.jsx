@@ -151,7 +151,7 @@ export default function DataMigration() {
             </div>
 
             {/* Category Selector */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-4)' }}>
+            <div className="grid-3" style={{ gap: 'var(--space-4)' }}>
                 {CATEGORIES.map(cat => {
                     const Icon = cat.icon
                     const active = category === cat.id

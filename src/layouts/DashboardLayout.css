@@ -21,10 +21,10 @@
 @media (max-width: 768px) {
     .dashboard-bottom {
         flex-direction: column;
-        padding-bottom: var(--bottom-nav-height);
     }
 
     .dashboard-content {
         padding: var(--space-4);
+        padding-bottom: calc(var(--bottom-nav-height) + var(--space-4));
     }
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getInitials, formatDate, daysUntil, findCurrentMember } from '../../utils/helpers'
+import { getInitials, formatDate, daysUntil, findCurrentMember, resolveMemberPlan } from '../../utils/helpers'
 import { Save, Award, ShieldCheck, CheckCircle2 } from 'lucide-react'
 
 const BADGE_INFO = {
@@ -75,7 +75,7 @@ export default function Profile() {
                         <h2 style={{ fontWeight: 800, fontSize: 'var(--text-xl)' }}>{memberData?.name}</h2>
                         <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{memberData?.email}</p>
                         <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
-                            <span className="tag tag-info">{memberData?.plan || 'Standard'}</span>
+                            <span className="tag tag-info">{resolveMemberPlan(memberData, state.settings)?.name || memberData?.plan || 'Standard'}</span>
                             <span className={`tag ${memberData?.membershipType === 'pt' ? 'tag-warning' : 'tag-success'}`}>
                                 {memberData?.membershipType === 'pt' ? 'PT Member' : 'Regular'}
                             </span>

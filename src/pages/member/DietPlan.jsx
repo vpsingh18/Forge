@@ -7,9 +7,18 @@ import { CheckCircle2 } from 'lucide-react'
 export default function DietPlan() {
     const { state } = useApp()
     const { user } = useAuth()
-    const [checkedMeals, setCheckedMeals] = useState({})
-
     const memberData = findCurrentMember(state.members, user)
+    const todayKey = new Date().toISOString().split('T')[0]
+    const storageKey = `forge_diet_checked_${memberData?.id || user?.id || 'guest'}_${todayKey}`
+
+    const [checkedMeals, setCheckedMeals] = useState(() => {
+        try {
+            const raw = localStorage.getItem(storageKey)
+            return raw ? JSON.parse(raw) : {}
+        } catch {
+            return {}
+        }
+    })
 
     // Only PT members see diet plan
     if (memberData?.membershipType !== 'pt' && user?.membershipType !== 'pt') {
@@ -53,7 +62,15 @@ export default function DietPlan() {
     }, { calories: 0, protein: 0, carbs: 0, fat: 0 })
 
     const toggleMeal = (mealId) => {
-        setCheckedMeals(prev => ({ ...prev, [mealId]: !prev[mealId] }))
+        setCheckedMeals(prev => {
+            const next = { ...prev, [mealId]: !prev[mealId] }
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(next))
+            } catch {
+                // ignore storage errors
+            }
+            return next
+        })
     }
 
     const completedMealsCount = plan.meals.filter(m => checkedMeals[m.id]).length
@@ -68,7 +85,7 @@ export default function DietPlan() {
             </div>
 
             {/* Macro Summary */}
-            <div className="card-flat" style={{ marginBottom: 'var(--space-6)', display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-4)', textAlign: 'center' }}>
+            <div className="card-flat grid-stats" style={{ marginBottom: 'var(--space-6)', textAlign: 'center' }}>
                 {[
                     { label: 'Calories', value: plan.targetCalories, actual: totals.calories, unit: 'kcal', color: 'var(--accent)' },
                     { label: 'Protein', value: plan.targetProtein, actual: totals.protein, unit: 'g', color: 'var(--success)' },

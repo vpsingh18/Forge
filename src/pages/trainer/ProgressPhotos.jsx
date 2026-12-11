@@ -66,7 +66,7 @@ export default function ProgressPhotos() {
                     <p style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>No PT clients assigned</p>
                 </div>
             ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: '220px 1fr', gap: 'var(--space-6)', alignItems: 'start' }}>
+                <div className="split-pane-220">
 
                     {/* ── Client list ── */}
                     <div className="card-flat">

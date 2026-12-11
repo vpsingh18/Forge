@@ -21,6 +21,8 @@ SELECT
     coalesce(p.created_at::date, current_date)
 FROM public.profiles p
 WHERE p.role = 'trainer'
+  AND p.deleted_at IS NULL
+  AND NOT coalesce(p.role_record_created, false)
   AND NOT EXISTS (
     SELECT 1 FROM public.trainers t
     WHERE t.profile_id = p.id OR lower(t.email) = lower(p.email)
@@ -47,6 +49,8 @@ SELECT
     0
 FROM public.profiles p
 WHERE p.role = 'member'
+  AND p.deleted_at IS NULL
+  AND NOT coalesce(p.role_record_created, false)
   AND NOT EXISTS (
     SELECT 1 FROM public.members m
     WHERE m.profile_id = p.id OR lower(m.email) = lower(p.email)

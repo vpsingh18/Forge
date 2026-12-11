@@ -1,30 +1,44 @@
 import { useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import StatCard from '../../components/StatCard'
 import Modal from '../../components/Modal'
-import { CalendarDays, Clock, CheckCircle2, XCircle } from 'lucide-react'
+import { CalendarDays, Clock, CheckCircle2, XCircle, Search } from 'lucide-react'
 import { getInitials } from '../../utils/helpers'
 
 export default function Schedule() {
     const { state, dispatch } = useApp()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
     const [dateFilter, setDateFilter] = useState('All')
     const [selectedSession, setSelectedSession] = useState(null)
 
     const todayISO = new Date().toISOString().split('T')[0]
-    const allSessions = state.sessions || []
+    const allSessions = useMemo(() => state.sessions || [], [state.sessions])
 
     const todaySessions = allSessions.filter(s => s.date === todayISO)
     const upcomingSessions = allSessions.filter(s => s.status === 'Confirmed')
     const pendingSessions = allSessions.filter(s => s.status === 'Pending')
 
     const filteredSessions = useMemo(() => {
+        const q = search.trim().toLowerCase()
         return allSessions.filter(s => {
             if (dateFilter === 'Today' && s.date !== todayISO) return false
             if (dateFilter === 'Upcoming' && s.status !== 'Confirmed') return false
             if (dateFilter === 'Pending' && s.status !== 'Pending') return false
+            if (q) {
+                const trainer = state.trainers.find(t => t.id === s.trainerId)
+                const match =
+                    s.clientName?.toLowerCase().includes(q) ||
+                    trainer?.name?.toLowerCase().includes(q) ||
+                    s.notes?.toLowerCase().includes(q) ||
+                    s.date?.toLowerCase().includes(q)
+                if (!match) return false
+            }
             return true
         }).sort((a, b) => new Date(a.date) - new Date(b.date))
-    }, [allSessions, dateFilter, todayISO])
+    }, [allSessions, dateFilter, todayISO, search, state.trainers])
 
     const handleConfirm = (id) => {
         dispatch({ type: 'CONFIRM_SESSION', payload: id })
@@ -50,7 +64,17 @@ export default function Schedule() {
                     </h1>
                     <p className="od-sub">Track Personal Training sessions and trainer utilization</p>
                 </div>
-                <div className="page-header-actions">
+                <div className="page-header-actions" style={{ flexWrap: 'wrap' }}>
+                    <div style={{ position: 'relative' }}>
+                        <Search size={14} style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', pointerEvents: 'none' }} />
+                        <input
+                            className="input input-sm"
+                            style={{ paddingLeft: 30, width: 200 }}
+                            placeholder="Search client or trainer..."
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                        />
+                    </div>
                     <select className="input input-sm" value={dateFilter} onChange={e => setDateFilter(e.target.value)}>
                         <option>All</option>
                         <option>Today</option>
