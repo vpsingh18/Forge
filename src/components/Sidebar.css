@@ -81,6 +81,16 @@
     margin-left: auto;
 }
 
+.sidebar-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
 .sidebar-tag {
     font-size: 9px !important;
     padding: 2px 4px !important;
@@ -114,6 +124,7 @@
 
     .sidebar-section,
     .sidebar-badge,
+    .sidebar-dot,
     .sidebar-tag,
     .sidebar-assigned-staff,
     .sidebar-footer {

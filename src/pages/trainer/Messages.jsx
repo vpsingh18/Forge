@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
@@ -12,6 +12,7 @@ export default function TrainerMessages() {
     const { user } = useAuth()
     const { state, dispatch } = useApp()
     const [text, setText] = useState('')
+    const messagesEndRef = useRef(null)
 
     const trainerData = findCurrentTrainer(state.trainers, user)
     const myClients = useMemo(
@@ -39,6 +40,10 @@ export default function TrainerMessages() {
     }, [state.messages, selectedClient, trainerData, user?.id])
 
     const canSend = Boolean(text.trim() && trainerChatId && clientChatId)
+
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }, [conversation.length, selectedMemberId])
 
     const handleSend = () => {
         if (!canSend) return
@@ -137,6 +142,7 @@ export default function TrainerMessages() {
                                     />
                                 ))
                             )}
+                            <div ref={messagesEndRef} />
                         </div>
 
                         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-4)', display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', marginTop: 'var(--space-2)' }}>

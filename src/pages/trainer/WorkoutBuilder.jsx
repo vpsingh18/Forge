@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { generateUuid } from '../../utils/helpers'
 import { Plus, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'lucide-react'
@@ -137,6 +137,8 @@ export default function WorkoutBuilder() {
 
     const [viewingProgramId, setViewingProgramId] = useState(null)
     const [viewingDayId, setViewingDayId] = useState(null)
+    const builderScrollRef = useRef(null)
+    const lastAddedExIdRef = useRef(null)
 
     const viewingProgram = viewingProgramId
         ? state.programs.find(p => p.id === viewingProgramId) ?? null
@@ -182,10 +184,21 @@ export default function WorkoutBuilder() {
             type: ex.type, equipment: ex.equipment, isTimeBased, showWeight,
             sets: [defaultSet],
         }
+        lastAddedExIdRef.current = newEx.id
         setDays(prev => prev.map(d =>
             d.id === activeDayId ? { ...d, exercises: [...d.exercises, newEx] } : d
         ))
     }
+
+    useEffect(() => {
+        const targetId = lastAddedExIdRef.current
+        if (!targetId || !builderScrollRef.current) return
+        const el = builderScrollRef.current.querySelector(`[data-ex-id="${targetId}"]`)
+        if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'end' })
+        }
+        lastAddedExIdRef.current = null
+    }, [activeDay?.exercises?.length])
 
     const removeExercise = (exId) => {
         setDays(prev => prev.map(d =>
@@ -304,7 +317,7 @@ export default function WorkoutBuilder() {
                         )}
                     </p>
 
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+                    <div className="wb-scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 4 }}>
                         {filteredLibrary.length === 0 ? (
                             <EmptyState variant="plain" compact description="No exercises match." />
                         ) : filteredLibrary.map(ex => {
@@ -390,7 +403,7 @@ export default function WorkoutBuilder() {
                         </button>
                     </div>
 
-                    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 2 }}>
+                    <div ref={builderScrollRef} className="wb-scroll-area" style={{ flex: 1, minHeight: 0, overflowY: 'auto', paddingRight: 4 }}>
                         {days.length === 0 && (
                             <EmptyState
                                 variant="dashed"
@@ -436,7 +449,7 @@ export default function WorkoutBuilder() {
                                                     : '28px 1fr 28px'
 
                                             return (
-                                                <div key={ex.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', overflow: 'hidden' }}>
+                                                <div key={ex.id} data-ex-id={ex.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)', overflow: 'hidden' }}>
                                                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderBottom: '1px solid var(--border)', background: 'var(--bg-card)' }}>
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                                                             <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', fontWeight: 700, minWidth: 24 }}>#{exIdx + 1}</span>
