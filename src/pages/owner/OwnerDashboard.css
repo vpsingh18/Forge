@@ -1,167 +1,31 @@
-/* Owner Dashboard */
+/* Owner Dashboard Layout */
 
-.od-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: flex-end;
-    margin-bottom: var(--space-6);
-}
-
-.od-title {
-    font-size: var(--text-4xl);
-    font-weight: 800;
-    letter-spacing: 0.05em;
-    line-height: 1;
-}
-
-.od-sub {
-    color: var(--text-muted);
-    font-size: 12px;
-    margin-top: var(--space-1);
-    font-family: var(--font-mono);
-}
-
-.od-layout {
+.od-split-row {
+    position: relative;
     display: grid;
-    grid-template-columns: 1fr var(--right-panel-width);
+    grid-template-columns: 1fr;
     gap: var(--space-6);
 }
 
-.od-main {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 22px;
+.od-split-row--with-aside {
+    grid-template-columns: 1fr 300px;
 }
 
-.od-right {
-    display: flex;
-    flex-direction: column;
+.od-quick-send-grid {
+    display: grid;
+    grid-template-columns: 200px 1fr auto;
     gap: var(--space-4);
-    border-left: 1px solid var(--border);
-    padding-left: var(--space-5);
+    align-items: end;
 }
 
-.od-section-title {
-    font-size: 18px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--text-primary);
-}
-
-.od-section-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 12px;
-}
-
-.od-section-action {
-    font-size: 11px;
-    color: var(--accent);
-    cursor: pointer;
-    font-family: var(--font-mono);
-}
-
-/* Right panel section title */
-.od-panel-title {
-    font-size: 16px;
-    font-weight: 800;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    margin-bottom: 12px;
-}
-
-.od-separator {
-    height: 1px;
-    background: var(--border);
-}
-
-/* Alerts */
-.od-alert {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    padding: 12px 14px;
-    border-radius: var(--radius-md);
-    border: 1px solid;
-    margin-bottom: 8px;
-}
-
-.od-alert-warning {
-    background: var(--warning-bg);
-    border-color: rgba(245, 158, 11, 0.25);
-}
-
-.od-alert-danger {
-    background: var(--danger-bg);
-    border-color: rgba(239, 68, 68, 0.25);
-}
-
-.od-alert-info {
-    background: var(--accent-glow);
-    border-color: rgba(245, 158, 11, 0.25);
-}
-
-.od-alert-icon {
-    font-size: 1.2rem;
-    flex-shrink: 0;
-    margin-top: 1px;
-}
-
-.od-alert-body {
-    flex: 1;
-}
-
-.od-alert-body strong {
-    font-size: 13px;
-    display: block;
-    margin-bottom: 2px;
-}
-
-.od-alert-body p {
-    font-size: 12px;
-    color: var(--text-secondary);
-    line-height: 1.5;
-}
-
-/* Financial Snapshot */
-.od-finance-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: 9px 0;
-    border-bottom: 1px solid var(--border);
-}
-
-.od-finance-row:last-child {
-    border-bottom: none;
-}
-
-@media (max-width: 1200px) {
-    .od-layout {
+@media (max-width: 1100px) {
+    .od-split-row--with-aside {
         grid-template-columns: 1fr;
-    }
-
-    .od-right {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        border-left: none;
-        padding-left: 0;
-        border-top: 1px solid var(--border);
-        padding-top: var(--space-4);
     }
 }
 
 @media (max-width: 768px) {
-    .od-header {
-        flex-direction: column;
-        gap: var(--space-4);
-        align-items: flex-start;
-    }
-
-    .od-right {
+    .od-quick-send-grid {
         grid-template-columns: 1fr;
     }
 }

@@ -1,0 +1,166 @@
+.db-controls-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-5);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-xl);
+}
+
+.db-controls-label {
+    font-size: 10px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.12em;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+}
+
+.db-targets-grid {
+    display: grid;
+    grid-template-columns: 1.5fr repeat(4, 1fr);
+    gap: var(--space-4);
+    align-items: end;
+}
+
+.db-macro-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: var(--space-4);
+}
+
+.db-macro-tile {
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    padding: var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+}
+
+.db-macro-tile-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    font-family: var(--font-mono);
+}
+
+.db-macro-bar {
+    height: 5px;
+    background: var(--bg-card);
+    border-radius: var(--radius-full);
+    overflow: hidden;
+}
+
+.db-macro-bar-fill {
+    height: 100%;
+    border-radius: var(--radius-full);
+    transition: width var(--transition-base);
+}
+
+.db-quick-add-card {
+    background: var(--bg-primary) !important;
+    border: 1px dashed var(--border-light) !important;
+}
+
+.db-quick-add-grid {
+    display: grid;
+    grid-template-columns: 1.2fr 1.4fr 0.9fr 0.7fr 0.7fr 0.7fr 0.7fr auto;
+    gap: var(--space-3);
+    align-items: end;
+}
+
+.db-meals-divider {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-4);
+    padding-top: var(--space-2);
+    padding-bottom: var(--space-3);
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+}
+
+.db-meals-heading {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+}
+
+.db-meals-heading h2 {
+    margin-bottom: 0;
+    font-size: var(--text-lg);
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    font-family: var(--font-mono);
+}
+
+.db-meal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-bottom: var(--space-4);
+    margin-bottom: var(--space-4);
+    border-bottom: 1px solid var(--border);
+    gap: var(--space-3);
+    flex-wrap: wrap;
+}
+
+.db-meal-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+    background: var(--accent-glow);
+    color: var(--accent);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.db-meal-cals-pill {
+    padding: 4px 10px;
+    border-radius: var(--radius-full);
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    color: var(--accent);
+    font-weight: 700;
+    font-size: var(--text-xs);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+}
+
+@media (max-width: 1024px) {
+    .db-targets-grid,
+    .db-quick-add-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .db-macro-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+}
+
+@media (max-width: 640px) {
+    .db-controls-panel {
+        padding: var(--space-4);
+    }
+
+    .db-targets-grid,
+    .db-quick-add-grid,
+    .db-macro-grid {
+        grid-template-columns: 1fr;
+    }
+}

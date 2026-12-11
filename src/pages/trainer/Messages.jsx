@@ -1,14 +1,18 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
-import { getInitials, generateUuid, findCurrentTrainer, isUuid } from '../../utils/helpers'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, Avatar, EmptyState } from '../../components/ui'
+import { generateUuid, findCurrentTrainer, isUuid } from '../../utils/helpers'
 import { Send } from 'lucide-react'
+import './Messages.css'
 
 export default function TrainerMessages() {
     const { user } = useAuth()
     const { state, dispatch } = useApp()
     const [text, setText] = useState('')
+    const messagesEndRef = useRef(null)
 
     const trainerData = findCurrentTrainer(state.trainers, user)
     const myClients = useMemo(
@@ -37,6 +41,10 @@ export default function TrainerMessages() {
 
     const canSend = Boolean(text.trim() && trainerChatId && clientChatId)
 
+    useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    }, [conversation.length, selectedMemberId])
+
     const handleSend = () => {
         if (!canSend) return
         dispatch({
@@ -60,23 +68,19 @@ export default function TrainerMessages() {
     }
 
     return (
-        <div className="animate-fade-in-up" style={{ height: 'calc(100vh - var(--topbar-height) - var(--space-16))', display: 'flex', flexDirection: 'column' }}>
-            <div className="page-header" style={{ marginBottom: 'var(--space-4)' }}>
-                <div>
-                    <h1>Messages</h1>
-                    <p>Chat directly with your assigned clients</p>
-                </div>
-            </div>
+        <PageContainer variant="fullHeight">
+            <PageHeader
+                title="Client"
+                accentTitle="Messages"
+                subtitle="Chat directly with your assigned clients"
+            />
 
             {myClients.length === 0 ? (
-                <div className="card-flat" style={{ textAlign: 'center', padding: 'var(--space-16)', color: 'var(--text-muted)' }}>
-                    No clients assigned to you yet.
-                </div>
+                <EmptyState title="No clients assigned to you yet." />
             ) : (
-                <div style={{ flex: 1, minHeight: 0, display: 'grid', gridTemplateColumns: '240px 1fr', gap: 'var(--space-4)' }}>
-                    {/* Client List */}
-                    <div className="card-flat" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                        <p style={{ fontSize: 10, fontWeight: 700, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 4 }}>
+                <div className="tm-layout">
+                    <Card style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                        <p className="ui-form-label" style={{ marginBottom: 4 }}>
                             Clients ({myClients.length})
                         </p>
                         {myClients.map(c => {
@@ -93,15 +97,15 @@ export default function TrainerMessages() {
                                         cursor: 'pointer', textAlign: 'left', width: '100%',
                                     }}
                                 >
-                                    <div style={{
-                                        width: 34, height: 34, borderRadius: 8,
-                                        background: active ? 'var(--accent)' : 'var(--bg-input)',
-                                        color: active ? '#000' : 'var(--text-primary)',
-                                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                        fontWeight: 700, fontSize: 12, flexShrink: 0,
-                                    }}>
-                                        {getInitials(c.name)}
-                                    </div>
+                                    <Avatar
+                                        name={c.name}
+                                        size="sm"
+                                        shape="rounded"
+                                        style={{
+                                            background: active ? 'var(--accent)' : 'var(--bg-input)',
+                                            color: active ? 'var(--text-inverse)' : 'var(--text-primary)',
+                                        }}
+                                    />
                                     <div style={{ minWidth: 0 }}>
                                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: 'var(--text-primary)' }}>{c.name}</p>
                                         <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{c.membershipType === 'pt' ? 'PT Member' : 'Regular'}</p>
@@ -109,17 +113,16 @@ export default function TrainerMessages() {
                                 </button>
                             )
                         })}
-                    </div>
+                    </Card>
 
-                    {/* Chat Pane */}
-                    <div className="card-flat" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                        <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 'var(--space-3)', marginBottom: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <Card style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                        <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 'var(--space-3)', marginBottom: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
                             <div>
                                 <p style={{ fontWeight: 700 }}>{selectedClient?.name}</p>
                                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{selectedClient?.goal}</p>
                             </div>
                             {!clientChatId && (
-                                <span className="tag tag-warning" style={{ fontSize: 11 }}>
+                                <span className="tag tag-warning">
                                     Client hasn&apos;t signed up yet
                                 </span>
                             )}
@@ -139,6 +142,7 @@ export default function TrainerMessages() {
                                     />
                                 ))
                             )}
+                            <div ref={messagesEndRef} />
                         </div>
 
                         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-4)', display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', marginTop: 'var(--space-2)' }}>
@@ -156,9 +160,9 @@ export default function TrainerMessages() {
                                 <Send size={16} />
                             </button>
                         </div>
-                    </div>
+                    </Card>
                 </div>
             )}
-        </div>
+        </PageContainer>
     )
 }

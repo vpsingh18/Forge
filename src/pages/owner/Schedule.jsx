@@ -1,9 +1,10 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, StatGrid, DataTable, FormActions, Avatar, Select } from '../../components/ui'
 import StatCard from '../../components/StatCard'
 import Modal from '../../components/Modal'
 import { CalendarDays, Clock, CheckCircle2, XCircle } from 'lucide-react'
-import { getInitials } from '../../utils/helpers'
 
 export default function Schedule() {
     const { state, dispatch } = useApp()
@@ -11,7 +12,7 @@ export default function Schedule() {
     const [selectedSession, setSelectedSession] = useState(null)
 
     const todayISO = new Date().toISOString().split('T')[0]
-    const allSessions = state.sessions || []
+    const allSessions = useMemo(() => state.sessions || [], [state.sessions])
 
     const todaySessions = allSessions.filter(s => s.date === todayISO)
     const upcomingSessions = allSessions.filter(s => s.status === 'Confirmed')
@@ -40,27 +41,77 @@ export default function Schedule() {
         ? state.trainers.find(t => t.id === selectedSession.trainerId)
         : null
 
-    return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            <div className="page-header">
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>PT</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>SCHEDULE</span>
-                    </h1>
-                    <p className="od-sub">Track Personal Training sessions and trainer utilization</p>
+    const columns = [
+        {
+            key: 'clientName',
+            label: 'Client',
+            render: s => (
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontWeight: 600 }}>
+                    <Avatar name={s.clientName} size="sm" shape="rounded" />
+                    {s.clientName}
                 </div>
-                <div className="page-header-actions">
-                    <select className="input input-sm" value={dateFilter} onChange={e => setDateFilter(e.target.value)}>
+            ),
+        },
+        {
+            key: 'trainer',
+            label: 'Trainer',
+            render: s => {
+                const trainer = state.trainers.find(t => t.id === s.trainerId)
+                return <span style={{ color: 'var(--text-muted)' }}>{trainer?.name || 'Assigned Trainer'}</span>
+            },
+        },
+        {
+            key: 'date',
+            label: 'Date & Time',
+            render: s => (
+                <span className="font-mono">
+                    {s.date} <span style={{ color: 'var(--text-muted)' }}>{s.timeFrom}</span>
+                </span>
+            ),
+        },
+        {
+            key: 'notes',
+            label: 'Notes',
+            render: s => <span style={{ color: 'var(--text-muted)' }}>{s.notes || '-'}</span>,
+        },
+        {
+            key: 'status',
+            label: 'Status',
+            render: s => (
+                <span className={`tag tag-${s.status === 'Confirmed' ? 'success' : s.status === 'Pending' ? 'warning' : 'danger'}`}>
+                    {s.status}
+                </span>
+            ),
+        },
+        {
+            key: 'action',
+            label: 'Action',
+            align: 'right',
+            render: s => (
+                <button className="btn btn-secondary btn-sm" onClick={() => setSelectedSession(s)}>
+                    Details
+                </button>
+            ),
+        },
+    ]
+
+    return (
+        <PageContainer>
+            <PageHeader
+                title="PT"
+                accentTitle="Schedule"
+                subtitle="Track Personal Training sessions and trainer utilization"
+                actions={
+                    <Select size="sm" style={{ width: 150 }} value={dateFilter} onChange={e => setDateFilter(e.target.value)}>
                         <option>All</option>
                         <option>Today</option>
                         <option>Upcoming</option>
                         <option>Pending</option>
-                    </select>
-                </div>
-            </div>
+                    </Select>
+                }
+            />
 
-            <div className="grid-stats">
+            <StatGrid cols={3}>
                 <StatCard
                     label="Today's Sessions"
                     value={todaySessions.length}
@@ -82,68 +133,22 @@ export default function Schedule() {
                     trendDirection="none"
                     trendVariant="warning"
                 />
-            </div>
+            </StatGrid>
 
-            <div className="card-flat">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
-                    <h3 style={{ fontWeight: 700 }}>Session Roster</h3>
-                </div>
-
-                <div style={{ overflowX: 'auto' }}>
-                    <table className="rev-table" style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
-                        <thead>
-                            <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: 12 }}>
-                                <th style={{ padding: '12px 0' }}>Client</th>
-                                <th>Trainer</th>
-                                <th>Date & Time</th>
-                                <th>Notes</th>
-                                <th>Status</th>
-                                <th>Action</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {filteredSessions.map(s => {
-                                const trainer = state.trainers.find(t => t.id === s.trainerId)
-                                return (
-                                    <tr key={s.id} style={{ borderBottom: '1px solid var(--border)', fontSize: 14 }}>
-                                        <td style={{ padding: '16px 0', fontWeight: 600 }}>
-                                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                                <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--bg-input)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800 }}>
-                                                    {getInitials(s.clientName)}
-                                                </div>
-                                                {s.clientName}
-                                            </div>
-                                        </td>
-                                        <td style={{ color: 'var(--text-muted)' }}>{trainer?.name || 'Assigned Trainer'}</td>
-                                        <td style={{ fontFamily: 'var(--font-mono)' }}>{s.date} <span style={{ color: 'var(--text-muted)' }}>{s.timeFrom}</span></td>
-                                        <td style={{ color: 'var(--text-muted)' }}>{s.notes || '-'}</td>
-                                        <td>
-                                            <span className={`tag tag-${s.status === 'Confirmed' ? 'success' : s.status === 'Pending' ? 'warning' : 'danger'}`}>
-                                                {s.status}
-                                            </span>
-                                        </td>
-                                        <td>
-                                            <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={() => setSelectedSession(s)}>
-                                                Details
-                                            </button>
-                                        </td>
-                                    </tr>
-                                )
-                            })}
-                        </tbody>
-                    </table>
-                    {filteredSessions.length === 0 && (
-                        <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>No sessions found for this filter.</div>
-                    )}
-                </div>
-            </div>
+            <Card title="Session Roster">
+                <DataTable
+                    columns={columns}
+                    data={filteredSessions}
+                    emptyText="No sessions found for this filter."
+                />
+            </Card>
 
             {selectedSession && (
                 <Modal isOpen={!!selectedSession} onClose={() => setSelectedSession(null)} title="Session Details">
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+                    <div className="ui-form">
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                             <div>
-                                <h3 style={{ fontWeight: 700, fontSize: 'var(--text-lg)' }}>{selectedSession.clientName}</h3>
+                                <h3 style={{ fontWeight: 700, fontSize: 'var(--text-lg)', marginBottom: 2 }}>{selectedSession.clientName}</h3>
                                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
                                     Trainer: {selectedTrainer?.name || 'Assigned Trainer'}
                                 </p>
@@ -153,19 +158,19 @@ export default function Schedule() {
                             </span>
                         </div>
 
-                        <div style={{ display: 'flex', gap: 16, fontSize: 13, color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', background: 'var(--bg-input)', padding: 12, borderRadius: 'var(--radius-md)' }}>
+                        <div style={{ display: 'flex', gap: 'var(--space-4)', fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', fontFamily: 'var(--font-mono)', background: 'var(--bg-input)', padding: 'var(--space-3)', borderRadius: 'var(--radius-md)' }}>
                             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><CalendarDays size={14} color="var(--accent)" /> {selectedSession.date}</span>
                             <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Clock size={14} color="var(--accent)" /> {selectedSession.timeFrom} - {selectedSession.timeTo || ''}</span>
                         </div>
 
                         <div>
-                            <p style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>Notes</p>
+                            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: 4 }}>Notes</p>
                             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{selectedSession.notes || 'No notes provided.'}</p>
                         </div>
 
-                        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
+                        <FormActions>
                             {selectedSession.status !== 'Cancelled' && (
-                                <button className="btn btn-secondary btn-sm" style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }} onClick={() => handleCancel(selectedSession.id)}>
+                                <button className="btn btn-danger-outline btn-sm" onClick={() => handleCancel(selectedSession.id)}>
                                     <XCircle size={14} /> Cancel Session
                                 </button>
                             )}
@@ -175,10 +180,10 @@ export default function Schedule() {
                                 </button>
                             )}
                             <button className="btn btn-ghost btn-sm" onClick={() => setSelectedSession(null)}>Close</button>
-                        </div>
+                        </FormActions>
                     </div>
                 </Modal>
             )}
-        </div>
+        </PageContainer>
     )
 }

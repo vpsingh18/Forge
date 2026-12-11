@@ -1,24 +1,27 @@
-import { NavLink, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
 import { getInitials, findCurrentMember, findCurrentTrainer } from '../utils/helpers'
 import {
     LayoutDashboard, Users, Dumbbell, UtensilsCrossed,
     TrendingUp, Bell, UserCircle, Trophy,
-    MessageSquare, CalendarCheck, Flame, ChevronLeft,
-    Target, ChartBar, Camera, Activity, CalendarDays, Key, MapPin, Database
+    MessageSquare, CalendarCheck, Flame,
+    ChartBar, Camera, Activity, CalendarDays, Key, Database
 } from 'lucide-react'
 import './Sidebar.css'
 
-function buildMenuItems(role, state, user) {
-    const trainerData = findCurrentTrainer(state.trainers, user)
-    const memberData = findCurrentMember(state.members, user)
-    const myMsgCount = state.messages.filter(m =>
-        m.senderId === user?.id || m.receiverId === user?.id ||
-        m.senderId === memberData?.id || m.receiverId === memberData?.id ||
-        m.senderId === trainerData?.id || m.receiverId === trainerData?.id
-    ).length
+function readSeenMessageIds(storageKey) {
+    try {
+        const raw = localStorage.getItem(storageKey)
+        const parsed = raw ? JSON.parse(raw) : []
+        return new Set(Array.isArray(parsed) ? parsed : [])
+    } catch {
+        return new Set()
+    }
+}
 
+function buildMenuItems(role, hasUnreadReply) {
     const menus = {
         owner: [
             { section: 'Business' },
@@ -32,9 +35,6 @@ function buildMenuItems(role, state, user) {
             { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule' },
             { path: '/owner/notifications', icon: Bell, label: 'Notifications' },
             { path: '/owner/migration', icon: Database, label: 'Data Migration' }
-            // To be added as part of future implementation
-            // { path: '/owner/facilities', icon: MapPin, label: 'Facilities' },
-
         ],
         trainer: [
             { path: '/trainer', icon: LayoutDashboard, label: 'Dashboard' },
@@ -43,7 +43,8 @@ function buildMenuItems(role, state, user) {
             { path: '/trainer/diet-builder', icon: UtensilsCrossed, label: 'Diet Charts' },
             { path: '/trainer/progress', icon: TrendingUp, label: 'Progress Tracking' },
             { path: '/trainer/photos', icon: Camera, label: 'Progress Photos' },
-            { path: '/trainer/messages', icon: MessageSquare, label: 'Messages', badge: myMsgCount > 0 ? String(myMsgCount) : undefined },
+            { path: '/trainer/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },
+            { path: '/trainer/profile', icon: UserCircle, label: 'Profile' },
         ],
         member: [
             { path: '/member', icon: LayoutDashboard, label: 'Dashboard' },
@@ -55,7 +56,7 @@ function buildMenuItems(role, state, user) {
             { path: '/member/book', icon: CalendarDays, label: 'Book Sessions' },
             { path: '/member/leaderboard', icon: Trophy, label: 'Leaderboard', badgeText: 'LIVE', badgeType: 'danger' },
             { path: '/member/challenges', icon: Flame, label: 'Challenges' },
-            { path: '/member/messages', icon: MessageSquare, label: 'Messages', badge: myMsgCount > 0 ? String(myMsgCount) : undefined },
+            { path: '/member/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },
             { path: '/member/profile', icon: UserCircle, label: 'Profile' }
         ]
     }
@@ -67,10 +68,57 @@ export default function Sidebar() {
     const { user } = useAuth()
     const { state } = useApp()
     const navigate = useNavigate()
-    const items = buildMenuItems(user?.role, state, user)
+    const location = useLocation()
 
-    // For member: look up assigned trainer from state
+    const trainerData = user?.role === 'trainer' ? findCurrentTrainer(state.trainers, user) : null
     const memberData = user?.role === 'member' ? findCurrentMember(state.members, user) : null
+
+    const myIds = useMemo(() => {
+        if (user?.role === 'trainer') {
+            return new Set([user?.id, trainerData?.id, trainerData?.profileId].filter(Boolean))
+        }
+        if (user?.role === 'member') {
+            return new Set([user?.id, memberData?.id, memberData?.profileId].filter(Boolean))
+        }
+        return new Set()
+    }, [user?.role, user?.id, trainerData?.id, trainerData?.profileId, memberData?.id, memberData?.profileId])
+
+    const incomingMessages = useMemo(() => {
+        if (myIds.size === 0) return []
+        return state.messages.filter(m => myIds.has(m.receiverId) && !myIds.has(m.senderId))
+    }, [state.messages, myIds])
+
+    const messagesPath = user?.role === 'trainer' ? '/trainer/messages' : user?.role === 'member' ? '/member/messages' : ''
+    const isOnMessagesPage = Boolean(messagesPath && location.pathname === messagesPath)
+    const storageKey = `forge_seen_msgs_${user?.id || user?.role || 'guest'}`
+
+    useEffect(() => {
+        if (!isOnMessagesPage || incomingMessages.length === 0) return
+        try {
+            const seen = readSeenMessageIds(storageKey)
+            let changed = false
+            incomingMessages.forEach(m => {
+                if (m.id && !seen.has(m.id)) {
+                    seen.add(m.id)
+                    changed = true
+                }
+            })
+            if (changed) {
+                localStorage.setItem(storageKey, JSON.stringify([...seen]))
+            }
+        } catch {
+            // ignore storage errors
+        }
+    }, [isOnMessagesPage, incomingMessages, storageKey])
+
+    const hasUnreadReply = useMemo(() => {
+        if (isOnMessagesPage || incomingMessages.length === 0) return false
+        const seen = readSeenMessageIds(storageKey)
+        return incomingMessages.some(m => m.id && !seen.has(m.id))
+    }, [isOnMessagesPage, incomingMessages, storageKey])
+
+    const items = buildMenuItems(user?.role, hasUnreadReply)
+
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
 
     return (
@@ -99,6 +147,9 @@ export default function Sidebar() {
                                 <span>{item.label}</span>
                             </div>
 
+                            {item.hasDot && (
+                                <span className="sidebar-dot" aria-label="New message" />
+                            )}
                             {item.badge && (
                                 <span className="sidebar-badge">{item.badge}</span>
                             )}

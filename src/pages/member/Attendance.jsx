@@ -2,6 +2,8 @@ import { useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import QRCode from '../../components/QRCode'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, EmptyState } from '../../components/ui'
 import { findCurrentMember } from '../../utils/helpers'
 
 export default function Attendance() {
@@ -17,15 +19,15 @@ export default function Attendance() {
     }, [state.clientAttendance, memberId])
 
     return (
-        <div className="animate-fade-in-up">
-            <div className="page-header">
-                <h1>Attendance</h1>
-                <p>Your gym check-in QR pass and attendance history</p>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="Gym"
+                accentTitle="Attendance"
+                subtitle="Your gym check-in QR pass and attendance history"
+            />
 
             <div className="grid-2" style={{ alignItems: 'start' }}>
-                {/* QR Code */}
-                <div className="card-flat" style={{ textAlign: 'center', padding: 'var(--space-8)' }}>
+                <Card style={{ textAlign: 'center', padding: 'var(--space-8)' }}>
                     <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-6)' }}>Your Check-in QR</h3>
 
                     <div style={{ width: 192, height: 192, margin: '0 auto var(--space-6)', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
@@ -40,19 +42,18 @@ export default function Attendance() {
                     <span className={`tag ${memberData?.status === 'active' ? 'tag-success' : 'tag-warning'}`}>
                         {memberData?.status === 'active' ? '✓ Active Member' : '⚠ Check Membership'}
                     </span>
-                </div>
+                </Card>
 
-                {/* Attendance History */}
-                <div className="card-flat">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-5)' }}>
-                        <h3 style={{ fontWeight: 700 }}>Recent Check-ins</h3>
-                        <span className="tag tag-info">{myRecords.length} logged</span>
-                    </div>
-
+                <Card
+                    title="Recent Check-ins"
+                    headerActions={<span className="tag tag-info">{myRecords.length} logged</span>}
+                >
                     {myRecords.length === 0 ? (
-                        <div style={{ padding: 'var(--space-10)', textAlign: 'center', color: 'var(--text-muted)' }}>
-                            No check-ins recorded yet. Show your QR code to a trainer at the desk.
-                        </div>
+                        <EmptyState
+                            variant="plain"
+                            compact
+                            description="No check-ins recorded yet. Show your QR code to a trainer at the desk."
+                        />
                     ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                             {myRecords.map((entry, i) => {
@@ -78,8 +79,8 @@ export default function Attendance() {
                             })}
                         </div>
                     )}
-                </div>
+                </Card>
             </div>
-        </div>
+        </PageContainer>
     )
 }

@@ -1,0 +1,61 @@
+.notif-grid {
+    align-items: stretch;
+}
+
+.notif-history-col {
+    position: relative;
+    min-height: 0;
+}
+
+.notif-history-card {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.notif-history-card .ui-card-header {
+    flex-shrink: 0;
+}
+
+.notif-history-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+    padding-right: var(--space-2);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-light) transparent;
+}
+
+.notif-history-list::-webkit-scrollbar {
+    display: block;
+    width: 6px;
+}
+
+.notif-history-list::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.notif-history-list::-webkit-scrollbar-thumb {
+    background: var(--border-light);
+    border-radius: var(--radius-full);
+}
+
+.notif-history-list::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
+}
+
+@media (max-width: 768px) {
+    .notif-history-col {
+        position: static;
+    }
+
+    .notif-history-card {
+        position: static;
+        max-height: 520px;
+    }
+}
