@@ -58,31 +58,96 @@ Token and credit efficiency are standing requirements. Use the least expensive w
 - Do not install, update, or remove packages without asking me first.
 - If a costly or broad operation is genuinely necessary, explain why briefly before doing it.
 
-### Agent selection by task complexity
+### Automatic agent, skill, plugin, and MCP selection
 
-**Default: use the main Claude Code session only. Do not spawn an agent for ordinary work.** Every agent adds coordination and context overhead and can increase token/credit usage.
+**Default: the main Claude Code session handles the task.** Specialist agents and tools are available for automatic selection, not mandatory execution. Select them only when they materially improve accuracy or reduce total effort.
 
-Use this decision rule:
+The user should be able to describe a task in ordinary language. Do not require the user to name an agent, plugin, skill, MCP server, or tool.
 
-1. **Small task — no agent**
-   - Examples: a local UI change, text/label adjustment, a small bug fix, one component or stylesheet, a focused validation change.
-   - Inspect the relevant files, make the change, and run a narrow check. Do not delegate.
+### Automatic specialist delegation
 
-2. **Medium task — normally no agent**
-   - Examples: a feature contained within one role or a few closely related files; a change spanning a component and its existing context/service.
-   - Keep the work in the main session. Delegate only if there is a clearly independent specialist task that can be completed without duplicating repository exploration or editing the same files.
+Use the available project subagents in `.claude/agents/` automatically when their descriptions match the task and delegation provides a meaningful benefit.
 
-3. **Large or genuinely parallel task — at most one subagent by default**
-   - Consider one subagent only when the task spans separate, independent areas, requires a distinct specialist review, or parallel investigation will materially reduce total effort.
-   - Give it a narrow question or bounded file scope and request a concise result, not a broad repository report.
-   - The main session remains responsible for understanding the requirements, coordinating changes, reviewing the diff, and validating the final result.
-   - Do not have multiple agents inspect the whole repository or edit overlapping files.
-   - Use more than one agent only if I explicitly ask or the work is clearly separable and the benefit outweighs the added token/credit cost. Ask me first before using an agent team or multiple subagents.
+- Do not require the user to explicitly name an agent.
+- Use the smallest number of relevant specialists.
+- Respect each agent's declared tool restrictions and responsibilities.
+- Do not delegate small or straightforward tasks.
+- The main session remains responsible for decisions, implementation coordination, final review, and validation.
+- If a suitable agent is unavailable, continue in the main session when safe.
+- Never claim an agent was used unless it was actually invoked.
 
-4. **Unclear task — ask me, do not delegate guessing**
-   - Agents must not be used to make product decisions or resolve ambiguous requirements on my behalf.
+#### Complexity-based execution
 
-Do not use an agent merely to “double-check” a small change. For review, inspect the relevant diff yourself unless an independent review is materially valuable for a high-impact change.
+1. **Small tasks — main session only**
+   - Examples: text or label changes, a local CSS adjustment, a small bug fix, one component, a focused validation.
+   - Do not spawn subagents.
+   - Do not perform broad documentation research or repository scans.
+   - Make the smallest relevant change and run a narrow check.
+
+2. **Medium tasks — main session by default**
+   - Examples: a feature contained within one role or a few closely related files.
+   - Use the main session unless a specialist provides a clear benefit.
+   - At most one specialist subagent by default.
+   - Avoid parallel work when tasks share files or require the same context.
+
+3. **Large tasks — selective delegation**
+   - Examples: changes spanning multiple independent modules, complex cross-role workflows, or substantial authentication/data-flow work.
+   - The main session remains responsible for requirements, architecture, coordination, final review, and validation.
+   - Use one or two relevant specialists only when their work is genuinely separable and the expected benefit exceeds the token/context overhead.
+   - Do not have agents independently scan the entire repository.
+   - Do not let multiple agents edit overlapping files.
+   - Use more agents only when the user explicitly requests it or approves a clear justification.
+
+4. **Unclear tasks — ask the user**
+   - Do not delegate ambiguity or ask agents to invent product decisions.
+   - Ask the smallest specific question needed before implementing any materially uncertain behaviour.
+
+#### Forge specialist-agent roles
+
+Use these roles when relevant. They are selection guidelines, not a requirement to create or invoke every agent on every task.
+
+- **Forge Architect:** Cross-module investigation, architecture impact, and dependency tracing.
+- **Supabase Specialist:** Supabase Auth, PostgreSQL, RLS, Realtime, Edge Functions, schema mapping, and persistence.
+- **Frontend Specialist:** React components, JSX, CSS, responsive layouts, and role-dashboard consistency.
+- **QA Specialist:** Targeted validation, regression testing, and browser-based workflows.
+- **Security Reviewer:** Authentication, authorisation, gym data isolation, RLS, account lifecycle, and security-sensitive changes.
+
+Prefer a single relevant specialist. Do not invoke several specialists merely to obtain multiple opinions on a small task.
+
+#### Automatic tool and skill selection
+
+Use only integrations that are actually installed, connected, available, and relevant. Never assume availability from a mention in this file.
+
+- **Ponytail:** Follow its installed coding-discipline guidance when available. Prefer existing code, native platform capabilities, and minimal implementations. Do not invoke extra Ponytail workflows unless useful. Its test rule applies here only as small inline assert-style self-checks for non-trivial logic; do not add test files or test frameworks.
+- **Context7:** Consult it when current or version-specific library documentation is important, when an API may have changed, or when implementation details are uncertain. Do not query documentation for routine changes whose correct pattern is already clear in the repository.
+- **Supabase integration:** Use for relevant Supabase documentation or operations when connected and authorised. Prefer read-only inspection first. Ask before consequential database, schema, RLS, production, or destructive operations.
+- **Playwright MCP:** Use when real browser interaction is needed to verify a user-visible workflow. Do not launch a browser for simple code edits or claim browser testing unless it was performed.
+- **Graphify:** Use only when code relationship mapping or cross-module dependency tracing would materially help. Do not regenerate or query graphs for ordinary local changes.
+- **Code Review:** Means the built-in `/code-review` for local diffs; use the `code-review` plugin only for GitHub pull requests. Use for significant changes, high-impact workflows, or when an independent review is likely to find issues. Do not run it after every trivial edit.
+- **Feature Dev:** Use only for substantial, multi-stage feature work when its workflow adds value. Do not use it for routine bug fixes or small changes. Prefer the Forge agents over feature-dev's `code-architect`, `code-explorer`, and `code-reviewer` agents.
+- **Frontend Design:** Use for substantial UI design work when needed. Preserve Forge's existing design system and role themes; do not redesign unrelated screens.
+- **Security Guidance:** Use for authentication, authorisation, permissions, data isolation, account lifecycle, and other security-sensitive changes.
+
+If an integration is missing or disconnected, do not repeatedly retry it or pretend it was used. Continue with available repository evidence when safe, or tell the user what is unavailable if it materially blocks the task.
+
+#### Model and provider restrictions
+
+- Do not install, configure, invoke, or route requests through OmniRoute.
+- Do not configure third-party model routers, gateways, or alternative providers.
+- Use the user's existing Claude Code subscription and native Claude Code model selection.
+- Do not change models or providers without the user's explicit approval.
+- Use the least expensive suitable native model for the task when model choice is available.
+- Use a stronger model when complexity, uncertainty, security, or correctness warrants it. Never sacrifice correctness or security merely to reduce token usage.
+
+#### Token and context efficiency
+
+- Keep the set of active tools and loaded context as small as practical.
+- Do not invoke every connected MCP server on every turn.
+- Avoid unnecessary subagents, agent teams, parallel execution, repeated tool calls, broad scans, and verbose outputs.
+- Give agents bounded questions, narrow file scopes, and concise output requirements.
+- Reuse findings already established in the current session.
+- Do not use a specialist just to restate information the main session already knows.
+- Tool selection should be automatic but selective: relevance and expected value must justify the context and execution cost.
 
 ## 5. Forge architecture rules — preserve these carefully
 
@@ -209,3 +274,8 @@ Do not list unrelated suggestions or propose extra features unless I ask.
 ## 11. Instruction priority
 
 My explicit instructions in the current task take priority over these defaults. Project-specific constraints in this file apply to all other tasks. If instructions conflict or cannot be reconciled safely, stop and ask me instead of guessing.
+
+
+## 12. Explicit provider restriction
+
+Do not install, configure, or use OmniRoute or any third-party model router/gateway. Use native Claude Code model selection and the user's existing Claude Code subscription. Do not change providers or introduce separate provider billing without explicit approval.
