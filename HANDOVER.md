@@ -91,3 +91,33 @@
 - Import layout & UI primitives from `src/layouts/PageContainer` and `src/components/ui` — do not duplicate headers, tables, forms, or cards inside individual role folders.
 - Always use `<Select>` from `src/components/ui` instead of raw `<select>`.
 - Keep `src/pages/trainer/AttendanceModal.jsx` untouched unless addressing its pre-existing `react-hooks/set-state-in-effect` lint error separately.
+
+---
+
+## 6. Trainer QA — T1 and related fixes (2026-12-13)
+
+Branch: `forgev1.1_ui-polish`. Source: `Forge QA task list.xlsx`, row T1.
+
+### Done
+- **T1 — roster Progress column** (`TrainerDashboard.jsx`): replaced the invented values (`weight - 2`, `totalWorkouts * 0.05`) with the weight change between the client's **last two check-ins**, using `analyzeTrends` from `trendEngine.js`. Coloured by goal sentiment (green/red; grey = neutral, e.g. weight for General Fitness, which is judged on body fat). Shows "—" with fewer than two check-ins.
+- **Progress Tracker lists all assigned clients**, not only PT clients (`ProgressTracker.jsx`). RLS already allowed this; no schema change.
+- **PT vs Regular**: PT/Regular tags and PT-first ordering on the dashboard roster, Progress Tracker and My Clients (stable sort, existing order kept within each group).
+- **Log Progress validation** (`ProgressTracker.jsx`): date required, no future dates (`max` + check), at least one measurement, values > 0, percentages ≤ 100, values within the `progress_logs` column limits, visceral fat a whole number. Save button disables after the first click.
+- **One check-in per day**: saving for a date that already has a check-in replaces it (form shows a hint). Reducer filters the same date; `db.addProgressLog` inserts first, then deletes that day's older rows.
+- **Ordering and current weight** (`AppContext.jsx`, `supabaseService.js`): logs kept in date order; a back-dated check-in no longer overwrites `members.weight`; fetch orders by `date, created_at`.
+- **Escape closes pop-ups**: shared `Modal.jsx` and the Progress Photos lightbox.
+- **Local "today"**: new `todayISO()` in `helpers.js` (device local time; `toISOString()` is UTC, i.e. yesterday before 05:30 IST). Used in `TrainerDashboard.jsx`, `AttendanceModal.jsx` (only the helper swap), `owner/Schedule.jsx` and `ProgressTracker.jsx`.
+- **Data cleanup** (live DB, this trainer's clients only): removed future-dated, blank, negative and same-day duplicate `progress_logs` rows; reset affected `members.weight` to the latest remaining check-in.
+
+### Verification
+- Playwright runs against the live Supabase project as a trainer: logged check-ins, every validation case, double-click, back-dated and same-day entries, reloads, Escape on each pop-up, phone width (390px), and a clock-in at 04:12 IST stored as the correct local date.
+- `npm run build` passes. ESLint passes on the changed files except the existing `react-refresh/only-export-components` error in `AppContext.jsx`.
+- Not tested in the browser: owner Schedule (no owner login), QR client check-in (needs a camera), Progress Photos lightbox (no photos).
+- Test data left in place on purpose: the trainer's 04:12 am clock-in on 2026-12-13 and a few check-ins for Surabhi and Akki.
+
+### Pending — known issues, not implemented
+- The roster's **Attendance** and **Status** columns are still invented (`totalWorkouts / 2.5`, streak-based). Not covered by the QA sheet.
+- **Progress Photos** is still PT-only.
+- Several **member and owner pages still use the UTC date** (`toISOString().split('T')[0]`): member DietPlan "today" key, BookSessions default/min date, Messages timestamps, owner Members join/expiry dates, Trainers join date, Diet/Workout builder `createdAt`, progress photo date, CSV import defaults, and fallbacks in `supabaseService.js`. Switch them to `todayISO()`.
+- The owner's **Revenue export pop-up** (custom `rev-modal-overlay`, not `Modal`) doesn't close with Escape.
+- The **live database has no `profiles.deleted_at` column**: every page load sends a profiles query that fails with HTTP 400. Login still works. The current `supabase/schema.sql` has probably not been applied.

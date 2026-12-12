@@ -56,6 +56,12 @@ export function formatCurrency(amount, currencySetting = 'INR (₹)') {
 /**
  * Format a date string to readable format
  */
+// Today's date (YYYY-MM-DD) in the device's local time zone; toISOString() is UTC (yesterday before 05:30 IST)
+export function todayISO() {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 export function formatDate(dateString) {
     const d = parseLocalDate(dateString) || new Date(dateString)
     if (Number.isNaN(d.getTime())) return '—'

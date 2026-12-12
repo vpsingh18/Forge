@@ -142,7 +142,8 @@ function appReducer(state, action) {
         case 'ADD_PROGRESS_LOG': {
             const { memberId, log } = action.payload
             const exists = state.progressLogs.find(e => e.memberId === memberId)
-            const nextMembers = log.weight != null
+            // A back-dated check-in must not overwrite the member's current weight
+            const nextMembers = log.weight != null && isLatestProgressLog(exists?.logs, log)
                 ? state.members.map(m => m.id === memberId ? { ...m, weight: Number(log.weight) } : m)
                 : state.members
             return {
@@ -151,7 +152,8 @@ function appReducer(state, action) {
                 progressLogs: exists
                     ? state.progressLogs.map(e =>
                         e.memberId === memberId
-                            ? { ...e, logs: [...e.logs, log] }
+                            // One check-in per day: a new one replaces that day's entry; keep logs in date order
+                            ? { ...e, logs: [...e.logs.filter(l => l.date !== log.date), log].sort((a, b) => a.date.localeCompare(b.date)) }
                             : e
                     )
                     : [...state.progressLogs, { memberId, logs: [log] }],
@@ -321,6 +323,10 @@ function appReducer(state, action) {
     }
 }
 
+function isLatestProgressLog(logs, log) {
+    return (logs || []).every(l => !l.date || l.date <= log.date)
+}
+
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
         case 'ADD_MEMBER':
@@ -366,7 +372,8 @@ function persistActionToDb(action, currentState, currentUser) {
         }
         case 'ADD_PROGRESS_LOG': {
             const tasks = [db.addProgressLog(action.payload.memberId, action.payload.log)]
-            if (action.payload.log?.weight != null) {
+            const prevLogs = currentState.progressLogs.find(e => e.memberId === action.payload.memberId)?.logs
+            if (action.payload.log?.weight != null && isLatestProgressLog(prevLogs, action.payload.log)) {
                 tasks.push(db.updateMember({ id: action.payload.memberId, weight: Number(action.payload.log.weight) }))
             }
             return Promise.all(tasks)

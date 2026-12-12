@@ -6,6 +6,7 @@ import { PageHeader, Card, StatGrid, DataTable, FormActions, Avatar, Select } fr
 import StatCard from '../../components/StatCard'
 import Modal from '../../components/Modal'
 import { CalendarDays, Clock, CheckCircle2, XCircle } from 'lucide-react'
+import { todayISO } from '../../utils/helpers'
 
 export default function Schedule() {
     const { state, dispatch } = useApp()
@@ -15,17 +16,17 @@ export default function Schedule() {
     const [dateFilter, setDateFilter] = useState('All')
     const [selectedSession, setSelectedSession] = useState(null)
 
-    const todayISO = new Date().toISOString().split('T')[0]
+    const todayDate = todayISO()
     const allSessions = useMemo(() => state.sessions || [], [state.sessions])
 
-    const todaySessions = allSessions.filter(s => s.date === todayISO)
+    const todaySessions = allSessions.filter(s => s.date === todayDate)
     const upcomingSessions = allSessions.filter(s => s.status === 'Confirmed')
     const pendingSessions = allSessions.filter(s => s.status === 'Pending')
 
     const filteredSessions = useMemo(() => {
         const q = search.trim().toLowerCase()
         return allSessions.filter(s => {
-            if (dateFilter === 'Today' && s.date !== todayISO) return false
+            if (dateFilter === 'Today' && s.date !== todayDate) return false
             if (dateFilter === 'Upcoming' && s.status !== 'Confirmed') return false
             if (dateFilter === 'Pending' && s.status !== 'Pending') return false
             if (q) {
@@ -39,7 +40,7 @@ export default function Schedule() {
             }
             return true
         }).sort((a, b) => new Date(a.date) - new Date(b.date))
-    }, [allSessions, dateFilter, todayISO, search, state.trainers])
+    }, [allSessions, dateFilter, todayDate, search, state.trainers])
 
     const handleConfirm = (id) => {
         dispatch({ type: 'CONFIRM_SESSION', payload: id })

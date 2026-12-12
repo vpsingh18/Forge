@@ -2,12 +2,10 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { Camera, CameraOff, Clock, CheckCircle2, PartyPopper } from 'lucide-react'
 import jsQR from 'jsqr'
 import Modal from '../../components/Modal'
+import { todayISO } from '../../utils/helpers'
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-}
-function todayISO() {
-    return new Date().toISOString().split('T')[0]
 }
 
 export default function AttendanceModal({
