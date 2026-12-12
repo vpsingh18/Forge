@@ -15,8 +15,7 @@ export default function ResetPassword() {
 
     if (isLoading) return null
     if (!user) return <Navigate to="/login" replace />
-    const canReset = user.mustResetPassword || user.isRecovery
-    if (!canReset) return <Navigate to={`/${user.role}`} replace />
+    if (!user.mustResetPassword) return <Navigate to={`/${user.role}`} replace />
 
     const handleReset = async (e) => {
         e.preventDefault()
@@ -55,10 +54,7 @@ export default function ResetPassword() {
                     <div className="login-brand-logo" style={{ marginBottom: 12 }}>FORGE<span>.</span></div>
                     <h1 className="login-form-heading">SET NEW PASSWORD</h1>
                     <p className="login-form-sub">
-                        Signed in as <strong>{user.email}</strong>.{' '}
-                        {user.isRecovery
-                            ? 'Enter a new password for your account below.'
-                            : 'You must reset your temporary password before accessing your dashboard.'}
+                        Signed in as <strong>{user.email}</strong>. You must reset your temporary password before accessing your dashboard.
                     </p>
 
                     {error && (

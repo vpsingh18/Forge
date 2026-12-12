@@ -20,7 +20,7 @@ export function generateTemporaryPassword() {
     return chars.sort(() => Math.random() - 0.5).join('')
 }
 
-export async function provisionMemberAccount({ email, name, gymName = 'Forge Fitness Hub', gymId = null }) {
+export async function provisionMemberAccount({ email, name, gymName = 'Forge Fitness Hub' }) {
     const cleanEmail = email.trim()
     const tempPassword = generateTemporaryPassword()
     const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : ''
@@ -87,7 +87,6 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
                 data: {
                     name: name?.trim() || cleanEmail.split('@')[0],
                     role: 'member',
-                    gym_id: isUuid(gymId) ? gymId : null,
                     gym_name: gymName,
                     must_reset_password: true,
                 },
@@ -125,7 +124,6 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
 export function fromDbMember(row) {
     return {
         id: row.id,
-        gymId: row.gym_id || null,
         profileId: row.profile_id || null,
         trainerId: row.trainer_id || null,
         name: row.name,
@@ -151,7 +149,6 @@ export function fromDbMember(row) {
         joinDate: row.join_date || '',
         expiryDate: row.expiry_date || '',
         amountPaid: Number(row.amount_paid ?? 0),
-        paymentMethod: row.payment_method || 'UPI',
         streak: row.streak ?? 0,
         totalWorkouts: row.total_workouts ?? 0,
         points: row.points ?? 0,
@@ -186,14 +183,12 @@ export function toDbMember(m) {
         join_date: m.joinDate || new Date().toISOString().split('T')[0],
         expiry_date: m.expiryDate || null,
         amount_paid: Number(m.amountPaid ?? 0),
-        payment_method: m.paymentMethod || 'UPI',
         streak: Number(m.streak ?? 0),
         total_workouts: Number(m.totalWorkouts ?? 0),
         points: Number(m.points ?? 0),
         badges: m.badges || [],
     }
     if (isUuid(m.id)) row.id = m.id
-    if (isUuid(m.gymId)) row.gym_id = m.gymId
     return row
 }
 
@@ -231,7 +226,6 @@ export function toDbTrainer(t) {
         sessions_this_month: Number(t.sessionsThisMonth ?? 0),
     }
     if (isUuid(t.id)) row.id = t.id
-    if (isUuid(t.gymId)) row.gym_id = t.gymId
     return row
 }
 
@@ -312,24 +306,6 @@ export function fromDbMessage(row) {
     }
 }
 
-export function fromDbPayment(row) {
-    return {
-        id: row.id,
-        gymId: row.gym_id || null,
-        memberId: row.member_id || null,
-        memberName: row.member_name,
-        memberEmail: row.member_email || '',
-        planId: row.plan_id || '',
-        planName: row.plan_name || '',
-        membershipType: row.membership_type || 'regular',
-        amount: Number(row.amount ?? 0),
-        discount: Number(row.discount ?? 0),
-        method: row.payment_method || 'UPI',
-        receipt: row.receipt_no || '',
-        date: row.paid_at || row.created_at?.split('T')[0] || '',
-    }
-}
-
 export function fromDbGymSettings(row) {
     if (!row) return DEFAULT_GYM_SETTINGS
     return {
@@ -373,10 +349,8 @@ export async function checkOwnRoleRecordExists(role, authUserId) {
 
 // ── Fetch All Initial / Synced Data ───────────────────────────────────────────
 
-export async function fetchAllData(gymId = null) {
+export async function fetchAllData() {
     if (!isSupabaseConfigured || !supabase) return null
-
-    const scoped = (query) => (isUuid(gymId) ? query.eq('gym_id', gymId) : query)
 
     const [
         membersRes,
@@ -392,23 +366,21 @@ export async function fetchAllData(gymId = null) {
         notifsRes,
         msgsRes,
         settingsRes,
-        paymentsRes,
         leaderboardRes,
     ] = await Promise.all([
-        scoped(supabase.from('members').select('*')).order('created_at', { ascending: true }),
-        scoped(supabase.from('trainers').select('*')).order('created_at', { ascending: true }),
-        scoped(supabase.from('workouts').select('*')).order('created_at', { ascending: true }),
-        scoped(supabase.from('diets').select('*')),
-        scoped(supabase.from('programs').select('*')).order('created_at', { ascending: true }),
-        scoped(supabase.from('progress_logs').select('*')).order('date', { ascending: true }),
-        scoped(supabase.from('progress_photos').select('*')).order('created_at', { ascending: true }),
-        scoped(supabase.from('sessions').select('*')).order('date', { ascending: true }),
-        scoped(supabase.from('trainer_attendance').select('*')).order('date', { ascending: false }),
-        scoped(supabase.from('client_attendance').select('*')).order('date', { ascending: false }),
-        scoped(supabase.from('notifications').select('*')).order('sent_at', { ascending: false }),
-        scoped(supabase.from('messages').select('*')).order('sent_at', { ascending: true }),
-        scoped(supabase.from('gym_settings').select('*')).limit(1),
-        scoped(supabase.from('payments').select('*')).order('paid_at', { ascending: false }).then(r => r, () => ({ data: [] })),
+        supabase.from('members').select('*').order('created_at', { ascending: true }),
+        supabase.from('trainers').select('*').order('created_at', { ascending: true }),
+        supabase.from('workouts').select('*').order('created_at', { ascending: true }),
+        supabase.from('diets').select('*'),
+        supabase.from('programs').select('*').order('created_at', { ascending: true }),
+        supabase.from('progress_logs').select('*').order('date', { ascending: true }),
+        supabase.from('progress_photos').select('*').order('created_at', { ascending: true }),
+        supabase.from('sessions').select('*').order('date', { ascending: true }),
+        supabase.from('trainer_attendance').select('*').order('date', { ascending: false }),
+        supabase.from('client_attendance').select('*').order('date', { ascending: false }),
+        supabase.from('notifications').select('*').order('sent_at', { ascending: false }),
+        supabase.from('messages').select('*').order('sent_at', { ascending: true }),
+        supabase.from('gym_settings').select('*').limit(1),
         supabase.rpc('get_leaderboard').then(r => r, () => ({ data: null })),
     ])
 
@@ -489,7 +461,6 @@ export async function fetchAllData(gymId = null) {
         clientAttendance: (clientAttRes.data || []).map(fromDbClientAttendance),
         notifications: (notifsRes.data || []).map(fromDbNotification),
         messages: (msgsRes.data || []).map(fromDbMessage),
-        payments: (paymentsRes?.data || []).map(fromDbPayment),
         settings: fromDbGymSettings(settingsRes.data?.[0]),
         leaderboard,
     }
@@ -504,7 +475,7 @@ export function subscribeToRealtimeChanges(onChange) {
         'members', 'trainers', 'programs', 'workouts', 'diets',
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
-        'notifications', 'messages', 'gym_settings', 'payments',
+        'notifications', 'messages', 'gym_settings',
     ]
 
     let channel = supabase.channel('forge-realtime-sync')
@@ -571,7 +542,6 @@ export const db = {
         }
         if (payload.joinDate !== undefined) patch.join_date = payload.joinDate
         if (payload.amountPaid !== undefined) patch.amount_paid = Number(payload.amountPaid)
-        if (payload.paymentMethod !== undefined) patch.payment_method = payload.paymentMethod
         if (payload.points !== undefined) patch.points = Number(payload.points)
         if (payload.streak !== undefined) patch.streak = Number(payload.streak)
         if (payload.totalWorkouts !== undefined) patch.total_workouts = Number(payload.totalWorkouts)
@@ -838,9 +808,9 @@ export const db = {
         if (error) console.error('Supabase addMessage error:', error.message)
     },
 
-    async saveGymSettings(settings, ownerId, gymId = null) {
+    async saveGymSettings(settings, ownerId) {
         if (!isSupabaseConfigured || !supabase || !isUuid(ownerId)) return
-        const row = {
+        const { error } = await supabase.from('gym_settings').upsert({
             owner_id: ownerId,
             gym_name: settings.gymName || DEFAULT_GYM_SETTINGS.gymName,
             currency: settings.currency || DEFAULT_GYM_SETTINGS.currency,
@@ -848,36 +818,7 @@ export const db = {
             theme: settings.theme || 'dark',
             tiers: settings.tiers || DEFAULT_GYM_SETTINGS.tiers,
             updated_at: new Date().toISOString(),
-        }
-        if (isUuid(gymId)) {
-            row.gym_id = gymId
-            const { error } = await supabase.from('gym_settings').upsert(row, { onConflict: 'gym_id' })
-            if (error) console.error('Supabase saveGymSettings error:', error.message)
-            await supabase.from('gyms').update({ name: row.gym_name }).eq('id', gymId)
-        } else {
-            const { error } = await supabase.from('gym_settings').upsert(row, { onConflict: 'owner_id' })
-            if (error) console.error('Supabase saveGymSettings error:', error.message)
-        }
-    },
-
-    async addPayment(payment) {
-        if (!isSupabaseConfigured || !supabase) return
-        const row = {
-            ...(isUuid(payment.id) ? { id: payment.id } : {}),
-            ...(isUuid(payment.gymId) ? { gym_id: payment.gymId } : {}),
-            member_id: isUuid(payment.memberId) ? payment.memberId : null,
-            member_name: payment.memberName || 'Member',
-            member_email: payment.memberEmail || null,
-            plan_id: payment.planId ? String(payment.planId) : null,
-            plan_name: payment.planName || null,
-            membership_type: payment.membershipType || 'regular',
-            amount: Number(payment.amount ?? 0),
-            discount: Number(payment.discount ?? 0),
-            payment_method: payment.method || 'UPI',
-            receipt_no: payment.receipt || `REC-${Date.now().toString().slice(-6)}`,
-            paid_at: payment.date || new Date().toISOString().split('T')[0],
-        }
-        const { error } = await supabase.from('payments').insert(row)
-        if (error) console.error('Supabase addPayment error:', error.message)
+        }, { onConflict: 'owner_id' })
+        if (error) console.error('Supabase saveGymSettings error:', error.message)
     },
 }

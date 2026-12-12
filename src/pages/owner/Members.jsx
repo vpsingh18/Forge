@@ -3,11 +3,9 @@ import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
-import { formatDate, daysUntil, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, formatCurrency, getMemberDues } from '../../utils/helpers'
-import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, FileText } from 'lucide-react'
+import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, formatCurrency } from '../../utils/helpers'
+import { Search, Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail } from 'lucide-react'
 import Modal from '../../components/Modal'
-import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, ActionToolbar, Avatar, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import './Members.css'
 
 /* ── Factory: always produces a fresh default with today's date ── */
@@ -16,7 +14,7 @@ function freshMember() {
         name: '', email: '', phone: '', age: '', dob: '',
         goal: 'General Fitness', membershipType: 'regular', trainerId: '',
         status: 'active', joinDate: new Date().toISOString().split('T')[0],
-        expiryDate: '', amountPaid: '', planId: '', discount: '', paymentMethod: 'UPI',
+        expiryDate: '', amountPaid: '', planId: '', discount: '',
         streak: 0, totalWorkouts: 0, weight: '', height: '',
         points: 0, badges: [], avatar: null
     }
@@ -41,8 +39,7 @@ function memberToForm(member) {
         discount: member.discount != null ? String(member.discount) : '',
         dob: member.dob || '',
         planId: member.planId || '',
-        trainerId: member.trainerId || '',
-        paymentMethod: member.paymentMethod || 'UPI',
+        trainerId: member.trainerId || ''
     }
 }
 
@@ -64,13 +61,6 @@ const MODAL_CONFIG = {
         showSteps: false,
     },
 }
-
-const STATUS_FILTERS = [
-    { value: 'all', label: 'All' },
-    { value: 'active', label: 'Active' },
-    { value: 'expiring', label: 'Expiring' },
-    { value: 'expired', label: 'Expired' },
-]
 
 export default function Members() {
     const { state, dispatch } = useApp()
@@ -200,13 +190,10 @@ export default function Members() {
     const handleDiscount = (val) => {
         const disc = Number(val) || 0
         const plan = availablePlans.find(p => String(p.id) === String(form.planId))
-        // In edit on the same plan, Amount Paid is the running total paid — don't overwrite it
-        const original = mode === 'edit' ? state.members.find(m => m.id === form.id) : null
-        const keepPaid = original && String(original.planId || '') === String(form.planId || '')
         setForm(prev => ({
             ...prev,
             discount: val,
-            amountPaid: plan && !keepPaid ? String(Math.max(0, plan.price - disc)) : prev.amountPaid
+            amountPaid: plan ? String(Math.max(0, plan.price - disc)) : prev.amountPaid
         }))
     }
 
@@ -251,34 +238,12 @@ export default function Members() {
         if (mode === 'add') {
             if (!canProceedStep1 || !canSavePlan) return
             setProvisioning(true)
-            const newMemberId = generateUuid()
-            const chosenPlan = availablePlans.find(p => String(p.id) === String(payload.planId))
-            dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: newMemberId } })
-            if (payload.amountPaid > 0) {
-                dispatch({
-                    type: 'ADD_PAYMENT',
-                    payload: {
-                        id: generateUuid(),
-                        memberId: newMemberId,
-                        memberName: payload.name,
-                        memberEmail: payload.email,
-                        planId: payload.planId,
-                        planName: chosenPlan?.name || payload.plan || 'Membership',
-                        membershipType: payload.membershipType || 'regular',
-                        amount: payload.amountPaid,
-                        discount: payload.discount || 0,
-                        method: payload.paymentMethod || 'UPI',
-                        receipt: `REC-${newMemberId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
-                        date: payload.joinDate || new Date().toISOString().split('T')[0],
-                    },
-                })
-            }
+            dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: generateUuid() } })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({
                 email: payload.email,
                 name: payload.name,
                 gymName,
-                gymId: user?.gymId || null,
             })
             setProvisioning(false)
             closeModal()
@@ -291,56 +256,10 @@ export default function Members() {
             return
         } else if (mode === 'edit') {
             if (!canProceedStep1) return
-            const original = state.members.find(m => m.id === payload.id)
-            const planChanged = String(original?.planId || '') !== String(payload.planId || '')
-            // New tier → payment for the full entered amount; same tier → the increase is an installment
-            const payAmount = planChanged ? payload.amountPaid : payload.amountPaid - (Number(original?.amountPaid) || 0)
             dispatch({ type: 'UPDATE_MEMBER', payload })
-            if (payAmount > 0) {
-                const payId = generateUuid()
-                const chosenPlan = availablePlans.find(p => String(p.id) === String(payload.planId))
-                dispatch({
-                    type: 'ADD_PAYMENT',
-                    payload: {
-                        id: payId,
-                        memberId: payload.id,
-                        memberName: payload.name,
-                        memberEmail: payload.email,
-                        planId: payload.planId,
-                        planName: chosenPlan?.name || payload.plan || 'Membership',
-                        membershipType: payload.membershipType || 'regular',
-                        amount: payAmount,
-                        discount: planChanged ? (payload.discount || 0) : 0,
-                        method: payload.paymentMethod || 'UPI',
-                        receipt: `REC-${payId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
-                        date: new Date().toISOString().split('T')[0],
-                    },
-                })
-            }
         } else if (mode === 'renew') {
             if (!canSavePlan) return
-            const chosenPlan = availablePlans.find(p => String(p.id) === String(payload.planId))
             dispatch({ type: 'UPDATE_MEMBER', payload })
-            if (payload.amountPaid > 0) {
-                const payId = generateUuid()
-                dispatch({
-                    type: 'ADD_PAYMENT',
-                    payload: {
-                        id: payId,
-                        memberId: payload.id,
-                        memberName: payload.name,
-                        memberEmail: payload.email,
-                        planId: payload.planId,
-                        planName: chosenPlan?.name || payload.plan || 'Renewal',
-                        membershipType: payload.membershipType || 'regular',
-                        amount: payload.amountPaid,
-                        discount: payload.discount || 0,
-                        method: payload.paymentMethod || 'UPI',
-                        receipt: `REC-${payId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
-                        date: new Date().toISOString().split('T')[0],
-                    },
-                })
-            }
         }
         closeModal()
     }
@@ -350,209 +269,142 @@ export default function Members() {
         setDeleteConfirm(null)
     }
 
-    // Combined invoice for a fully paid plan: the member's latest payments that make up amountPaid
-    const handleDownloadPlanInvoice = (member) => {
-        const plan = resolveMemberPlan(member, state.settings)
-        const { total, paid } = getMemberDues(member, state.settings)
-        const history = (state.payments || [])
-            .filter(p => p.memberId === member.id)
-            .sort((a, b) => new Date(b.date) - new Date(a.date))
-        const lines = []
-        let sum = 0
-        for (const p of history) {
-            if (sum >= paid) break
-            lines.push(p)
-            sum += Number(p.amount) || 0
-        }
-        if (lines.length === 0) {
-            lines.push({ date: member.joinDate, method: member.paymentMethod || 'UPI', amount: paid, receipt: '—' })
-        }
-        lines.reverse()
-        const invoiceNo = `INV-${String(member.id).replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}-${lines.length}`
-        const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
-        const rows = lines.map((p, i) => `
-      <tr>
-        <td>Installment ${i + 1}</td>
-        <td>${p.receipt || '—'}</td>
-        <td>${p.date ? formatDate(p.date) : '—'}</td>
-        <td>${p.method || 'UPI'}</td>
-        <td>${formatCurrency(p.amount, currencySetting)}</td>
-      </tr>`).join('')
-        const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<title>Invoice ${invoiceNo}</title>
-<style>
-  body { font-family: system-ui, -apple-system, sans-serif; max-width: 680px; margin: 40px auto; padding: 32px; color: #111827; border: 1px solid #e5e7eb; border-radius: 12px; }
-  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f59e0b; padding-bottom: 16px; margin-bottom: 24px; }
-  .brand { font-size: 22px; font-weight: 800; letter-spacing: 0.08em; }
-  .meta { text-align: right; font-size: 13px; color: #6b7280; }
-  table { width: 100%; border-collapse: collapse; margin: 20px 0; }
-  th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #e5e7eb; font-size: 14px; }
-  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; }
-  .total { font-size: 20px; font-weight: 800; color: #d97706; text-align: right; margin-top: 16px; }
-</style>
-</head>
-<body>
-  <div class="header">
-    <div>
-      <div class="brand">${gymName}</div>
-      <div style="font-size:12px;color:#6b7280;margin-top:4px;">Membership Invoice — Paid in Full</div>
-    </div>
-    <div class="meta">
-      <div><strong>Invoice:</strong> ${invoiceNo}</div>
-      <div><strong>Date:</strong> ${formatDate(new Date().toISOString().split('T')[0])}</div>
-    </div>
-  </div>
-  <div><strong>Billed To:</strong> ${member.name}${member.email ? ` (${member.email})` : ''}</div>
-  <div style="margin-top:6px;"><strong>Plan:</strong> ${plan?.name || member.plan || 'Membership'} · ${member.joinDate ? formatDate(member.joinDate) : '—'} to ${member.expiryDate ? formatDate(member.expiryDate) : '—'}</div>
-  <table>
-    <thead><tr><th>Description</th><th>Receipt</th><th>Date</th><th>Method</th><th>Amount</th></tr></thead>
-    <tbody>${rows}
-    </tbody>
-  </table>
-  <div style="text-align:right;font-size:14px;color:#6b7280;">Plan Amount: ${formatCurrency(total, currencySetting)}${Number(member.discount) ? ` (after ${formatCurrency(member.discount, currencySetting)} discount)` : ''}</div>
-  <div class="total">Total Paid: ${formatCurrency(paid, currencySetting)}</div>
-</body>
-</html>`
-        const blob = new Blob([html], { type: 'text/html;charset=utf-8;' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `invoice-${invoiceNo}.html`
-        document.body.appendChild(a)
-        a.click()
-        document.body.removeChild(a)
-        URL.revokeObjectURL(url)
-    }
-
     const selectedPlan = availablePlans.find(p => String(p.id) === String(form.planId)) || resolveMemberPlan(form, state.settings)
 
     return (
-        <PageContainer>
-            <PageHeader
-                title="Members"
-                accentTitle="Directory"
-                subtitle="Manage memberships and member details"
-                actions={
+        <div className="animate-fade-in-up">
+            <div className="page-header">
+                <div>
+                    <h1 className="members-title">MEMBERS</h1>
+                    <p className="od-sub">Manage memberships and member details</p>
+                </div>
+                <div className="page-header-actions">
                     <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-member-btn">
                         <Plus size={16} /> Add Member
                     </button>
-                }
-            />
-
-            <ActionToolbar
-                wrapped
-                searchValue={search}
-                onSearchChange={setSearch}
-                searchPlaceholder="Search by member, email, or trainer..."
-                filters={STATUS_FILTERS}
-                activeFilter={filter}
-                onFilterChange={setFilter}
-            />
-
-            {filtered.length > 0 ? (
-                <div className="members-grid">
-                    {filtered.map(member => {
-                        const days = daysUntil(member.expiryDate)
-                        const effectiveStatus = computeMemberStatus(member.expiryDate, member.status)
-                        const plan = resolveMemberPlan(member, state.settings)
-                        const dues = getMemberDues(member, state.settings)
-                        const assignedTrainer = member.trainerId
-                            ? state.trainers.find(t => t.id === member.trainerId)
-                            : null
-                        return (
-                            <Card variant="interactive" key={member.id}>
-                                <div className="member-card-header">
-                                    <Avatar name={member.name} size="md" />
-                                    <div style={{ flex: 1, minWidth: 0 }}>
-                                        <h3 className="member-name">{member.name}</h3>
-                                        <p className="member-email">{member.email}</p>
-                                    </div>
-                                    <span className={`tag ${effectiveStatus === 'active' ? 'tag-success' : effectiveStatus === 'expiring' ? 'tag-warning' : 'tag-danger'}`}>
-                                        {effectiveStatus}
-                                    </span>
-                                </div>
-
-                                <div className="member-meta">
-                                    <div className="member-meta-item">
-                                        <span className="meta-label">Type</span>
-                                        <span className={`tag ${member.membershipType === 'pt' ? 'tag-info' : 'tag-warning'}`}>
-                                            {member.membershipType === 'pt' ? 'PT Member' : 'Regular'}
-                                        </span>
-                                    </div>
-                                    <div className="member-meta-item">
-                                        <span className="meta-label">Goal</span>
-                                        <span className="meta-value">{member.goal}</span>
-                                    </div>
-                                    <div className="member-meta-item">
-                                        <span className="meta-label">Plan</span>
-                                        <span className="meta-value">{plan?.name || member.plan || '—'}</span>
-                                    </div>
-                                    <div className="member-meta-item">
-                                        <span className="meta-label">Paid</span>
-                                        <span className="meta-value font-mono">{formatCurrency(member.amountPaid || 0, currencySetting)}</span>
-                                    </div>
-                                    <div className="member-meta-item">
-                                        <span className="meta-label">Pending</span>
-                                        <span className={`meta-value font-mono ${dues.pending > 0 ? 'text-warning' : ''}`}>{formatCurrency(dues.pending, currencySetting)}</span>
-                                    </div>
-                                </div>
-
-                                <div className="member-trainer-row">
-                                    <div className="member-trainer-info">
-                                        <span className="meta-label">Trainer</span>
-                                        <span className={`meta-value ${!assignedTrainer ? 'text-muted-inline' : ''}`}>
-                                            {assignedTrainer ? assignedTrainer.name : 'Unassigned'}
-                                        </span>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        className="btn btn-secondary btn-sm member-trainer-btn"
-                                        onClick={() => openAssignTrainer(member)}
-                                    >
-                                        <UserCheck size={13} />
-                                        {assignedTrainer ? 'Change' : 'Assign'}
-                                    </button>
-                                </div>
-
-                                <div className="member-expiry">
-                                    <span className="meta-label">Expires: {member.expiryDate ? formatDate(member.expiryDate) : '—'}</span>
-                                    <span className={days < 0 ? 'text-danger' : days <= 30 ? 'text-warning' : ''}>
-                                        {member.expiryDate ? (days < 0 ? `Expired ${Math.abs(days)}d ago` : `${days} days left`) : '—'}
-                                    </span>
-                                </div>
-
-                                <FormActions style={{ marginTop: 'var(--space-3)', paddingTop: 'var(--space-3)' }}>
-                                    {(effectiveStatus === 'expiring' || effectiveStatus === 'expired') && (
-                                        <button className="btn btn-ghost btn-sm" onClick={() => openRenew(member)} title="Renew">
-                                            <RefreshCw size={14} /> Renew
-                                        </button>
-                                    )}
-                                    {dues.pending === 0 && dues.paid > 0 && (
-                                        <button className="btn btn-ghost btn-sm" onClick={() => handleDownloadPlanInvoice(member)} title="Download Invoice">
-                                            <FileText size={14} /> Invoice
-                                        </button>
-                                    )}
-                                    <button className="btn btn-ghost btn-sm" onClick={() => openEdit(member)} title="Edit">
-                                        <Pencil size={14} /> Edit
-                                    </button>
-                                    <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => setDeleteConfirm(member)} title="Delete">
-                                        <Trash2 size={14} /> Delete
-                                    </button>
-                                </FormActions>
-                            </Card>
-                        )
-                    })}
                 </div>
-            ) : (
-                <EmptyState title="No members match your search." />
-            )}
+            </div>
 
-            {/* Add / Edit / Renew Modal */}
+            <div className="members-toolbar card-flat" style={{ marginBottom: 'var(--space-6)' }}>
+                <div className="members-search">
+                    <Search size={16} />
+                    <input
+                        className="input"
+                        placeholder="Search by member, email, or trainer..."
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        id="members-search"
+                    />
+                </div>
+                <div className="members-filters">
+                    {['all', 'active', 'expiring', 'expired'].map(f => (
+                        <button
+                            key={f}
+                            className={`btn btn-sm ${filter === f ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => setFilter(f)}
+                        >
+                            {f.charAt(0).toUpperCase() + f.slice(1)}
+                        </button>
+                    ))}
+                </div>
+            </div>
+
+            <div className="members-grid">
+                {filtered.map(member => {
+                    const days = daysUntil(member.expiryDate)
+                    const effectiveStatus = computeMemberStatus(member.expiryDate, member.status)
+                    const plan = resolveMemberPlan(member, state.settings)
+                    const assignedTrainer = member.trainerId
+                        ? state.trainers.find(t => t.id === member.trainerId)
+                        : null
+                    return (
+                        <div className="card member-card" key={member.id}>
+                            <div className="member-card-header">
+                                <div className="member-avatar">{getInitials(member.name)}</div>
+                                <div style={{ flex: 1 }}>
+                                    <h3 className="member-name">{member.name}</h3>
+                                    <p className="member-email">{member.email}</p>
+                                </div>
+                                <span className={`tag ${effectiveStatus === 'active' ? 'tag-success' : effectiveStatus === 'expiring' ? 'tag-warning' : 'tag-danger'}`}>
+                                    {effectiveStatus}
+                                </span>
+                            </div>
+
+                            <div className="member-meta">
+                                <div className="member-meta-item">
+                                    <span className="meta-label">Type</span>
+                                    <span className={`tag ${member.membershipType === 'pt' ? 'tag-info' : 'tag-warning'}`}>
+                                        {member.membershipType === 'pt' ? 'PT Member' : 'Regular'}
+                                    </span>
+                                </div>
+                                <div className="member-meta-item">
+                                    <span className="meta-label">Goal</span>
+                                    <span className="meta-value">{member.goal}</span>
+                                </div>
+                                <div className="member-meta-item">
+                                    <span className="meta-label">Plan</span>
+                                    <span className="meta-value">{plan?.name || member.plan || '—'}</span>
+                                </div>
+                                <div className="member-meta-item">
+                                    <span className="meta-label">Paid</span>
+                                    <span className="meta-value font-mono">{formatCurrency(member.amountPaid || 0, currencySetting)}</span>
+                                </div>
+                            </div>
+
+                            <div className="member-trainer-row">
+                                <div className="member-trainer-info">
+                                    <span className="meta-label">Trainer</span>
+                                    <span className={`meta-value ${!assignedTrainer ? 'text-muted-inline' : ''}`}>
+                                        {assignedTrainer ? `${assignedTrainer.name}` : 'Unassigned'}
+                                    </span>
+                                </div>
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm member-trainer-btn"
+                                    onClick={() => openAssignTrainer(member)}
+                                >
+                                    <UserCheck size={13} />
+                                    {assignedTrainer ? 'Change' : 'Assign'}
+                                </button>
+                            </div>
+
+                            <div className="member-expiry">
+                                <span className="meta-label">Expires: {member.expiryDate ? formatDate(member.expiryDate) : '—'}</span>
+                                <span className={days < 0 ? 'text-danger' : days <= 30 ? 'text-warning' : ''}>
+                                    {member.expiryDate ? (days < 0 ? `Expired ${Math.abs(days)}d ago` : `${days} days left`) : '—'}
+                                </span>
+                            </div>
+
+                            <div className="member-actions">
+                                {(effectiveStatus === 'expiring' || effectiveStatus === 'expired') && (
+                                    <button className="btn btn-ghost btn-sm" onClick={() => openRenew(member)} title="Renew">
+                                        <RefreshCw size={14} /> Renew
+                                    </button>
+                                )}
+                                <button className="btn btn-ghost btn-sm" onClick={() => openEdit(member)} title="Edit">
+                                    <Pencil size={14} /> Edit
+                                </button>
+                                <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => setDeleteConfirm(member)} title="Delete">
+                                    <Trash2 size={14} /> Delete
+                                </button>
+                            </div>
+                        </div>
+                    )
+                })}
+            </div>
+
+            {
+                filtered.length === 0 && (
+                    <div className="empty-state">
+                        <p>No members match your search.</p>
+                    </div>
+                )
+            }
+
+            {/* ──── Modal ──── */}
             <Modal isOpen={modalOpen} onClose={closeModal} title={config?.title(step)}>
-                <div className="ui-form">
+                <div className="crud-form">
+                    {/* Step Indicator — for 'add' and 'edit' modes */}
                     {config?.showSteps && (
                         <div className="step-indicator">
                             <button
@@ -560,7 +412,7 @@ export default function Members() {
                                 className={`step-dot ${step === 1 ? 'step-active' : ''}`}
                                 onClick={() => setStep(1)}
                                 title="Personal Details"
-                                style={{ cursor: 'pointer' }}
+                                style={{ cursor: 'pointer', background: step === 1 ? 'var(--accent)' : 'transparent' }}
                             >
                                 1
                             </button>
@@ -572,7 +424,7 @@ export default function Members() {
                                     if (mode === 'edit' || canProceedStep1) setStep(2)
                                 }}
                                 title="Membership Plan"
-                                style={{ cursor: mode === 'edit' || canProceedStep1 ? 'pointer' : 'not-allowed' }}
+                                style={{ cursor: mode === 'edit' || canProceedStep1 ? 'pointer' : 'not-allowed', background: step === 2 ? 'var(--accent)' : 'transparent' }}
                             >
                                 2
                             </button>
@@ -580,56 +432,69 @@ export default function Members() {
                         </div>
                     )}
 
+                    {/* ─── Personal Details (add step 1, edit) ─── */}
                     {showStep1 && (
                         <>
-                            <FormField label="Full Name" required>
+                            <div className="crud-row">
+                                <label className="crud-label">Full Name *</label>
                                 <input className="input" value={form.name} onChange={e => handleField('name', e.target.value)} placeholder="Arjun Mehta" />
-                            </FormField>
-                            <FormGrid cols={2}>
-                                <FormField label="Email" required error={emailError}>
-                                    <input className="input" type="email" value={form.email} onChange={e => handleField('email', e.target.value)} placeholder="arjun@email.com" style={emailError ? { borderColor: 'var(--danger)' } : undefined} />
-                                </FormField>
-                                <FormField label="Phone" error={phoneError}>
-                                    <input className="input" value={form.phone} onChange={e => handleField('phone', e.target.value)} placeholder="+91 98765 43210" style={phoneError ? { borderColor: 'var(--danger)' } : undefined} />
-                                </FormField>
-                            </FormGrid>
-                            <FormGrid cols={2}>
-                                <FormField label="Age">
+                            </div>
+                            <div className="crud-row-2">
+                                <div className="crud-row" style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <label className="crud-label">Email *</label>
+                                    <input className={`input ${emailError ? 'input-error' : ''}`} type="email" value={form.email} onChange={e => handleField('email', e.target.value)} placeholder="arjun@email.com" style={emailError ? { borderColor: 'var(--danger)' } : {}} />
+                                    {emailError && <span style={{ color: 'var(--danger)', fontSize: 11, marginTop: 4 }}>{emailError}</span>}
+                                </div>
+                                <div className="crud-row" style={{ display: 'flex', flexDirection: 'column' }}>
+                                    <label className="crud-label">Phone</label>
+                                    <input className={`input ${phoneError ? 'input-error' : ''}`} value={form.phone} onChange={e => handleField('phone', e.target.value)} placeholder="+91 98765 43210" style={phoneError ? { borderColor: 'var(--danger)' } : {}} />
+                                    {phoneError && <span style={{ color: 'var(--danger)', fontSize: 11, marginTop: 4 }}>{phoneError}</span>}
+                                </div>
+                            </div>
+                            <div className="crud-row-2">
+                                <div className="crud-row">
+                                    <label className="crud-label">Age</label>
                                     <input className="input" type="number" value={form.age} onChange={e => handleField('age', e.target.value)} placeholder="28" />
-                                </FormField>
-                                <FormField label="Date of Birth">
+                                </div>
+                                <div className="crud-row">
+                                    <label className="crud-label">Date of Birth</label>
                                     <input className="input" type="date" value={form.dob} onChange={e => handleField('dob', e.target.value)} />
-                                </FormField>
-                            </FormGrid>
-                            <FormGrid cols={2}>
-                                <FormField label="Goal">
-                                    <Select value={form.goal} onChange={e => handleField('goal', e.target.value)}>
+                                </div>
+                            </div>
+                            <div className="crud-row-2">
+                                <div className="crud-row">
+                                    <label className="crud-label">Goal</label>
+                                    <select className="input" value={form.goal} onChange={e => handleField('goal', e.target.value)}>
                                         {GOALS.map(g => <option key={g} value={g}>{g}</option>)}
-                                    </Select>
-                                </FormField>
-                                <FormField label="Membership Type">
-                                    <Select value={form.membershipType} onChange={e => handleField('membershipType', e.target.value)}>
+                                    </select>
+                                </div>
+                                <div className="crud-row">
+                                    <label className="crud-label">Membership Type</label>
+                                    <select className="input" value={form.membershipType} onChange={e => handleField('membershipType', e.target.value)}>
                                         <option value="regular">Regular</option>
                                         <option value="pt">PT (Personal Training)</option>
-                                    </Select>
-                                </FormField>
-                            </FormGrid>
-                            <FormField label="Assign Trainer">
-                                <Select value={form.trainerId || ''} onChange={e => handleField('trainerId', e.target.value || null)}>
+                                    </select>
+                                </div>
+                            </div>
+                            <div className="crud-row">
+                                <label className="crud-label">Assign Trainer</label>
+                                <select className="input" value={form.trainerId || ''} onChange={e => handleField('trainerId', e.target.value || null)}>
                                     <option value="">— Unassigned —</option>
                                     {state.trainers.map(t => (
                                         <option key={t.id} value={t.id}>
                                             {t.name} ({t.specialization} · {t.clientCount || 0} clients)
                                         </option>
                                     ))}
-                                </Select>
-                            </FormField>
+                                </select>
+                            </div>
                         </>
                     )}
 
+                    {/* ─── Plan Selection (add step 2, renew) ─── */}
                     {showStep2 && (
                         <>
-                            <FormField label="Select Plan Tier" required>
+                            <div className="crud-row">
+                                <label className="crud-label">Select Plan Tier *</label>
                                 <div className="plan-grid">
                                     {availablePlans.map(plan => (
                                         <div
@@ -649,13 +514,15 @@ export default function Members() {
                                         </div>
                                     ))}
                                 </div>
-                            </FormField>
+                            </div>
 
-                            <FormGrid cols={2}>
-                                <FormField label="Joining Date" required>
+                            <div className="crud-row-2">
+                                <div className="crud-row">
+                                    <label className="crud-label">Joining Date *</label>
                                     <input className="input" type="date" value={form.joinDate} onChange={e => handleJoinDateChange(e.target.value)} />
-                                </FormField>
-                                <FormField label="Expiry Date">
+                                </div>
+                                <div className="crud-row">
+                                    <label className="crud-label">Expiry Date</label>
                                     <input
                                         className="input"
                                         type="date"
@@ -664,34 +531,30 @@ export default function Members() {
                                         onChange={e => mode === 'edit' && handleField('expiryDate', e.target.value)}
                                         style={mode !== 'edit' ? { opacity: 0.7 } : undefined}
                                     />
-                                </FormField>
-                            </FormGrid>
+                                </div>
+                            </div>
 
-                            <FormGrid cols={2}>
-                                <FormField label="Discount">
+                            <div className="crud-row-3">
+                                <div className="crud-row">
+                                    <label className="crud-label">Discount</label>
                                     <input className="input" type="number" value={form.discount} onChange={e => handleDiscount(e.target.value)} placeholder="0" />
-                                </FormField>
-                                <FormField label="Amount Paid">
+                                </div>
+                                <div className="crud-row">
+                                    <label className="crud-label">Amount Paid</label>
                                     <input className="input" type="number" value={form.amountPaid} onChange={e => handleField('amountPaid', e.target.value)} />
-                                </FormField>
-                                <FormField label="Payment Method">
-                                    <Select value={form.paymentMethod || 'UPI'} onChange={e => handleField('paymentMethod', e.target.value)}>
-                                        <option value="UPI">UPI</option>
-                                        <option value="Card">Card</option>
-                                        <option value="Cash">Cash</option>
-                                        <option value="Bank Transfer">Bank Transfer</option>
-                                    </Select>
-                                </FormField>
-                                <FormField label="Status (Auto)">
+                                </div>
+                                <div className="crud-row">
+                                    <label className="crud-label">Status (Auto)</label>
                                     <input
                                         className="input"
                                         value={computeMemberStatus(form.expiryDate, form.status)}
                                         readOnly
                                         style={{ opacity: 0.8, textTransform: 'capitalize' }}
                                     />
-                                </FormField>
-                            </FormGrid>
+                                </div>
+                            </div>
 
+                            {/* Summary */}
                             {selectedPlan && (
                                 <div className="plan-summary">
                                     <div className="plan-summary-row">
@@ -721,37 +584,35 @@ export default function Members() {
                         </>
                     )}
 
-                    <FormActions align="between">
-                        <div>
-                            {(mode === 'add' || mode === 'edit') && step === 2 && (
-                                <button className="btn btn-ghost btn-sm" onClick={() => setStep(1)}>← Back</button>
-                            )}
-                        </div>
-                        <div style={{ display: 'flex', gap: 'var(--space-3)' }}>
-                            <button className="btn btn-secondary btn-sm" onClick={closeModal} disabled={provisioning}>Cancel</button>
+                    {/* ─── Action Buttons ─── */}
+                    <div className="crud-actions">
+                        {(mode === 'add' || mode === 'edit') && step === 2 && (
+                            <button className="btn btn-ghost" onClick={() => setStep(1)}>← Back</button>
+                        )}
+                        <div style={{ flex: 1 }} />
+                        <button className="btn btn-secondary" onClick={closeModal} disabled={provisioning}>Cancel</button>
 
-                            {mode === 'add' && step === 1 && (
-                                <button className="btn btn-primary btn-sm" onClick={() => setStep(2)} disabled={!canProceedStep1}>
-                                    Next →
-                                </button>
-                            )}
-                            {mode === 'edit' && step === 1 && (
-                                <button className="btn btn-secondary btn-sm" onClick={() => setStep(2)} disabled={!canProceedStep1}>
-                                    Plan Details →
-                                </button>
-                            )}
-                            {mode === 'edit' && (
-                                <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!canProceedStep1}>
-                                    {config.saveLabel}
-                                </button>
-                            )}
-                            {(mode === 'add' && step === 2 || mode === 'renew') && (
-                                <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!canSavePlan || provisioning}>
-                                    {provisioning ? 'Creating Account...' : config.saveLabel}
-                                </button>
-                            )}
-                        </div>
-                    </FormActions>
+                        {mode === 'add' && step === 1 && (
+                            <button className="btn btn-primary" onClick={() => setStep(2)} disabled={!canProceedStep1}>
+                                Next →
+                            </button>
+                        )}
+                        {mode === 'edit' && step === 1 && (
+                            <button className="btn btn-secondary" onClick={() => setStep(2)} disabled={!canProceedStep1}>
+                                Plan Details →
+                            </button>
+                        )}
+                        {mode === 'edit' && (
+                            <button className="btn btn-primary" onClick={handleSave} disabled={!canProceedStep1}>
+                                {config.saveLabel}
+                            </button>
+                        )}
+                        {(mode === 'add' && step === 2 || mode === 'renew') && (
+                            <button className="btn btn-primary" onClick={handleSave} disabled={!canSavePlan || provisioning}>
+                                {provisioning ? 'Creating Account...' : config.saveLabel}
+                            </button>
+                        )}
+                    </div>
                 </div>
             </Modal>
 
@@ -761,7 +622,7 @@ export default function Members() {
                 onClose={() => setAssignTarget(null)}
                 title={assignTarget ? `Assign Trainer — ${assignTarget.name}` : 'Assign Trainer'}
             >
-                <div className="ui-form">
+                <div className="crud-form">
                     <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
                         Select a trainer to assign or modify for <strong style={{ color: 'var(--text-primary)' }}>{assignTarget?.name}</strong>.
                     </p>
@@ -772,7 +633,7 @@ export default function Members() {
                             className={`trainer-select-card ${selectedTrainerId === '' ? 'selected' : ''}`}
                             onClick={() => setSelectedTrainerId('')}
                         >
-                            <Avatar initials="—" size="sm" shape="rounded" className="trainer-select-unassigned" />
+                            <div className="trainer-select-avatar trainer-select-unassigned">—</div>
                             <div style={{ flex: 1, textAlign: 'left' }}>
                                 <div className="trainer-select-name">Unassigned</div>
                                 <div className="trainer-select-sub">Remove current trainer assignment</div>
@@ -789,7 +650,7 @@ export default function Members() {
                                     className={`trainer-select-card ${isSelected ? 'selected' : ''}`}
                                     onClick={() => setSelectedTrainerId(t.id)}
                                 >
-                                    <Avatar name={t.name} size="sm" shape="rounded" />
+                                    <div className="trainer-select-avatar">{getInitials(t.name)}</div>
                                     <div style={{ flex: 1, textAlign: 'left' }}>
                                         <div className="trainer-select-name">
                                             {t.name}
@@ -813,12 +674,12 @@ export default function Members() {
                         )}
                     </div>
 
-                    <FormActions>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAssignTarget(null)}>Cancel</button>
-                        <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveTrainerAssignment}>
+                    <div className="crud-actions">
+                        <button type="button" className="btn btn-secondary" onClick={() => setAssignTarget(null)}>Cancel</button>
+                        <button type="button" className="btn btn-primary" onClick={handleSaveTrainerAssignment}>
                             Save Trainer
                         </button>
-                    </FormActions>
+                    </div>
                 </div>
             </Modal>
 
@@ -834,7 +695,7 @@ export default function Members() {
                     const mailtoHref = `mailto:${encodeURIComponent(accountCreatedInfo.email)}?subject=${encodeURIComponent(`Your ${accountCreatedInfo.gymName} Forge Login Credentials`)}&body=${encodeURIComponent(credText)}`
 
                     return (
-                        <div className="ui-form">
+                        <div className="crud-form">
                             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
                                 <strong style={{ color: 'var(--text-primary)' }}>{accountCreatedInfo.name}</strong> has been added and their Forge login account has been created with a temporary password.
                             </p>
@@ -864,7 +725,7 @@ export default function Members() {
                                 </div>
                             </div>
 
-                            <FormActions>
+                            <div className="crud-actions">
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm"
@@ -884,7 +745,7 @@ export default function Members() {
                                 <button type="button" className="btn btn-primary btn-sm" onClick={() => setAccountCreatedInfo(null)}>
                                     Done
                                 </button>
-                            </FormActions>
+                            </div>
                         </div>
                     )
                 })()}
@@ -892,16 +753,16 @@ export default function Members() {
 
             {/* Delete Confirmation Modal */}
             <Modal isOpen={!!deleteConfirm} onClose={() => setDeleteConfirm(null)} title="Delete Member">
-                <div className="ui-form">
-                    <p style={{ color: 'var(--text-secondary)' }}>
+                <div className="crud-form">
+                    <p style={{ marginBottom: 'var(--space-4)', color: 'var(--text-secondary)' }}>
                         Are you sure you want to remove <strong style={{ color: 'var(--text-primary)' }}>{deleteConfirm?.name}</strong> from the members list? This action cannot be undone.
                     </p>
-                    <FormActions>
-                        <button className="btn btn-secondary btn-sm" onClick={() => setDeleteConfirm(null)}>Cancel</button>
-                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(deleteConfirm.id)}>Delete Member</button>
-                    </FormActions>
+                    <div className="crud-actions">
+                        <button className="btn btn-secondary" onClick={() => setDeleteConfirm(null)}>Cancel</button>
+                        <button className="btn btn-danger" onClick={() => handleDelete(deleteConfirm.id)}>Delete Member</button>
+                    </div>
                 </div>
             </Modal>
-        </PageContainer>
+        </div >
     )
 }

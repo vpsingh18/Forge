@@ -47,7 +47,7 @@ Deno.serve(async (req) => {
         const adminClient = createClient(supabaseUrl, serviceRoleKey)
         const { data: callerProfile } = await adminClient
             .from('profiles')
-            .select('role, gym_id, gym_name')
+            .select('role')
             .eq('id', caller.id)
             .maybeSingle()
 
@@ -73,8 +73,7 @@ Deno.serve(async (req) => {
             user_metadata: {
                 name: name || email.split('@')[0],
                 role: 'member',
-                gym_id: callerProfile.gym_id || null,
-                gym_name: gymName || callerProfile.gym_name || 'Forge Fitness Hub',
+                gym_name: gymName || 'Forge Fitness Hub',
                 must_reset_password: true,
             },
         })

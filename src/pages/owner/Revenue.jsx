@@ -1,127 +1,72 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, formatDate, resolveMemberPlan, buildMonthlyRevenueSeries, generateUuid, getMemberDues } from '../../utils/helpers'
+import { formatCurrency, getInitials, formatDate, resolveMemberPlan } from '../../utils/helpers'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts'
 import StatCard from '../../components/StatCard'
-import { Download, Plus } from 'lucide-react'
-import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, StatGrid, DataTable, FormField, FormActions, Avatar, Select } from '../../components/ui'
-import Modal from '../../components/Modal'
+import { Download } from 'lucide-react'
+import './Revenue.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
 
 export default function Revenue() {
-    const { state, dispatch } = useApp()
-    const { members, payments = [] } = state
-    const currencySetting = state.settings?.currency
+    const { state } = useApp()
+    const { analytics, members } = state
 
     const [search, setSearch] = useState('')
-    const [dateRange, setDateRange] = useState('All Time')
+    const [dateRange, setDateRange] = useState('1 Month')
     const [planFilter, setPlanFilter] = useState('All Plans')
     const [exportModal, setExportModal] = useState(false)
     const [exportRange, setExportRange] = useState('Monthly')
     const [exportPlan, setExportPlan] = useState('All Plans')
-    const [recordModal, setRecordModal] = useState(false)
-    const [recordForm, setRecordForm] = useState({
-        memberId: '',
-        amount: '',
-        method: 'UPI',
-        date: new Date().toISOString().split('T')[0],
+
+    // ── Computed MoM Data ──
+    const chartData = analytics.revenue.breakdown.map((item, index, arr) => {
+        const prevValue = index > 0 ? arr[index - 1].value : item.value;
+        const growth = prevValue > 0 ? ((item.value - prevValue) / prevValue) * 100 : 0;
+        return {
+            ...item,
+            growth: parseFloat(growth.toFixed(1))
+        }
     })
 
-    // Use real payment ledger; only fall back to member join records with non-zero amountPaid if no ledger rows exist yet
+    const totalRevenue = members.reduce((s, m) => s + (m.amountPaid || 0), 0)
+    const prevMonthRevenue = analytics.revenue.lastMonth
+    const growthPct = prevMonthRevenue > 0 ? ((totalRevenue - prevMonthRevenue) / prevMonthRevenue * 100).toFixed(1) : 0
+
+    // Simulate payment history from members data
+    // Assuming each member made a payment equal to amountPaid roughly around their joinDate or recently
     const paymentHistory = useMemo(() => {
-        if (payments.length > 0) {
-            return payments
-                .map((p, i) => ({
-                    id: p.id || i,
-                    member: p.memberName || 'Member',
-                    email: p.memberEmail || '',
-                    plan: p.planName || '',
-                    type: p.membershipType || 'regular',
-                    amount: Number(p.amount) || 0,
-                    discount: Number(p.discount) || 0,
-                    date: p.date || new Date().toISOString().split('T')[0],
-                    method: p.method || 'UPI',
-                    receipt: p.receipt || `REC-${String(p.id || i).replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
-                }))
-                .sort((a, b) => new Date(b.date) - new Date(a.date))
-        }
+        return members.map((m, i) => {
+            const rawDate = m.joinDate || m.expiryDate
+            const parsed = rawDate ? new Date(rawDate) : new Date()
+            const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed
+            const planName = resolveMemberPlan(m, state.settings)?.name || m.plan || ''
+            const receiptSuffix = String(m.id || i).replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase().padStart(4, '0')
 
-        return members
-            .filter(m => Number(m.amountPaid) > 0)
-            .map((m, i) => {
-                const rawDate = m.joinDate || m.expiryDate
-                const parsed = rawDate ? new Date(rawDate) : new Date()
-                const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed
-                const planName = resolveMemberPlan(m, state.settings)?.name || m.plan || ''
-                const receiptSuffix = String(m.id || i).replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase().padStart(6, '0')
-                return {
-                    id: m.id || i,
-                    member: m.name,
-                    email: m.email || '',
-                    plan: planName,
-                    type: m.membershipType || 'regular',
-                    amount: Number(m.amountPaid) || 0,
-                    discount: Number(m.discount) || 0,
-                    date: safeDate.toISOString().split('T')[0],
-                    method: m.paymentMethod || 'Recorded',
-                    receipt: `REC-${receiptSuffix}`,
-                }
-            })
-            .sort((a, b) => new Date(b.date) - new Date(a.date))
-    }, [payments, members, state.settings])
-
-    // Real YTD, This Month, Last Month, and 7-month MoM series from paymentHistory
-    const { ytdRevenue, thisMonthRevenue, growthPct, chartData } = useMemo(() => {
-        const now = new Date()
-        const curYear = now.getFullYear()
-        const curMonth = now.getMonth()
-        const prevMonthDate = new Date(curYear, curMonth - 1, 1)
-        const prevYear = prevMonthDate.getFullYear()
-        const prevMonth = prevMonthDate.getMonth()
-
-        let ytd = 0
-        let thisM = 0
-        let lastM = 0
-
-        for (const p of paymentHistory) {
-            const d = new Date(p.date)
-            if (Number.isNaN(d.getTime())) continue
-            if (d.getFullYear() === curYear) ytd += p.amount
-            if (d.getFullYear() === curYear && d.getMonth() === curMonth) thisM += p.amount
-            if (d.getFullYear() === prevYear && d.getMonth() === prevMonth) lastM += p.amount
-        }
-
-        const pct = lastM > 0
-            ? Number((((thisM - lastM) / lastM) * 100).toFixed(1))
-            : (thisM > 0 ? 100 : 0)
-
-        return {
-            ytdRevenue: ytd,
-            thisMonthRevenue: thisM,
-            growthPct: pct,
-            chartData: buildMonthlyRevenueSeries(paymentHistory, 7),
-        }
-    }, [paymentHistory])
-
-    const pendingDues = useMemo(() => {
-        let total = 0
-        let count = 0
-        for (const m of members) {
-            const { pending } = getMemberDues(m, state.settings)
-            if (pending > 0) { total += pending; count += 1 }
-        }
-        return { total, count }
+            return {
+                id: m.id || i,
+                member: m.name,
+                plan: planName,
+                type: m.membershipType,
+                amount: m.amountPaid || 0,
+                date: safeDate.toISOString(),
+                method: i % 3 === 0 ? 'Card' : i % 2 === 0 ? 'UPI' : 'Cash',
+                receipt: `REC-${receiptSuffix}`
+            }
+        }).sort((a, b) => new Date(b.date) - new Date(a.date))
     }, [members, state.settings])
 
     // Filter payment history
     const filteredHistory = useMemo(() => {
         return paymentHistory.filter(p => {
+            // Text search
             if (search && !p.member.toLowerCase().includes(search.toLowerCase()) && !p.receipt.toLowerCase().includes(search.toLowerCase())) return false
+
+            // Plan filter
             if (planFilter === 'Premium / PT' && p.type !== 'pt') return false
             if (planFilter === 'Standard / Regular' && p.type === 'pt') return false
 
+            // Date Range filter (Simulated simply)
             const paymentDate = new Date(p.date)
             const now = new Date()
             const diffMonths = (now.getFullYear() - paymentDate.getFullYear()) * 12 + now.getMonth() - paymentDate.getMonth()
@@ -129,38 +74,10 @@ export default function Revenue() {
             if (dateRange === '1 Month' && diffMonths > 1) return false
             if (dateRange === '3 Months' && diffMonths > 3) return false
             if (dateRange === '6 Months' && diffMonths > 6) return false
-            if (dateRange === '1 Year' && diffMonths > 12) return false
 
             return true
         })
     }, [paymentHistory, search, planFilter, dateRange])
-
-    const handleRecordPayment = (e) => {
-        e.preventDefault()
-        const member = members.find(m => m.id === recordForm.memberId) || members[0]
-        if (!member || !(Number(recordForm.amount) > 0)) return
-        const payId = generateUuid()
-        const plan = resolveMemberPlan(member, state.settings)
-        dispatch({
-            type: 'ADD_PAYMENT',
-            payload: {
-                id: payId,
-                memberId: member.id,
-                memberName: member.name,
-                memberEmail: member.email || '',
-                planId: member.planId || plan?.id || '',
-                planName: plan?.name || member.plan || 'Membership',
-                membershipType: member.membershipType || 'regular',
-                amount: Number(recordForm.amount),
-                discount: 0,
-                method: recordForm.method,
-                receipt: `REC-${payId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
-                date: recordForm.date || new Date().toISOString().split('T')[0],
-            },
-        })
-        setRecordModal(false)
-        setRecordForm({ memberId: '', amount: '', method: 'UPI', date: new Date().toISOString().split('T')[0] })
-    }
 
     const handleExport = () => {
         const now = new Date()
@@ -184,7 +101,7 @@ export default function Revenue() {
         })
 
         const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`
-        const headers = ['Receipt No', 'Date', 'Member Name', 'Plan', 'Payment Method', `Amount (${currencySetting || 'INR'})`]
+        const headers = ['Receipt No', 'Date', 'Member Name', 'Plan', 'Payment Method', 'Amount (INR)']
         const csvLines = [
             headers.map(escapeCell).join(','),
             ...rows.map(r => [
@@ -245,11 +162,11 @@ export default function Revenue() {
       <tr>
         <td>${payment.type === 'pt' ? 'Premium (PT)' : 'Standard'} ${payment.plan || 'Membership'}</td>
         <td>${payment.method}</td>
-        <td>${formatCurrency(payment.amount, currencySetting)}</td>
+        <td>${formatCurrency(payment.amount)}</td>
       </tr>
     </tbody>
   </table>
-  <div class="total">Total Paid: ${formatCurrency(payment.amount, currencySetting)}</div>
+  <div class="total">Total Paid: ${formatCurrency(payment.amount)}</div>
 </body>
 </html>`
 
@@ -264,110 +181,46 @@ export default function Revenue() {
         URL.revokeObjectURL(url)
     }
 
-    const columns = [
-        {
-            key: 'receipt',
-            label: 'Receipt No.',
-            render: p => <span className="font-mono" style={{ color: 'var(--text-muted)' }}>{p.receipt}</span>,
-        },
-        {
-            key: 'date',
-            label: 'Date',
-            render: p => <span className="font-mono">{formatDate(p.date)}</span>,
-        },
-        {
-            key: 'member',
-            label: 'Member Name',
-            render: p => (
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                    <Avatar name={p.member} size="sm" shape="rounded" />
-                    <span style={{ fontWeight: 600 }}>{p.member}</span>
-                </div>
-            ),
-        },
-        {
-            key: 'plan',
-            label: 'Plan Details',
-            render: p => <span style={{ color: 'var(--text-muted)' }}>{p.type === 'pt' ? 'Premium' : 'Standard'} {p.plan}</span>,
-        },
-        {
-            key: 'method',
-            label: 'Method',
-            render: p => <span className="tag" style={{ background: 'var(--bg-input)', color: 'var(--text-primary)' }}>{p.method}</span>,
-        },
-        {
-            key: 'amount',
-            label: 'Amount',
-            align: 'right',
-            render: p => <span className="font-mono" style={{ fontWeight: 700, color: 'var(--accent)' }}>{formatCurrency(p.amount, currencySetting)}</span>,
-        },
-        {
-            key: 'invoice',
-            label: 'Invoice',
-            align: 'right',
-            render: p => <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleDownloadInvoice(p)}>Download</button>,
-        },
-    ]
-
     return (
-        <PageContainer>
-            <PageHeader
-                title="Revenue"
-                accentTitle="Dashboard"
-                subtitle="Financial overview and recorded payment ledger"
-                actions={
-                    <>
-                        {members.length > 0 && (
-                            <button
-                                className="btn btn-secondary btn-sm"
-                                onClick={() => {
-                                    setRecordForm({
-                                        memberId: members[0]?.id || '',
-                                        amount: String(members[0]?.amountPaid || ''),
-                                        method: 'UPI',
-                                        date: new Date().toISOString().split('T')[0],
-                                    })
-                                    setRecordModal(true)
-                                }}
-                            >
-                                <Plus size={16} /> Record Payment
-                            </button>
-                        )}
-                        <button className="btn btn-primary btn-sm" onClick={() => setExportModal(true)}>
-                            <Download size={16} /> Export CSV
-                        </button>
-                    </>
-                }
-            />
+        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+            {/* ── Header ── */}
+            <div className="page-header">
+                <div>
+                    <h1 className="od-title">
+                        <span className="font-mono" style={{ fontWeight: 800 }}>REVENUE</span>{' '}
+                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>DASHBOARD</span>
+                    </h1>
+                    <p className="od-sub">Financial overview and payment history</p>
+                </div>
+                <div className="page-header-actions">
+                    <button className="btn btn-primary btn-sm" onClick={() => setExportModal(true)}>
+                        <Download size={16} /> Export CSV
+                    </button>
+                </div>
+            </div>
 
-            <StatGrid cols={4}>
+            {/* ── KPI Cards ── */}
+            <div className="grid-stats">
                 <StatCard
                     label="Total Revenue (YTD)"
-                    value={formatCurrency(ytdRevenue, currencySetting)}
-                    trend={`${new Date().getFullYear()} Collected`}
+                    value={formatCurrency(totalRevenue * 12)}
+                    trend="Annual Projection"
                     trendDirection="none"
                     trendVariant="info"
                 />
                 <StatCard
                     label="This Month"
-                    value={formatCurrency(thisMonthRevenue, currencySetting)}
-                    trend={growthPct >= 0 ? `↑ ${growthPct}% MoM` : `↓ ${Math.abs(growthPct)}% MoM`}
-                    trendDirection={growthPct >= 0 ? 'up' : 'down'}
-                    trendVariant={growthPct >= 0 ? 'success' : 'danger'}
+                    value={formatCurrency(totalRevenue)}
+                    trend={growthPct > 0 ? `↑ ${growthPct}% MoM` : `↓ ${Math.abs(growthPct)}% MoM`}
+                    trendDirection={growthPct >= 0 ? "up" : "down"}
+                    trendVariant={growthPct >= 0 ? "success" : "danger"}
                 />
                 <StatCard
-                    label="Avg. Payment"
-                    value={formatCurrency(paymentHistory.length ? paymentHistory.reduce((s, p) => s + p.amount, 0) / paymentHistory.length : 0, currencySetting)}
-                    trend={`${paymentHistory.length} total receipts`}
+                    label="Avg. Revenue Per User"
+                    value={formatCurrency(members.length ? totalRevenue / members.length : 0)}
+                    trend="Active Accounts"
                     trendDirection="none"
                     trendVariant="warning"
-                />
-                <StatCard
-                    label="Pending Dues"
-                    value={formatCurrency(pendingDues.total, currencySetting)}
-                    trend={`${pendingDues.count} member${pendingDues.count === 1 ? '' : 's'} with balance`}
-                    trendDirection="none"
-                    trendVariant={pendingDues.total > 0 ? 'danger' : 'success'}
                 />
                 <StatCard
                     label="Transactions"
@@ -376,22 +229,33 @@ export default function Revenue() {
                     trendDirection="none"
                     trendVariant="info"
                 />
-            </StatGrid>
+            </div>
 
+            {/* ── Charts Row ── */}
             <div className="grid-2">
-                <Card title="Month-over-Month Revenue" subtitle="Revenue totals per month (last 7 months)">
+                {/* Revenue Trend */}
+                <div className="card-flat">
+                    <div style={{ marginBottom: 'var(--space-4)' }}>
+                        <h3 style={{ fontWeight: 700 }}>Month-over-Month Revenue</h3>
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Revenue totals per month</span>
+                    </div>
                     <ResponsiveContainer width="100%" height={250}>
-                        <LineChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
+                        <LineChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                             <CartesianGrid strokeDasharray="3 3" stroke="#2A2A2A" vertical={false} />
                             <XAxis dataKey="month" tick={{ fill: '#6B6B6B', fontSize: 11 }} axisLine={false} tickLine={false} />
-                            <YAxis tick={{ fill: '#6B6B6B', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => v >= 1000 ? `${Math.round(v / 1000)}k` : `${v}`} />
-                            <Tooltip contentStyle={TooltipStyle} formatter={v => [formatCurrency(v, currencySetting), 'Revenue']} />
+                            <YAxis tick={{ fill: '#6B6B6B', fontSize: 11 }} axisLine={false} tickLine={false} tickFormatter={v => `₹${v / 1000}k`} />
+                            <Tooltip contentStyle={TooltipStyle} formatter={v => [formatCurrency(v), 'Revenue']} />
                             <Line type="monotone" dataKey="value" stroke="#F59E0B" strokeWidth={3} dot={{ fill: '#F59E0B', r: 4 }} activeDot={{ r: 6 }} />
                         </LineChart>
                     </ResponsiveContainer>
-                </Card>
+                </div>
 
-                <Card title="Growth Percentage (%)" subtitle="MoM growth rate">
+                {/* Growth Chart */}
+                <div className="card-flat">
+                    <div style={{ marginBottom: 'var(--space-4)' }}>
+                        <h3 style={{ fontWeight: 700 }}>Growth Percentage (%)</h3>
+                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>MoM growth rate</span>
+                    </div>
                     <ResponsiveContainer width="100%" height={250}>
                         <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                             <CartesianGrid strokeDasharray="3 3" stroke="#2A2A2A" vertical={false} />
@@ -405,127 +269,129 @@ export default function Revenue() {
                             </Bar>
                         </BarChart>
                     </ResponsiveContainer>
-                </Card>
+                </div>
             </div>
 
-            <Card
-                title="Payment History"
-                subtitle={`Showing ${filteredHistory.length} transactions`}
-                headerActions={
-                    <>
+            {/* ── Payment History Table ── */}
+            <div className="card-flat">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)', flexWrap: 'wrap', gap: 12 }}>
+                    <div style={{ flexShrink: 0 }}>
+                        <h3 style={{ fontWeight: 700 }}>Payment History</h3>
+                        <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Showing {filteredHistory.length} transactions</div>
+                    </div>
+                    <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
                         <input
-                            className="input input-sm"
+                            className="input"
                             style={{ width: 200 }}
                             placeholder="Search member or receipt..."
                             value={search}
                             onChange={e => setSearch(e.target.value)}
                         />
-                        <Select size="sm" style={{ width: 155 }} value={planFilter} onChange={e => setPlanFilter(e.target.value)}>
+                        <select className="input" style={{ width: 130 }} value={planFilter} onChange={e => setPlanFilter(e.target.value)}>
                             <option>All Plans</option>
                             <option>Premium / PT</option>
                             <option>Standard / Regular</option>
-                        </Select>
-                        <Select size="sm" style={{ width: 130 }} value={dateRange} onChange={e => setDateRange(e.target.value)}>
+                        </select>
+                        <select className="input" style={{ width: 120 }} value={dateRange} onChange={e => setDateRange(e.target.value)}>
                             <option>All Time</option>
                             <option>1 Month</option>
                             <option>3 Months</option>
                             <option>6 Months</option>
                             <option>1 Year</option>
-                        </Select>
-                    </>
-                }
-            >
-                <DataTable
-                    columns={columns}
-                    data={filteredHistory}
-                    emptyText="No transactions found for the selected filters."
-                />
-            </Card>
-
-            <Modal isOpen={recordModal} onClose={() => setRecordModal(false)} title="Record Payment">
-                <form className="ui-form" onSubmit={handleRecordPayment}>
-                    <FormField label="Member">
-                        <Select
-                            value={recordForm.memberId}
-                            onChange={e => {
-                                const m = members.find(item => item.id === e.target.value)
-                                setRecordForm(prev => ({
-                                    ...prev,
-                                    memberId: e.target.value,
-                                    amount: m?.amountPaid ? String(m.amountPaid) : prev.amount,
-                                }))
-                            }}
-                        >
-                            {members.map(m => (
-                                <option key={m.id} value={m.id}>{m.name} ({m.email})</option>
-                            ))}
-                        </Select>
-                    </FormField>
-                    <FormField label="Amount">
-                        <input
-                            className="input font-mono"
-                            type="number"
-                            min="1"
-                            required
-                            value={recordForm.amount}
-                            onChange={e => setRecordForm(prev => ({ ...prev, amount: e.target.value }))}
-                        />
-                    </FormField>
-                    <FormField label="Payment Method">
-                        <Select
-                            value={recordForm.method}
-                            onChange={e => setRecordForm(prev => ({ ...prev, method: e.target.value }))}
-                        >
-                            <option value="UPI">UPI</option>
-                            <option value="Card">Card</option>
-                            <option value="Cash">Cash</option>
-                            <option value="Bank Transfer">Bank Transfer</option>
-                        </Select>
-                    </FormField>
-                    <FormField label="Payment Date">
-                        <input
-                            className="input font-mono"
-                            type="date"
-                            required
-                            value={recordForm.date}
-                            onChange={e => setRecordForm(prev => ({ ...prev, date: e.target.value }))}
-                        />
-                    </FormField>
-                    <FormActions>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setRecordModal(false)}>Cancel</button>
-                        <button type="submit" className="btn btn-primary btn-sm">Save Payment</button>
-                    </FormActions>
-                </form>
-            </Modal>
-
-            <Modal isOpen={exportModal} onClose={() => setExportModal(false)} title="Export CSV Report">
-                <div className="ui-form">
-                    <FormField label="Report Period">
-                        <Select value={exportRange} onChange={e => setExportRange(e.target.value)}>
-                            <option>Weekly</option>
-                            <option>Monthly</option>
-                            <option>Quarterly</option>
-                            <option>Half Yearly</option>
-                            <option>Yearly</option>
-                            <option>All Time</option>
-                        </Select>
-                    </FormField>
-                    <FormField label="Plan Wise Filter">
-                        <Select value={exportPlan} onChange={e => setExportPlan(e.target.value)}>
-                            <option>All Plans</option>
-                            <option>Premium / PT Only</option>
-                            <option>Standard / Regular Only</option>
-                        </Select>
-                    </FormField>
-                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                        The CSV will include Receipt No, Date, Member Name, Plan, Payment Method, and Amount.
-                    </p>
-                    <FormActions>
-                        <button className="btn btn-secondary btn-sm" onClick={() => setExportModal(false)}>Cancel</button>
-                        <button className="btn btn-primary btn-sm" onClick={handleExport}>Generate CSV</button>
-                    </FormActions>
+                        </select>
+                    </div>
                 </div>
-            </Modal>
-        </PageContainer>
+
+                <div style={{ overflowX: 'auto' }}>
+                    <table className="rev-table" style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
+                        <thead>
+                            <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--text-muted)', fontSize: 12 }}>
+                                <th style={{ padding: '12px 0' }}>Receipt No.</th>
+                                <th>Date</th>
+                                <th>Member Name</th>
+                                <th>Plan Details</th>
+                                <th>Method</th>
+                                <th>Amount</th>
+                                <th>Invoice</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {filteredHistory.map((p, i) => (
+                                <tr key={p.id + i} style={{ borderBottom: '1px solid var(--border)', fontSize: 14 }}>
+                                    <td style={{ padding: '16px 0', fontFamily: 'var(--font-mono)', color: 'var(--text-muted)' }}>{p.receipt}</td>
+                                    <td style={{ fontFamily: 'var(--font-mono)' }}>{formatDate(p.date)}</td>
+                                    <td>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                            <div style={{ width: 28, height: 28, borderRadius: 6, background: 'var(--gradient-accent)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, fontWeight: 800 }}>
+                                                {getInitials(p.member)}
+                                            </div>
+                                            <span style={{ fontWeight: 600 }}>{p.member}</span>
+                                        </div>
+                                    </td>
+                                    <td style={{ color: 'var(--text-muted)' }}>{p.type === 'pt' ? 'Premium' : 'Standard'} {p.plan}</td>
+                                    <td>
+                                        <span className="tag" style={{ background: 'var(--bg-input)', color: 'var(--text-primary)' }}>{p.method}</span>
+                                    </td>
+                                    <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: 'var(--accent)' }}>{formatCurrency(p.amount)}</td>
+                                    <td>
+                                        <button
+                                            type="button"
+                                            className="btn btn-secondary btn-sm"
+                                            style={{ padding: '4px 8px', fontSize: 11 }}
+                                            onClick={() => handleDownloadInvoice(p)}
+                                        >
+                                            Download
+                                        </button>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                    {filteredHistory.length === 0 && (
+                        <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-muted)' }}>No transactions found for the selected filters.</div>
+                    )}
+                </div>
+            </div>
+
+            {/* ── Export Modal ── */}
+            {exportModal && (
+                <div className="rev-modal-overlay" onClick={() => setExportModal(false)}>
+                    <div className="rev-modal" onClick={e => e.stopPropagation()}>
+                        <div className="rev-modal-head">
+                            <div className="rev-modal-title">EXPORT CSV REPORT</div>
+                            <button className="rev-modal-close" onClick={() => setExportModal(false)}>✕</button>
+                        </div>
+                        <div className="rev-modal-body">
+                            <div className="rev-fg">
+                                <label className="rev-fg-label">Report Period</label>
+                                <select className="rev-fg-input" value={exportRange} onChange={e => setExportRange(e.target.value)}>
+                                    <option>Weekly</option>
+                                    <option>Monthly</option>
+                                    <option>Quarterly</option>
+                                    <option>Half Yearly</option>
+                                    <option>Yearly</option>
+                                    <option>All Time</option>
+                                </select>
+                            </div>
+                            <div className="rev-fg">
+                                <label className="rev-fg-label">Plan Wise Filter</label>
+                                <select className="rev-fg-input" value={exportPlan} onChange={e => setExportPlan(e.target.value)}>
+                                    <option>All Plans</option>
+                                    <option>Premium / PT Only</option>
+                                    <option>Standard / Regular Only</option>
+                                </select>
+                            </div>
+                            <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 16 }}>
+                                The CSV will include Receipt No, Date, Member Name, Plan, Payment Method, and Amount.
+                            </p>
+                        </div>
+                        <div className="rev-modal-foot">
+                            <button className="btn btn-secondary btn-sm" onClick={() => setExportModal(false)}>Cancel</button>
+                            <button className="btn btn-primary btn-sm" onClick={handleExport}>Generate CSV</button>
+                        </div>
+                    </div>
+                </div>
+            )}
+        </div>
     )
 }

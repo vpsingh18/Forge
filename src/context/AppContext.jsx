@@ -21,7 +21,6 @@ const initialState = {
     clientAttendance: [],
     notifications: [],
     messages: [],
-    payments: [],
     settings: DEFAULT_GYM_SETTINGS,
     leaderboard: [],
 }
@@ -254,12 +253,6 @@ function appReducer(state, action) {
                 messages: [...state.messages, action.payload],
             }
 
-        case 'ADD_PAYMENT':
-            return {
-                ...state,
-                payments: [action.payload, ...(state.payments || [])],
-            }
-
         case 'SAVE_DIET_PLAN': {
             const exists = state.diets.find(d => d.memberId === action.payload.memberId)
             return {
@@ -331,7 +324,7 @@ function appReducer(state, action) {
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
         case 'ADD_MEMBER':
-            return db.addMember({ ...action.payload, gymId: action.payload?.gymId || currentUser?.gymId })
+            return db.addMember(action.payload)
         case 'UPDATE_MEMBER':
             return db.updateMember(action.payload)
         case 'DELETE_MEMBER': {
@@ -342,12 +335,12 @@ function persistActionToDb(action, currentState, currentUser) {
             const toPersist = action.payload.updateExisting
                 ? action.payload.records
                 : action.payload.records.filter(r => !currentState.members.some(m => m.id === r.id))
-            return db.bulkImportMembers(toPersist.map(r => ({ ...r, gymId: r.gymId || currentUser?.gymId })))
+            return db.bulkImportMembers(toPersist)
         }
         case 'BULK_UPDATE_MEMBERSHIPS':
             return db.bulkImportMembers(action.payload.records)
         case 'ADD_TRAINER':
-            return db.addTrainer({ ...action.payload, gymId: action.payload?.gymId || currentUser?.gymId })
+            return db.addTrainer(action.payload)
         case 'UPDATE_TRAINER':
             return db.updateTrainer(action.payload)
         case 'DELETE_TRAINER': {
@@ -358,7 +351,7 @@ function persistActionToDb(action, currentState, currentUser) {
             const toPersist = action.payload.updateExisting
                 ? action.payload.records
                 : action.payload.records.filter(r => !currentState.trainers.some(t => t.id === r.id))
-            return db.bulkImportTrainers(toPersist.map(r => ({ ...r, gymId: r.gymId || currentUser?.gymId })))
+            return db.bulkImportTrainers(toPersist)
         }
         case 'ADD_PROGRAM':
             return db.addProgram(action.payload)
@@ -406,10 +399,8 @@ function persistActionToDb(action, currentState, currentUser) {
             return db.addNotification(action.payload)
         case 'ADD_MESSAGE':
             return db.addMessage(action.payload)
-        case 'ADD_PAYMENT':
-            return db.addPayment({ ...action.payload, gymId: action.payload?.gymId || currentUser?.gymId })
         case 'SAVE_SETTINGS':
-            return db.saveGymSettings(action.payload, currentUser?.id, currentUser?.gymId)
+            return db.saveGymSettings(action.payload, currentUser?.id)
         default:
             return null
     }
@@ -437,7 +428,7 @@ export function AppProvider({ children }) {
         isRefreshingRef.current = true
         if (!silent) setIsSyncing(true)
         try {
-            const data = await fetchAllData(userRef.current?.gymId)
+            const data = await fetchAllData()
             if (data && pendingWritesRef.current === 0) {
                 rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
                 if (data.settings?.theme) {
@@ -479,7 +470,7 @@ export function AppProvider({ children }) {
 
         let mounted = true
         setIsSyncing(true)
-        fetchAllData(user?.gymId)
+        fetchAllData()
             .then(data => {
                 if (mounted && data) {
                     rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
@@ -561,7 +552,6 @@ export function AppProvider({ children }) {
     )
 }
 
-// eslint-disable-next-line react-refresh/only-export-components
 export function useApp() {
     const context = useContext(AppContext)
     if (!context) throw new Error('useApp must be used within AppProvider')

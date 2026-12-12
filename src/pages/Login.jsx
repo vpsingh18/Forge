@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
-import { getLocalMemberAccounts, saveLocalMemberAccount, isAccountDeletedLocally } from '../utils/localAccounts'
-import { isSupabaseConfigured } from '../lib/supabase'
+import { getLocalMemberAccounts, isAccountDeletedLocally } from '../utils/localAccounts'
+import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import './Login.css'
 
 const DEMO_ACCOUNTS = {
@@ -18,14 +18,12 @@ const ROLE_META = {
 }
 
 export default function Login() {
-    const [mode, setMode] = useState('signin') // 'signin' | 'signup' | 'forgot'
+    const [mode, setMode] = useState('signin') // 'signin' | 'signup'
     const [name, setName] = useState('')
-    const [role, setRole] = useState('member')
-    const [gymName, setGymName] = useState('')
-    const [gymCode, setGymCode] = useState('')
+    const [role, setRole] = useState('owner')
+    const [gymName, setGymName] = useState('Forge Fitness Hub')
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
-    const [resetNewPassword, setResetNewPassword] = useState('')
     const [passVisible, setPassVisible] = useState(false)
     const [remember, setRemember] = useState(true)
     const [error, setError] = useState('')
@@ -33,7 +31,7 @@ export default function Login() {
     const [loading, setLoading] = useState(false)
     const [redirect, setRedirect] = useState(null) // { role, name }
 
-    const { login, signIn, signUp, sendPasswordReset } = useAuth()
+    const { login, signIn, signUp } = useAuth()
     const navigate = useNavigate()
 
     const fill = (e, p) => {
@@ -43,67 +41,7 @@ export default function Login() {
         setInfo('')
     }
 
-    const switchMode = (nextMode) => {
-        setMode(nextMode)
-        setError('')
-        setInfo('')
-        setResetNewPassword('')
-    }
-
-    const handleForgotSubmit = async () => {
-        setError('')
-        setInfo('')
-        const targetEmail = email.trim()
-        if (!targetEmail) {
-            setError('Please enter your email address.')
-            return
-        }
-
-        if (isSupabaseConfigured) {
-            setLoading(true)
-            const { error: resetErr } = await sendPasswordReset(targetEmail)
-            setLoading(false)
-            if (resetErr) {
-                setError(resetErr)
-            } else {
-                setInfo(`Password reset link sent to ${targetEmail}. Check your inbox and spam folder.`)
-            }
-            return
-        }
-
-        // Demo mode password reset support for locally created member accounts
-        const emailKey = targetEmail.toLowerCase()
-        if (isAccountDeletedLocally(emailKey)) {
-            setError('This account has been removed by the gym owner.')
-            return
-        }
-        const localAccounts = getLocalMemberAccounts()
-        if (localAccounts[emailKey]) {
-            if (!resetNewPassword || resetNewPassword.length < 8) {
-                setError('Enter a new password (at least 8 characters) to reset this demo member account.')
-                return
-            }
-            saveLocalMemberAccount(emailKey, {
-                ...localAccounts[emailKey],
-                pass: resetNewPassword,
-                mustResetPassword: false,
-            })
-            setInfo(`Password updated for ${targetEmail}. You can now sign in with your new password.`)
-            setResetNewPassword('')
-            setMode('signin')
-        } else if (DEMO_ACCOUNTS[emailKey]) {
-            setInfo(`Demo account password for ${emailKey} is "${DEMO_ACCOUNTS[emailKey].pass}".`)
-        } else {
-            setError('No local account found for that email.')
-        }
-    }
-
     const handleSubmit = async () => {
-        if (mode === 'forgot') {
-            await handleForgotSubmit()
-            return
-        }
-
         setError('')
         setInfo('')
 
@@ -112,15 +50,9 @@ export default function Login() {
             return
         }
 
-        if (mode === 'signup') {
-            if (!name.trim()) {
-                setError('Please enter your full name.')
-                return
-            }
-            if (role === 'owner' && !gymName.trim()) {
-                setError('Please enter your gym name to create a new gym workspace.')
-                return
-            }
+        if (mode === 'signup' && !name.trim()) {
+            setError('Please enter your full name.')
+            return
         }
 
         setLoading(true)
@@ -145,8 +77,7 @@ export default function Login() {
                     password,
                     name,
                     role,
-                    gymName: gymName.trim() || 'Forge Fitness Hub',
-                    gymCode,
+                    gymName,
                 })
                 if (signUpErr) {
                     setLoading(false)
@@ -177,37 +108,6 @@ export default function Login() {
                 setError('This account has been removed by the gym owner.')
                 return
             }
-
-            if (mode === 'signup') {
-                if (DEMO_ACCOUNTS[emailKey]) {
-                    setLoading(false)
-                    setError('An account with this email already exists.')
-                    return
-                }
-                const newAccount = {
-                    id: `${role}-${emailKey}`,
-                    pass: password,
-                    role: role === 'owner' ? 'owner' : 'member',
-                    name: name.trim(),
-                    gymName: role === 'owner' ? (gymName.trim() || 'My Gym') : 'Forge Fitness Hub',
-                    mustResetPassword: false,
-                }
-                saveLocalMemberAccount(emailKey, newAccount)
-                setRedirect({ role: newAccount.role, name: newAccount.name })
-                login(newAccount.role, {
-                    id: newAccount.id,
-                    gymId: role === 'owner' ? `demo-gym-${Date.now()}` : 'demo-gym-1',
-                    name: newAccount.name,
-                    email: emailKey,
-                    role: newAccount.role,
-                    gymName: newAccount.gymName,
-                    avatar: null,
-                    mustResetPassword: false,
-                })
-                setTimeout(() => navigate(`/${newAccount.role}`), 1100)
-                return
-            }
-
             const localAccounts = getLocalMemberAccounts()
             const account = localAccounts[emailKey] || DEMO_ACCOUNTS[emailKey]
             if (!account || account.pass !== password) {
@@ -231,11 +131,9 @@ export default function Login() {
             if (localAccounts[emailKey]) {
                 login(account.role, {
                     id: account.id || `member-${emailKey}`,
-                    gymId: account.role === 'owner' ? `demo-gym-${emailKey}` : 'demo-gym-1',
                     name: account.name,
                     email: emailKey,
                     role: account.role,
-                    gymName: account.gymName || 'Forge Fitness Hub',
                     avatar: null,
                     mustResetPassword: false,
                 })
@@ -248,6 +146,31 @@ export default function Login() {
 
     const handleKeyDown = (e) => {
         if (e.key === 'Enter') handleSubmit()
+    }
+
+    const handleForgotPassword = async (e) => {
+        e.preventDefault()
+        setError('')
+        setInfo('')
+        const targetEmail = email.trim()
+        if (!targetEmail) {
+            setError('Enter your email address above first to reset your password.')
+            return
+        }
+        if (isSupabaseConfigured && supabase) {
+            setLoading(true)
+            const { error: resetErr } = await supabase.auth.resetPasswordForEmail(targetEmail, {
+                redirectTo: `${window.location.origin}/reset-password`,
+            })
+            setLoading(false)
+            if (resetErr) {
+                setError(resetErr.message)
+            } else {
+                setInfo(`Password reset link sent to ${targetEmail}.`)
+            }
+        } else {
+            setInfo('Demo mode active: click any demo account above to auto-fill credentials.')
+        }
     }
 
     const meta = redirect ? ROLE_META[redirect.role] : null
@@ -314,18 +237,12 @@ export default function Login() {
                 {/* RIGHT: Form Panel */}
                 <div className="login-form-panel">
                     <h1 className="login-form-heading">
-                        {mode === 'signin'
-                            ? 'WELCOME BACK'
-                            : mode === 'forgot'
-                                ? 'RESET PASSWORD'
-                                : 'CREATE ACCOUNT'}
+                        {mode === 'signin' ? 'WELCOME BACK' : 'CREATE ACCOUNT'}
                     </h1>
                     <p className="login-form-sub">
                         {mode === 'signin'
-                            ? 'Sign in — your gym & role are detected automatically'
-                            : mode === 'forgot'
-                                ? 'Enter your email address to receive a password reset link'
-                                : 'Join your gym as a Member or create a new isolated Gym workspace'}
+                            ? 'Sign in — your role is detected automatically'
+                            : 'Register as a Gym Owner, Trainer, or Member'}
                     </p>
 
                     {/* Demo hint only when Supabase is not configured */}
@@ -370,7 +287,7 @@ export default function Login() {
                                     <input
                                         className="login-input"
                                         type="text"
-                                        placeholder="Arjun Mehta"
+                                        placeholder="Rajesh Kumar"
                                         value={name}
                                         onChange={e => { setName(e.target.value); setError('') }}
                                     />
@@ -378,48 +295,25 @@ export default function Login() {
                             </div>
 
                             <div className="login-fg">
-                                <label className="login-label">Account Type</label>
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                    <button
-                                        type="button"
-                                        className={`btn btn-sm ${role === 'member' ? 'btn-primary' : 'btn-secondary'}`}
-                                        style={{ justifyContent: 'center' }}
-                                        onClick={() => setRole('member')}
-                                    >
-                                        Join as Member
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className={`btn btn-sm ${role === 'owner' ? 'btn-primary' : 'btn-secondary'}`}
-                                        style={{ justifyContent: 'center' }}
-                                        onClick={() => setRole('owner')}
-                                    >
-                                        Create New Gym
-                                    </button>
+                                <label className="login-label">Role</label>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+                                    {['owner', 'trainer', 'member'].map(r => (
+                                        <button
+                                            key={r}
+                                            type="button"
+                                            className={`btn btn-sm ${role === r ? 'btn-primary' : 'btn-secondary'}`}
+                                            style={{ textTransform: 'capitalize', justifyContent: 'center' }}
+                                            onClick={() => setRole(r)}
+                                        >
+                                            {r}
+                                        </button>
+                                    ))}
                                 </div>
-                                <p style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 6 }}>
-                                    {role === 'member'
-                                        ? 'Members join using a Gym Invite Code or an email pre-added by their gym owner. Trainers are added by their gym owner.'
-                                        : 'Creates a brand-new isolated gym workspace (no access to other gyms).'}
-                                </p>
                             </div>
 
-                            {role === 'member' ? (
+                            {role === 'owner' && (
                                 <div className="login-fg">
-                                    <label className="login-label">Gym Invite Code (optional if pre-added by email)</label>
-                                    <div className="login-input-wrap">
-                                        <input
-                                            className="login-input font-mono"
-                                            type="text"
-                                            placeholder="FORGE-XXXXXX"
-                                            value={gymCode}
-                                            onChange={e => setGymCode(e.target.value.toUpperCase())}
-                                        />
-                                    </div>
-                                </div>
-                            ) : (
-                                <div className="login-fg">
-                                    <label className="login-label">Your Gym Name</label>
+                                    <label className="login-label">Gym Name</label>
                                     <div className="login-input-wrap">
                                         <input
                                             className="login-input"
@@ -451,54 +345,28 @@ export default function Login() {
                         </div>
                     </div>
 
-                    {/* Password (Sign In / Sign Up) */}
-                    {mode !== 'forgot' && (
-                        <div className="login-fg">
-                            <label className="login-label">Password</label>
-                            <div className="login-input-wrap">
-                                <input
-                                    className={`login-input ${error ? 'login-input-err' : ''}`}
-                                    type={passVisible ? 'text' : 'password'}
-                                    placeholder="••••••••"
-                                    value={password}
-                                    onChange={e => { setPassword(e.target.value); setError('') }}
-                                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                                    id="login-password"
-                                />
-                                <span
-                                    className="login-input-icon"
-                                    onClick={() => setPassVisible(!passVisible)}
-                                    style={{ cursor: 'pointer' }}
-                                >
-                                    {passVisible ? '🙈' : '👁'}
-                                </span>
-                            </div>
+                    {/* Password */}
+                    <div className="login-fg">
+                        <label className="login-label">Password</label>
+                        <div className="login-input-wrap">
+                            <input
+                                className={`login-input ${error ? 'login-input-err' : ''}`}
+                                type={passVisible ? 'text' : 'password'}
+                                placeholder="••••••••"
+                                value={password}
+                                onChange={e => { setPassword(e.target.value); setError('') }}
+                                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                                id="login-password"
+                            />
+                            <span
+                                className="login-input-icon"
+                                onClick={() => setPassVisible(!passVisible)}
+                                style={{ cursor: 'pointer' }}
+                            >
+                                {passVisible ? '🙈' : '👁'}
+                            </span>
                         </div>
-                    )}
-
-                    {/* Demo Mode local reset password field */}
-                    {mode === 'forgot' && !isSupabaseConfigured && (
-                        <div className="login-fg">
-                            <label className="login-label">New Password (for provisioned local accounts)</label>
-                            <div className="login-input-wrap">
-                                <input
-                                    className="login-input"
-                                    type={passVisible ? 'text' : 'password'}
-                                    placeholder="Minimum 8 characters"
-                                    value={resetNewPassword}
-                                    onChange={e => { setResetNewPassword(e.target.value); setError('') }}
-                                    autoComplete="new-password"
-                                />
-                                <span
-                                    className="login-input-icon"
-                                    onClick={() => setPassVisible(!passVisible)}
-                                    style={{ cursor: 'pointer' }}
-                                >
-                                    {passVisible ? '🙈' : '👁'}
-                                </span>
-                            </div>
-                        </div>
-                    )}
+                    </div>
 
                     {mode === 'signin' && (
                         <div className="login-meta-row">
@@ -508,16 +376,7 @@ export default function Login() {
                                 </div>
                                 <span>Remember me</span>
                             </div>
-                            <a
-                                className="login-forgot"
-                                href="#forgot"
-                                onClick={e => {
-                                    e.preventDefault()
-                                    switchMode('forgot')
-                                }}
-                            >
-                                Forgot password?
-                            </a>
+                            <a className="login-forgot" href="#forgot" onClick={handleForgotPassword}>Forgot password?</a>
                         </div>
                     )}
 
@@ -529,17 +388,17 @@ export default function Login() {
                         id="login-submit"
                     >
                         {loading ? (
-                            <><div className="login-spinner" /> {mode === 'signin' ? 'SIGNING IN...' : mode === 'forgot' ? 'PROCESSING...' : 'CREATING ACCOUNT...'}</>
+                            <><div className="login-spinner" /> {mode === 'signin' ? 'SIGNING IN...' : 'CREATING ACCOUNT...'}</>
                         ) : (
-                            mode === 'signin' ? 'SIGN IN' : mode === 'forgot' ? 'SEND RESET LINK' : 'CREATE ACCOUNT'
+                            mode === 'signin' ? 'SIGN IN' : 'CREATE ACCOUNT'
                         )}
                     </button>
 
                     <p className="login-signup-row" style={{ marginTop: 18 }}>
                         {mode === 'signin' ? (
-                            <>Don't have an account? <a href="#signup" onClick={e => { e.preventDefault(); switchMode('signup') }}>Create account →</a></>
+                            <>Don't have an account? <a href="#signup" onClick={e => { e.preventDefault(); setMode('signup'); setError(''); setInfo('') }}>Create account →</a></>
                         ) : (
-                            <>Already have an account? <a href="#signin" onClick={e => { e.preventDefault(); switchMode('signin') }}>← Back to Sign in</a></>
+                            <>Already have an account? <a href="#signin" onClick={e => { e.preventDefault(); setMode('signin'); setError(''); setInfo('') }}>Sign in →</a></>
                         )}
                     </p>
                 </div>
