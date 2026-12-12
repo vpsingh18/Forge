@@ -281,3 +281,20 @@ My explicit instructions in the current task take priority over these defaults. 
 ## 12. Explicit provider restriction
 
 Do not install, configure, or use OmniRoute or any third-party model router/gateway. Use native Claude Code model selection and the user's existing Claude Code subscription. Do not change providers or introduce separate provider billing without explicit approval.
+
+
+## 13. Presentation & Pitch Deck Creation
+
+When a task involves creating, editing, or reviewing PowerPoint presentations:
+
+1. Automatically activate the Anthropic PPTX skill.
+2. Use PptxGenJS for generating editable PowerPoint decks.
+3. For startup pitch decks, follow an investor-focused narrative:
+   Problem → Solution → Product → Market → Business Model → Traction → Competition → Team → Financials → Ask.
+4. Prioritize strong visual storytelling over text-heavy slides.
+5. Use consistent typography, spacing, colours and visual hierarchy.
+6. Include relevant charts, diagrams, product mockups and illustrations.
+7. Render every slide and perform visual QA before delivery.
+8. Fix overflow, alignment, clipping and inconsistent layouts.
+9. Deliver the final editable .pptx and supporting source files.
+10. Do not activate presentation tools for unrelated coding tasks.
