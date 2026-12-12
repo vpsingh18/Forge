@@ -160,9 +160,11 @@ If an integration is missing or disconnected, do not repeatedly retry it or pret
 
 ### Authentication — `src/context/AuthContext.jsx`
 - Use the existing `useAuth()` context API; inspect its current implementation before changing auth behaviour.
-- The user object is assembled from profiles, gyms, and user metadata. Its documented shape includes `id`, `gymId`, `gymCode`, `role`, `name`, `email`, `gymName`, `avatar`, and `mustResetPassword`.
+- The user object is assembled from profiles, gyms, and user metadata. Its documented shape includes `id`, `gymId`, `role`, `name`, `email`, `gymName`, `avatar`, and `mustResetPassword`.
 - `resolveActiveSessionUser` enforces deleted-account and role-record checks and attempts `link_own_role_record` where applicable. Do not bypass or weaken these checks.
-- Self sign-up supports owners creating a gym and members joining through a pre-added email or gym code (`FORGE-XXXXXX`). Trainers and owner-added members are provisioned by the owner. Preserve these rules unless I explicitly request a change.
+- Beta only: testers choose their role at sign-up; owners create a gym and members link through a pre-added email. Preserve this until I request the production flow.
+- Production intent (not built yet): members never self-register. The owner adds them in owner/members, the email is the username, and a temporary password is emailed with a forced reset on first login. Trainers are also provisioned by the owner.
+- Gym-code joining (`gym_code` column, `join_gym_by_code`, a sign-up code field) does not exist and is deliberately deferred. Do not implement it or flag it as missing unless I ask.
 - Forced password reset is driven by `user_metadata.must_reset_password` or a recovery link.
 
 ### App state and persistence — `src/context/AppContext.jsx`
@@ -187,7 +189,7 @@ If an integration is missing or disconnected, do not repeatedly retry it or pret
 - `supabase/schema.sql` contains the schema and RLS policies; there is no migration tool. It is idempotent and is applied through the Supabase SQL Editor.
 - Gym data is isolated using `gym_id` and the `current_user_role()` / `current_user_gym_id()` helpers.
 - The `handle_new_user` trigger creates profiles and, for owners, gyms.
-- Existing RPCs include `link_own_role_record`, `join_gym_by_code`, `revoke_deleted_user`, `restore_user_access`, and `get_leaderboard`.
+- Existing RPCs include `link_own_role_record`, `revoke_deleted_user`, `restore_user_access`, and `get_leaderboard`.
 - `supabase/fix_existing_users.sql` is a one-off backfill, not a general migration mechanism.
 - Treat RLS, role checks, gym isolation, account deletion, and restore flows as security-critical. Never weaken or bypass them to make a feature work.
 - Before changing schema, RLS, RPCs, Edge Functions, or data migrations, explain the impact and ask for my approval. Never execute production or destructive database operations without explicit approval.

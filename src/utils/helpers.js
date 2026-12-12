@@ -95,15 +95,17 @@ export function daysUntil(dateString) {
 
 /**
  * Derive date-driven membership status ('active' | 'expiring' | 'expired') from expiryDate.
- * Expiring window is 0..30 days remaining (inclusive).
+ * Expiring window is 0..EXPIRING_WINDOW_DAYS days remaining (inclusive).
  */
+export const EXPIRING_WINDOW_DAYS = 7
+
 export function computeMemberStatus(expiryDate, fallbackStatus = 'active') {
     if (!expiryDate) return fallbackStatus || 'active'
     const target = parseLocalDate(expiryDate)
     if (!target) return fallbackStatus || 'active'
     const days = daysUntil(expiryDate)
     if (days < 0) return 'expired'
-    if (days <= 30) return 'expiring'
+    if (days <= EXPIRING_WINDOW_DAYS) return 'expiring'
     return 'active'
 }
 

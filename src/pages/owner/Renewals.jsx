@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, formatDate, daysUntil, generateUuid, resolveMemberPlan, computeMemberStatus } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, generateUuid, resolveMemberPlan, computeMemberStatus, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, FormField, FormActions, Avatar, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -19,7 +19,7 @@ export default function Renewals() {
 
     const expiringSoon = useMemo(() => {
         return members
-            .filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= 30)
+            .filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= EXPIRING_WINDOW_DAYS)
             .filter(m => m.name.toLowerCase().includes(search.toLowerCase()))
             .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
     }, [members, search])
