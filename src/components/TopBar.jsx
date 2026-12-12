@@ -9,7 +9,7 @@ import {
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
-import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil } from '../utils/helpers'
+import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil, EXPIRING_WINDOW_DAYS } from '../utils/helpers'
 import './TopBar.css'
 
 const ROLE_PAGES = {
@@ -83,7 +83,7 @@ export default function TopBar() {
         if (role === 'trainer') return list.filter(n => n.audience === 'trainers' || n.audience === 'all')
         if (role === 'member') {
             const isPt = memberData?.membershipType === 'pt'
-            const isExpiring = memberData?.expiryDate && daysUntil(memberData.expiryDate) <= 30
+            const isExpiring = memberData?.expiryDate && daysUntil(memberData.expiryDate) <= EXPIRING_WINDOW_DAYS
             return list.filter(n =>
                 n.audience === 'all' ||
                 (n.audience === 'pt' && isPt) ||

@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { daysUntil, generateUuid } from '../../utils/helpers'
+import { daysUntil, generateUuid, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, Select } from '../../components/ui'
 import { Bell, Send, Users, CheckCircle2, Clock } from 'lucide-react'
@@ -39,7 +39,7 @@ export default function Notifications() {
         if (audience === 'all') return state.members.length
         if (audience === 'pt') return state.members.filter(m => m.membershipType === 'pt').length
         if (audience === 'expiring') {
-            return state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) <= 30).length
+            return state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) <= EXPIRING_WINDOW_DAYS).length
         }
         if (audience === 'trainers') return state.trainers.length
         return 0

@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
-import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, formatCurrency } from '../../utils/helpers'
+import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
 import { Search, Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail } from 'lucide-react'
 import Modal from '../../components/Modal'
 import './Members.css'
@@ -370,7 +370,7 @@ export default function Members() {
 
                             <div className="member-expiry">
                                 <span className="meta-label">Expires: {member.expiryDate ? formatDate(member.expiryDate) : '—'}</span>
-                                <span className={days < 0 ? 'text-danger' : days <= 30 ? 'text-warning' : ''}>
+                                <span className={days < 0 ? 'text-danger' : days <= EXPIRING_WINDOW_DAYS ? 'text-warning' : ''}>
                                     {member.expiryDate ? (days < 0 ? `Expired ${Math.abs(days)}d ago` : `${days} days left`) : '—'}
                                 </span>
                             </div>
@@ -461,20 +461,11 @@ export default function Members() {
                                     <input className="input" type="date" value={form.dob} onChange={e => handleField('dob', e.target.value)} />
                                 </div>
                             </div>
-                            <div className="crud-row-2">
-                                <div className="crud-row">
-                                    <label className="crud-label">Goal</label>
-                                    <select className="input" value={form.goal} onChange={e => handleField('goal', e.target.value)}>
-                                        {GOALS.map(g => <option key={g} value={g}>{g}</option>)}
-                                    </select>
-                                </div>
-                                <div className="crud-row">
-                                    <label className="crud-label">Membership Type</label>
-                                    <select className="input" value={form.membershipType} onChange={e => handleField('membershipType', e.target.value)}>
-                                        <option value="regular">Regular</option>
-                                        <option value="pt">PT (Personal Training)</option>
-                                    </select>
-                                </div>
+                            <div className="crud-row">
+                                <label className="crud-label">Goal</label>
+                                <select className="input" value={form.goal} onChange={e => handleField('goal', e.target.value)}>
+                                    {GOALS.map(g => <option key={g} value={g}>{g}</option>)}
+                                </select>
                             </div>
                             <div className="crud-row">
                                 <label className="crud-label">Assign Trainer</label>
