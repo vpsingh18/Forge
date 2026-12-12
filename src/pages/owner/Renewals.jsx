@@ -1,7 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, formatDate, daysUntil, generateUuid } from '../../utils/helpers'
-import { membershipPlans } from '../../data/plans'
+import { formatCurrency, formatDate, daysUntil, generateUuid, resolveMemberPlan, computeMemberStatus } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, FormField, FormActions, Avatar, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -37,7 +36,7 @@ export default function Renewals() {
     const totalOverdueAmount = overdue.reduce((s, m) => s + (m.amountPaid || 0), 0)
 
     const openReminderModal = (target) => {
-        const isOverdue = target === 'overdue' || target?.status === 'expired'
+        const isOverdue = target === 'overdue' || (typeof target === 'object' && computeMemberStatus(target?.expiryDate, target?.status) === 'expired')
         setReminderMessage(
             isOverdue
                 ? `Hi ${typeof target === 'object' ? target.name : '{name}'}, your gym membership at Forge Fitness is overdue. Please clear your dues to continue your fitness journey!`
@@ -88,7 +87,7 @@ export default function Renewals() {
             label: 'Plan',
             render: m => (
                 <span style={{ color: 'var(--text-muted)' }}>
-                    {(membershipPlans.find(p => p.id === m.planId)?.name || (m.membershipType === 'pt' ? 'PT' : 'Standard'))} ({m.membershipType})
+                    {(resolveMemberPlan(m, state.settings)?.name || m.plan || (m.membershipType === 'pt' ? 'PT' : 'Standard'))} ({m.membershipType})
                 </span>
             ),
         },
@@ -114,7 +113,7 @@ export default function Renewals() {
             key: 'amountPaid',
             label: 'Expected Amount',
             align: 'right',
-            render: m => <span className="font-mono" style={{ fontWeight: 700 }}>{formatCurrency(m.amountPaid || 0)}</span>,
+            render: m => <span className="font-mono" style={{ fontWeight: 700 }}>{formatCurrency(m.amountPaid || 0, state.settings?.currency)}</span>,
         },
         {
             key: 'action',

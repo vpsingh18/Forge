@@ -4,23 +4,28 @@ import { useApp } from '../../context/AppContext'
 import { DEFAULT_GYM_SETTINGS } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, FormField, FormGrid, Select } from '../../components/ui'
-import { Save, CheckCircle2, Plus, Trash2 } from 'lucide-react'
+import { Save, CheckCircle2, Plus, Trash2, Copy, Check } from 'lucide-react'
 import './Settings.css'
 
 export default function Settings() {
-    const { user } = useAuth()
+    const { user, updateUserProfile } = useAuth()
     const { state, dispatch } = useApp()
     const current = state.settings || DEFAULT_GYM_SETTINGS
 
     const [draft, setDraft] = useState(null)
     const [savedToast, setSavedToast] = useState(false)
+    const [copiedCode, setCopiedCode] = useState(false)
 
     const active = draft ?? {
         gymName: current.gymName || user?.gymName || DEFAULT_GYM_SETTINGS.gymName,
         currency: current.currency || DEFAULT_GYM_SETTINGS.currency,
         logoUrl: current.logoUrl || '',
         theme: current.theme || 'dark',
-        tiers: Array.isArray(current.tiers) ? current.tiers : DEFAULT_GYM_SETTINGS.tiers,
+        tiers: (Array.isArray(current.tiers) && current.tiers.length ? current.tiers : DEFAULT_GYM_SETTINGS.tiers).map(t => ({
+            ...t,
+            duration: t.duration ?? '30',
+            membershipType: t.membershipType || (/\bpt\b|personal/i.test(t.name || '') ? 'pt' : 'regular'),
+        })),
     }
     const { gymName, currency, logoUrl, theme, tiers } = active
 
@@ -40,7 +45,7 @@ export default function Settings() {
     const handleAddTier = () => {
         setTiers(prev => [
             ...prev,
-            { id: Date.now(), name: 'New Tier', price: '3000', features: 'Gym access' }
+            { id: `tier-${Date.now()}`, name: 'New Tier', price: '3000', duration: '30', membershipType: 'regular', features: 'Gym access' }
         ])
     }
 
@@ -53,6 +58,7 @@ export default function Settings() {
         e.preventDefault()
         const payload = { gymName, currency, logoUrl, theme, tiers }
         dispatch({ type: 'SAVE_SETTINGS', payload })
+        updateUserProfile({ gymName })
         document.documentElement.setAttribute('data-theme', theme)
         setDraft(null)
         setSavedToast(true)
@@ -103,6 +109,24 @@ export default function Settings() {
                             onChange={e => setLogoUrl(e.target.value)}
                         />
                     </FormField>
+                    {user?.gymCode && (
+                        <FormField label="Gym Invite Code (for member self-registration)">
+                            <div style={{ display: 'flex', gap: 'var(--space-3)', alignItems: 'center' }}>
+                                <input className="input font-mono" value={user.gymCode} readOnly style={{ maxWidth: 220, fontWeight: 700, letterSpacing: '0.08em' }} />
+                                <button
+                                    type="button"
+                                    className="btn btn-secondary btn-sm"
+                                    onClick={() => {
+                                        navigator.clipboard?.writeText(user.gymCode)
+                                        setCopiedCode(true)
+                                        setTimeout(() => setCopiedCode(false), 2000)
+                                    }}
+                                >
+                                    {copiedCode ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy Code</>}
+                                </button>
+                            </div>
+                        </FormField>
+                    )}
                 </div>
 
                 <div style={{ height: 1, background: 'var(--border)' }} />
@@ -119,14 +143,31 @@ export default function Settings() {
                                         setTiers(newTiers)
                                     }} />
                                 </FormField>
-                                <FormField label="Monthly Price">
-                                    <input className="input" type="number" value={tier.price} onChange={e => {
+                                <FormField label="Price">
+                                    <input className="input" type="number" min="0" value={tier.price} onChange={e => {
                                         const newTiers = [...tiers]
                                         newTiers[index] = { ...newTiers[index], price: e.target.value }
                                         setTiers(newTiers)
                                     }} />
                                 </FormField>
-                                <FormField label="Features (comma separated)">
+                                <FormField label="Duration (Days)">
+                                    <input className="input" type="number" min="1" value={tier.duration ?? '30'} onChange={e => {
+                                        const newTiers = [...tiers]
+                                        newTiers[index] = { ...newTiers[index], duration: e.target.value }
+                                        setTiers(newTiers)
+                                    }} />
+                                </FormField>
+                                <FormField label="Access Type">
+                                    <Select value={tier.membershipType || 'regular'} onChange={e => {
+                                        const newTiers = [...tiers]
+                                        newTiers[index] = { ...newTiers[index], membershipType: e.target.value }
+                                        setTiers(newTiers)
+                                    }}>
+                                        <option value="regular">Regular</option>
+                                        <option value="pt">PT</option>
+                                    </Select>
+                                </FormField>
+                                <FormField label="Features (comma separated)" className="settings-tier-features">
                                     <input className="input" value={tier.features} onChange={e => {
                                         const newTiers = [...tiers]
                                         newTiers[index] = { ...newTiers[index], features: e.target.value }

@@ -10,9 +10,18 @@ import './DietPlan.css'
 export default function DietPlan() {
     const { state } = useApp()
     const { user } = useAuth()
-    const [checkedMeals, setCheckedMeals] = useState({})
-
     const memberData = findCurrentMember(state.members, user)
+    const todayKey = new Date().toISOString().split('T')[0]
+    const storageKey = `forge_diet_checked_${memberData?.id || user?.id || 'guest'}_${todayKey}`
+
+    const [checkedMeals, setCheckedMeals] = useState(() => {
+        try {
+            const raw = localStorage.getItem(storageKey)
+            return raw ? JSON.parse(raw) : {}
+        } catch {
+            return {}
+        }
+    })
 
     if (memberData?.membershipType !== 'pt' && user?.membershipType !== 'pt') {
         return (
@@ -49,7 +58,15 @@ export default function DietPlan() {
     }, { calories: 0, protein: 0, carbs: 0, fat: 0 })
 
     const toggleMeal = (mealId) => {
-        setCheckedMeals(prev => ({ ...prev, [mealId]: !prev[mealId] }))
+        setCheckedMeals(prev => {
+            const next = { ...prev, [mealId]: !prev[mealId] }
+            try {
+                localStorage.setItem(storageKey, JSON.stringify(next))
+            } catch {
+                // ignore storage errors
+            }
+            return next
+        })
     }
 
     const completedMealsCount = plan.meals.filter(m => checkedMeals[m.id]).length

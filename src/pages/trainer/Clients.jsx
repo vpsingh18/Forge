@@ -1,18 +1,34 @@
 import { useState } from 'react'
-import { Save, Pencil, ChevronDown, ChevronUp, CheckCircle2, Calendar } from 'lucide-react'
+import { useSearchParams, useNavigate } from 'react-router-dom'
+import { Save, Pencil, ChevronDown, ChevronUp, CheckCircle2, Calendar, MessageSquare } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getStatusTag, findCurrentTrainer } from '../../utils/helpers'
+import { getStatusTag, findCurrentTrainer, computeMemberStatus } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions } from '../../components/ui'
+import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions, ActionToolbar } from '../../components/ui'
 import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
 
 export default function Clients() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
+    const navigate = useNavigate()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
+    const [typeFilter, setTypeFilter] = useState('all')
+
     const trainerData = findCurrentTrainer(state.trainers, user)
     const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
+    const filteredClients = myClients.filter(c => {
+        const q = search.trim().toLowerCase()
+        const matchSearch = !q ||
+            c.name?.toLowerCase().includes(q) ||
+            c.email?.toLowerCase().includes(q) ||
+            c.goal?.toLowerCase().includes(q)
+        const matchType = typeFilter === 'all' || c.membershipType === typeFilter
+        return matchSearch && matchType
+    })
 
     const [editingClient, setEditingClient] = useState(null)
     const [form, setForm] = useState({})
@@ -123,9 +139,28 @@ export default function Clients() {
             {myClients.length === 0 ? (
                 <EmptyState title="No clients assigned yet." />
             ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 'var(--space-5)', alignItems: 'stretch' }}>
-                    {myClients.map(client => {
+                <>
+                    <ActionToolbar
+                        wrapped
+                        searchValue={search}
+                        onSearchChange={setSearch}
+                        searchPlaceholder="Search clients by name, email, or goal..."
+                        filters={[
+                            { value: 'all', label: 'All' },
+                            { value: 'pt', label: 'PT' },
+                            { value: 'regular', label: 'Regular' },
+                        ]}
+                        activeFilter={typeFilter}
+                        onFilterChange={setTypeFilter}
+                    />
+
+                    {filteredClients.length === 0 ? (
+                        <EmptyState title="No clients match your search." />
+                    ) : (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--space-5)', alignItems: 'stretch' }}>
+                    {filteredClients.map(client => {
                         const assignedProg = state.programs.find(p => p.id === client.assignedProgramId)
+                        const effectiveStatus = computeMemberStatus(client.expiryDate, client.status)
 
                         return (
                             <Card
@@ -150,7 +185,7 @@ export default function Clients() {
                                             </span>
                                         </div>
                                     </div>
-                                    <span className={`tag ${getStatusTag(client.status)}`}>{client.status}</span>
+                                    <span className={`tag ${getStatusTag(effectiveStatus)}`}>{effectiveStatus}</span>
                                 </div>
 
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-2)', textAlign: 'center' }}>
@@ -183,7 +218,10 @@ export default function Clients() {
                                     {client.badges.map(b => <Badge key={b} badgeId={b} size="sm" />)}
                                 </div>
 
-                                <FormActions style={{ marginTop: 'auto', paddingTop: 'var(--space-3)' }}>
+                                <FormActions style={{ marginTop: 'auto', paddingTop: 'var(--space-3)', flexWrap: 'wrap' }}>
+                                    <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/trainer/messages?clientId=${encodeURIComponent(client.id)}`)} title="Message client">
+                                        <MessageSquare size={13} /> Chat
+                                    </button>
                                     <button className="btn btn-secondary btn-sm" onClick={() => openEdit(client)}>
                                         <Pencil size={13} /> Edit
                                     </button>
@@ -196,6 +234,8 @@ export default function Clients() {
                         )
                     })}
                 </div>
+                    )}
+                </>
             )}
 
             {/* Body Composition Modal */}

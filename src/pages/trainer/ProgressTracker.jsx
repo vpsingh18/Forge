@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { TrendingUp, TrendingDown, Minus, ClipboardList, History, Save } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { generateUuid, findCurrentTrainer, getStatusTag } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, getStatusTag, computeMemberStatus } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, DataTable, FormField, FormGrid, FormActions } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -128,6 +128,7 @@ export default function ProgressTracker() {
                         const goalKey = mapGoalToEnum(client.goal)
                         const trend = analyzeTrends(latest, prev, goalKey)
                         const meta = GOAL_META[client.goal] ?? GOAL_META['General Fitness']
+                        const effectiveStatus = computeMemberStatus(client.expiryDate, client.status)
 
                         return (
                             <Card
@@ -146,7 +147,7 @@ export default function ProgressTracker() {
                                         </div>
                                     </div>
                                     <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                        <span className={`tag ${getStatusTag(client.status)}`}>{client.status}</span>
+                                        <span className={`tag ${getStatusTag(effectiveStatus)}`}>{effectiveStatus}</span>
                                         <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 5 }}>
                                             {logs.length === 0 ? 'No check-ins' : `${logs.length} check-in${logs.length !== 1 ? 's' : ''}`}
                                         </div>

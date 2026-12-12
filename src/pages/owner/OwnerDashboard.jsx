@@ -6,7 +6,7 @@ import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, FormField, Avatar, Select } from '../../components/ui'
 import StatCard from '../../components/StatCard'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, generateUuid } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, generateUuid, computeMemberStatus, resolveMemberPlan, buildMonthlyRevenueSeries } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -26,10 +26,18 @@ export default function OwnerDashboard() {
     const expiringMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= 30)
     const overdueMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0 && daysUntil(m.expiryDate) >= -30)
 
-    const activeMembers = state.members.filter(m => m.status === 'active').length
+    const activeMembers = state.members.filter(m => computeMemberStatus(m.expiryDate, m.status) === 'active').length
     const expiringMembers = expiringMembersList.length
     const expiredMembers = overdueMembersList.length
-    const totalRevenue = state.members.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
+    const totalRevenue = (state.payments && state.payments.length > 0)
+        ? state.payments.reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+        : state.members.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
+    const revenueTrendData = buildMonthlyRevenueSeries(
+        (state.payments && state.payments.length > 0)
+            ? state.payments
+            : state.members.map(m => ({ amount: m.amountPaid || 0, date: m.joinDate })),
+        7
+    )
     const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
     const ptMembers = state.members.filter(m => m.membershipType === 'pt').length
     const trainerCount = state.trainers.length
@@ -38,12 +46,15 @@ export default function OwnerDashboard() {
     const renewalsList = [...expiringMembersList, ...overdueMembersList]
         .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
         .slice(0, 5)
-        .map((m, idx) => ({
-            id: m.id || idx,
-            name: `${m.name.split(' ')[0]} ${m.name.split(' ').pop()[0]}.`,
-            plan: m.membershipType === 'pt' ? 'Premium' : 'Standard',
-            expires: formatDate(m.expiryDate)
-        }))
+        .map((m, idx) => {
+            const plan = resolveMemberPlan(m, state.settings)
+            return {
+                id: m.id || idx,
+                name: `${m.name.split(' ')[0]} ${m.name.split(' ').pop()[0]}.`,
+                plan: plan?.name || (m.membershipType === 'pt' ? 'Premium' : 'Standard'),
+                expires: formatDate(m.expiryDate)
+            }
+        })
 
     // Trainer performance from actual trainer data
     const trainerPerformance = state.trainers
@@ -157,10 +168,10 @@ export default function OwnerDashboard() {
                         style={{ display: 'flex', flexDirection: 'column' }}
                     >
                         <ResponsiveContainer width="100%" height={260}>
-                            <LineChart data={analytics.revenue.breakdown}>
+                            <LineChart data={revenueTrendData}>
                                 <XAxis dataKey="month" tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} />
                                 <YAxis tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={v => `₹${v / 1000}k`} />
-                                <Tooltip contentStyle={TooltipStyle} formatter={v => [formatCurrency(v), 'Revenue']} />
+                                <Tooltip contentStyle={TooltipStyle} formatter={v => [formatCurrency(v, state.settings?.currency), 'Revenue']} />
                                 <Line type="monotone" dataKey="value" stroke="#F59E0B" strokeWidth={2.5} dot={{ fill: '#F59E0B', r: 4 }} />
                             </LineChart>
                         </ResponsiveContainer>

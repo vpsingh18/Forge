@@ -1,21 +1,22 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
-import { formatDate, daysUntil, generateUuid } from '../../utils/helpers'
-import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail } from 'lucide-react'
-import { membershipPlans } from '../../data/plans'
+import { formatDate, daysUntil, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, formatCurrency, getMemberDues } from '../../utils/helpers'
+import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, FileText } from 'lucide-react'
+import Modal from '../../components/Modal'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, ActionToolbar, Avatar, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
-import Modal from '../../components/Modal'
 import './Members.css'
 
+/* ── Factory: always produces a fresh default with today's date ── */
 function freshMember() {
     return {
         name: '', email: '', phone: '', age: '', dob: '',
         goal: 'General Fitness', membershipType: 'regular', trainerId: '',
         status: 'active', joinDate: new Date().toISOString().split('T')[0],
-        expiryDate: '', amountPaid: '', planId: '', discount: '',
+        expiryDate: '', amountPaid: '', planId: '', discount: '', paymentMethod: 'UPI',
         streak: 0, totalWorkouts: 0, weight: '', height: '',
         points: 0, badges: [], avatar: null
     }
@@ -29,6 +30,7 @@ function addDays(dateStr, days) {
     return d.toISOString().split('T')[0]
 }
 
+/* ── Convert member record to form-friendly strings ── */
 function memberToForm(member) {
     return {
         ...member,
@@ -39,10 +41,12 @@ function memberToForm(member) {
         discount: member.discount != null ? String(member.discount) : '',
         dob: member.dob || '',
         planId: member.planId || '',
-        trainerId: member.trainerId || ''
+        trainerId: member.trainerId || '',
+        paymentMethod: member.paymentMethod || 'UPI',
     }
 }
 
+/* ── Modal config derived from mode ── */
 const MODAL_CONFIG = {
     add: {
         title: step => step === 1 ? 'Add Member — Personal Details' : 'Add Member — Select Plan',
@@ -71,10 +75,14 @@ const STATUS_FILTERS = [
 export default function Members() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
-    const [search, setSearch] = useState('')
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
     const [filter, setFilter] = useState('all')
     const [deleteConfirm, setDeleteConfirm] = useState(null)
 
+    // ── Modal state machine ──
+    // mode: null | 'add' | 'edit' | 'renew'
     const [mode, setMode] = useState(null)
     const [step, setStep] = useState(1)
     const [form, setForm] = useState(freshMember)
@@ -84,6 +92,9 @@ export default function Members() {
     const [accountCreatedInfo, setAccountCreatedInfo] = useState(null)
     const [copiedCreds, setCopiedCreds] = useState(false)
 
+    const availablePlans = getMembershipPlansFromSettings(state.settings)
+    const currencySetting = state.settings?.currency
+
     const modalOpen = mode !== null
     const config = mode ? MODAL_CONFIG[mode] : null
     const showStep1 = (mode === 'add' || mode === 'edit') && step === 1
@@ -91,14 +102,16 @@ export default function Members() {
 
     const filtered = state.members.filter(m => {
         const assignedTrainer = m.trainerId ? state.trainers.find(t => t.id === m.trainerId) : null
+        const effectiveStatus = computeMemberStatus(m.expiryDate, m.status)
         const q = search.toLowerCase()
         const matchSearch = m.name.toLowerCase().includes(q) ||
             m.email.toLowerCase().includes(q) ||
             (assignedTrainer?.name || '').toLowerCase().includes(q)
-        const matchFilter = filter === 'all' || m.status === filter
+        const matchFilter = filter === 'all' || effectiveStatus === filter
         return matchSearch && matchFilter
     })
 
+    // ── Openers ──
     const closeModal = () => setMode(null)
 
     const openAdd = () => {
@@ -110,26 +123,35 @@ export default function Members() {
     const openEdit = (member) => {
         setMode('edit')
         setStep(1)
-        setForm(memberToForm(member))
+        const formatted = memberToForm(member)
+        setForm({
+            ...formatted,
+            status: computeMemberStatus(formatted.expiryDate, formatted.status),
+        })
     }
 
     const openRenew = (member) => {
         const today = new Date().toISOString().split('T')[0]
-        const renewStart = member.status === 'expiring' && member.expiryDate
+        const effectiveStatus = computeMemberStatus(member.expiryDate, member.status)
+        // Expiring: start the day after current expiry for continuity
+        // Expired: start from today
+        const renewStart = effectiveStatus === 'expiring' && member.expiryDate
             ? addDays(member.expiryDate, 1)
             : today
-        const prevPlan = membershipPlans.find(p => p.id === member.planId)
+        const prevPlan = resolveMemberPlan(member, state.settings) || availablePlans[0]
         const expiry = prevPlan ? addDays(renewStart, prevPlan.duration) : ''
 
         setMode('renew')
         setStep(2)
         setForm({
             ...memberToForm(member),
+            planId: prevPlan?.id || member.planId || '',
             discount: '',
             joinDate: renewStart,
             expiryDate: expiry,
             amountPaid: prevPlan ? String(prevPlan.price) : '',
-            status: 'active'
+            membershipType: prevPlan?.membershipType || member.membershipType || 'regular',
+            status: computeMemberStatus(expiry, 'active')
         })
     }
 
@@ -150,7 +172,16 @@ export default function Members() {
         setAssignTarget(null)
     }
 
-    const handleField = (key, value) => setForm(prev => ({ ...prev, [key]: value }))
+    // ── Field handlers ──
+    const handleField = (key, value) => {
+        setForm(prev => {
+            const next = { ...prev, [key]: value }
+            if (key === 'expiryDate') {
+                next.status = computeMemberStatus(value, prev.status)
+            }
+            return next
+        })
+    }
 
     const selectPlan = (plan) => {
         const expiry = form.joinDate ? addDays(form.joinDate, plan.duration) : ''
@@ -158,30 +189,39 @@ export default function Members() {
         setForm(prev => ({
             ...prev,
             planId: plan.id,
+            plan: plan.name,
+            membershipType: plan.membershipType || prev.membershipType,
             amountPaid: String(Math.max(0, plan.price - disc)),
-            expiryDate: expiry
+            expiryDate: expiry,
+            status: computeMemberStatus(expiry, prev.status),
         }))
     }
 
     const handleDiscount = (val) => {
         const disc = Number(val) || 0
-        const plan = membershipPlans.find(p => p.id === form.planId)
+        const plan = availablePlans.find(p => String(p.id) === String(form.planId))
+        // In edit on the same plan, Amount Paid is the running total paid — don't overwrite it
+        const original = mode === 'edit' ? state.members.find(m => m.id === form.id) : null
+        const keepPaid = original && String(original.planId || '') === String(form.planId || '')
         setForm(prev => ({
             ...prev,
             discount: val,
-            amountPaid: plan ? String(Math.max(0, plan.price - disc)) : prev.amountPaid
+            amountPaid: plan && !keepPaid ? String(Math.max(0, plan.price - disc)) : prev.amountPaid
         }))
     }
 
     const handleJoinDateChange = (date) => {
-        const selectedPlan = membershipPlans.find(p => p.id === form.planId)
+        const selectedPlanObj = availablePlans.find(p => String(p.id) === String(form.planId))
+        const nextExpiry = selectedPlanObj ? addDays(date, selectedPlanObj.duration) : form.expiryDate
         setForm(prev => ({
             ...prev,
             joinDate: date,
-            expiryDate: selectedPlan ? addDays(date, selectedPlan.duration) : prev.expiryDate
+            expiryDate: nextExpiry,
+            status: computeMemberStatus(nextExpiry, prev.status),
         }))
     }
 
+    // ── Validation ──
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     const phoneRegex = /^\+?[\d\s-]{10,}$/
 
@@ -194,9 +234,12 @@ export default function Members() {
     const canProceedStep1 = form.name.trim() && isEmailOk && isPhoneOk
     const canSavePlan = form.planId && form.joinDate
 
+    // ── Save ──
     const handleSave = async () => {
+        const derivedStatus = computeMemberStatus(form.expiryDate, form.status)
         const payload = {
             ...form,
+            status: derivedStatus,
             age: Number(form.age) || 0,
             weight: Number(form.weight) || 0,
             height: Number(form.height) || 0,
@@ -208,12 +251,34 @@ export default function Members() {
         if (mode === 'add') {
             if (!canProceedStep1 || !canSavePlan) return
             setProvisioning(true)
-            dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: generateUuid() } })
+            const newMemberId = generateUuid()
+            const chosenPlan = availablePlans.find(p => String(p.id) === String(payload.planId))
+            dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: newMemberId } })
+            if (payload.amountPaid > 0) {
+                dispatch({
+                    type: 'ADD_PAYMENT',
+                    payload: {
+                        id: generateUuid(),
+                        memberId: newMemberId,
+                        memberName: payload.name,
+                        memberEmail: payload.email,
+                        planId: payload.planId,
+                        planName: chosenPlan?.name || payload.plan || 'Membership',
+                        membershipType: payload.membershipType || 'regular',
+                        amount: payload.amountPaid,
+                        discount: payload.discount || 0,
+                        method: payload.paymentMethod || 'UPI',
+                        receipt: `REC-${newMemberId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
+                        date: payload.joinDate || new Date().toISOString().split('T')[0],
+                    },
+                })
+            }
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({
                 email: payload.email,
                 name: payload.name,
                 gymName,
+                gymId: user?.gymId || null,
             })
             setProvisioning(false)
             closeModal()
@@ -226,10 +291,56 @@ export default function Members() {
             return
         } else if (mode === 'edit') {
             if (!canProceedStep1) return
+            const original = state.members.find(m => m.id === payload.id)
+            const planChanged = String(original?.planId || '') !== String(payload.planId || '')
+            // New tier → payment for the full entered amount; same tier → the increase is an installment
+            const payAmount = planChanged ? payload.amountPaid : payload.amountPaid - (Number(original?.amountPaid) || 0)
             dispatch({ type: 'UPDATE_MEMBER', payload })
+            if (payAmount > 0) {
+                const payId = generateUuid()
+                const chosenPlan = availablePlans.find(p => String(p.id) === String(payload.planId))
+                dispatch({
+                    type: 'ADD_PAYMENT',
+                    payload: {
+                        id: payId,
+                        memberId: payload.id,
+                        memberName: payload.name,
+                        memberEmail: payload.email,
+                        planId: payload.planId,
+                        planName: chosenPlan?.name || payload.plan || 'Membership',
+                        membershipType: payload.membershipType || 'regular',
+                        amount: payAmount,
+                        discount: planChanged ? (payload.discount || 0) : 0,
+                        method: payload.paymentMethod || 'UPI',
+                        receipt: `REC-${payId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
+                        date: new Date().toISOString().split('T')[0],
+                    },
+                })
+            }
         } else if (mode === 'renew') {
             if (!canSavePlan) return
+            const chosenPlan = availablePlans.find(p => String(p.id) === String(payload.planId))
             dispatch({ type: 'UPDATE_MEMBER', payload })
+            if (payload.amountPaid > 0) {
+                const payId = generateUuid()
+                dispatch({
+                    type: 'ADD_PAYMENT',
+                    payload: {
+                        id: payId,
+                        memberId: payload.id,
+                        memberName: payload.name,
+                        memberEmail: payload.email,
+                        planId: payload.planId,
+                        planName: chosenPlan?.name || payload.plan || 'Renewal',
+                        membershipType: payload.membershipType || 'regular',
+                        amount: payload.amountPaid,
+                        discount: payload.discount || 0,
+                        method: payload.paymentMethod || 'UPI',
+                        receipt: `REC-${payId.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`,
+                        date: new Date().toISOString().split('T')[0],
+                    },
+                })
+            }
         }
         closeModal()
     }
@@ -239,7 +350,84 @@ export default function Members() {
         setDeleteConfirm(null)
     }
 
-    const selectedPlan = membershipPlans.find(p => p.id === form.planId)
+    // Combined invoice for a fully paid plan: the member's latest payments that make up amountPaid
+    const handleDownloadPlanInvoice = (member) => {
+        const plan = resolveMemberPlan(member, state.settings)
+        const { total, paid } = getMemberDues(member, state.settings)
+        const history = (state.payments || [])
+            .filter(p => p.memberId === member.id)
+            .sort((a, b) => new Date(b.date) - new Date(a.date))
+        const lines = []
+        let sum = 0
+        for (const p of history) {
+            if (sum >= paid) break
+            lines.push(p)
+            sum += Number(p.amount) || 0
+        }
+        if (lines.length === 0) {
+            lines.push({ date: member.joinDate, method: member.paymentMethod || 'UPI', amount: paid, receipt: '—' })
+        }
+        lines.reverse()
+        const invoiceNo = `INV-${String(member.id).replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}-${lines.length}`
+        const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
+        const rows = lines.map((p, i) => `
+      <tr>
+        <td>Installment ${i + 1}</td>
+        <td>${p.receipt || '—'}</td>
+        <td>${p.date ? formatDate(p.date) : '—'}</td>
+        <td>${p.method || 'UPI'}</td>
+        <td>${formatCurrency(p.amount, currencySetting)}</td>
+      </tr>`).join('')
+        const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Invoice ${invoiceNo}</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; max-width: 680px; margin: 40px auto; padding: 32px; color: #111827; border: 1px solid #e5e7eb; border-radius: 12px; }
+  .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f59e0b; padding-bottom: 16px; margin-bottom: 24px; }
+  .brand { font-size: 22px; font-weight: 800; letter-spacing: 0.08em; }
+  .meta { text-align: right; font-size: 13px; color: #6b7280; }
+  table { width: 100%; border-collapse: collapse; margin: 20px 0; }
+  th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #e5e7eb; font-size: 14px; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: #6b7280; }
+  .total { font-size: 20px; font-weight: 800; color: #d97706; text-align: right; margin-top: 16px; }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <div class="brand">${gymName}</div>
+      <div style="font-size:12px;color:#6b7280;margin-top:4px;">Membership Invoice — Paid in Full</div>
+    </div>
+    <div class="meta">
+      <div><strong>Invoice:</strong> ${invoiceNo}</div>
+      <div><strong>Date:</strong> ${formatDate(new Date().toISOString().split('T')[0])}</div>
+    </div>
+  </div>
+  <div><strong>Billed To:</strong> ${member.name}${member.email ? ` (${member.email})` : ''}</div>
+  <div style="margin-top:6px;"><strong>Plan:</strong> ${plan?.name || member.plan || 'Membership'} · ${member.joinDate ? formatDate(member.joinDate) : '—'} to ${member.expiryDate ? formatDate(member.expiryDate) : '—'}</div>
+  <table>
+    <thead><tr><th>Description</th><th>Receipt</th><th>Date</th><th>Method</th><th>Amount</th></tr></thead>
+    <tbody>${rows}
+    </tbody>
+  </table>
+  <div style="text-align:right;font-size:14px;color:#6b7280;">Plan Amount: ${formatCurrency(total, currencySetting)}${Number(member.discount) ? ` (after ${formatCurrency(member.discount, currencySetting)} discount)` : ''}</div>
+  <div class="total">Total Paid: ${formatCurrency(paid, currencySetting)}</div>
+</body>
+</html>`
+        const blob = new Blob([html], { type: 'text/html;charset=utf-8;' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `invoice-${invoiceNo}.html`
+        document.body.appendChild(a)
+        a.click()
+        document.body.removeChild(a)
+        URL.revokeObjectURL(url)
+    }
+
+    const selectedPlan = availablePlans.find(p => String(p.id) === String(form.planId)) || resolveMemberPlan(form, state.settings)
 
     return (
         <PageContainer>
@@ -268,7 +456,9 @@ export default function Members() {
                 <div className="members-grid">
                     {filtered.map(member => {
                         const days = daysUntil(member.expiryDate)
-                        const plan = membershipPlans.find(p => p.id === member.planId)
+                        const effectiveStatus = computeMemberStatus(member.expiryDate, member.status)
+                        const plan = resolveMemberPlan(member, state.settings)
+                        const dues = getMemberDues(member, state.settings)
                         const assignedTrainer = member.trainerId
                             ? state.trainers.find(t => t.id === member.trainerId)
                             : null
@@ -280,8 +470,8 @@ export default function Members() {
                                         <h3 className="member-name">{member.name}</h3>
                                         <p className="member-email">{member.email}</p>
                                     </div>
-                                    <span className={`tag ${member.status === 'active' ? 'tag-success' : member.status === 'expiring' ? 'tag-warning' : 'tag-danger'}`}>
-                                        {member.status}
+                                    <span className={`tag ${effectiveStatus === 'active' ? 'tag-success' : effectiveStatus === 'expiring' ? 'tag-warning' : 'tag-danger'}`}>
+                                        {effectiveStatus}
                                     </span>
                                 </div>
 
@@ -298,11 +488,15 @@ export default function Members() {
                                     </div>
                                     <div className="member-meta-item">
                                         <span className="meta-label">Plan</span>
-                                        <span className="meta-value">{plan?.name || '—'}</span>
+                                        <span className="meta-value">{plan?.name || member.plan || '—'}</span>
                                     </div>
                                     <div className="member-meta-item">
                                         <span className="meta-label">Paid</span>
-                                        <span className="meta-value font-mono">₹{(member.amountPaid || 0).toLocaleString('en-IN')}</span>
+                                        <span className="meta-value font-mono">{formatCurrency(member.amountPaid || 0, currencySetting)}</span>
+                                    </div>
+                                    <div className="member-meta-item">
+                                        <span className="meta-label">Pending</span>
+                                        <span className={`meta-value font-mono ${dues.pending > 0 ? 'text-warning' : ''}`}>{formatCurrency(dues.pending, currencySetting)}</span>
                                     </div>
                                 </div>
 
@@ -325,15 +519,20 @@ export default function Members() {
 
                                 <div className="member-expiry">
                                     <span className="meta-label">Expires: {member.expiryDate ? formatDate(member.expiryDate) : '—'}</span>
-                                    <span className={days < 0 ? 'text-danger' : days < 30 ? 'text-warning' : ''}>
+                                    <span className={days < 0 ? 'text-danger' : days <= 30 ? 'text-warning' : ''}>
                                         {member.expiryDate ? (days < 0 ? `Expired ${Math.abs(days)}d ago` : `${days} days left`) : '—'}
                                     </span>
                                 </div>
 
                                 <FormActions style={{ marginTop: 'var(--space-3)', paddingTop: 'var(--space-3)' }}>
-                                    {(member.status === 'expiring' || member.status === 'expired') && (
+                                    {(effectiveStatus === 'expiring' || effectiveStatus === 'expired') && (
                                         <button className="btn btn-ghost btn-sm" onClick={() => openRenew(member)} title="Renew">
                                             <RefreshCw size={14} /> Renew
+                                        </button>
+                                    )}
+                                    {dues.pending === 0 && dues.paid > 0 && (
+                                        <button className="btn btn-ghost btn-sm" onClick={() => handleDownloadPlanInvoice(member)} title="Download Invoice">
+                                            <FileText size={14} /> Invoice
                                         </button>
                                     )}
                                     <button className="btn btn-ghost btn-sm" onClick={() => openEdit(member)} title="Edit">
@@ -430,18 +629,23 @@ export default function Members() {
 
                     {showStep2 && (
                         <>
-                            <FormField label="Select Plan" required>
+                            <FormField label="Select Plan Tier" required>
                                 <div className="plan-grid">
-                                    {membershipPlans.map(plan => (
+                                    {availablePlans.map(plan => (
                                         <div
                                             key={plan.id}
-                                            className={`plan-card ${form.planId === plan.id ? 'plan-card-selected' : ''}`}
+                                            className={`plan-card ${String(form.planId) === String(plan.id) ? 'plan-card-selected' : ''}`}
                                             onClick={() => selectPlan(plan)}
                                         >
                                             <div className="plan-name">{plan.name}</div>
-                                            <div className="plan-price">₹{plan.price.toLocaleString('en-IN')}</div>
-                                            <div className="plan-duration">{plan.duration} days</div>
-                                            {form.planId === plan.id && <div className="plan-check">✓</div>}
+                                            <div className="plan-price">{formatCurrency(plan.price, currencySetting)}</div>
+                                            <div className="plan-duration">
+                                                {plan.duration} days · {plan.membershipType === 'pt' ? 'PT' : 'Regular'}
+                                            </div>
+                                            {plan.features && (
+                                                <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 4 }}>{plan.features}</div>
+                                            )}
+                                            {String(form.planId) === String(plan.id) && <div className="plan-check">✓</div>}
                                         </div>
                                     ))}
                                 </div>
@@ -463,19 +667,28 @@ export default function Members() {
                                 </FormField>
                             </FormGrid>
 
-                            <FormGrid cols={3}>
-                                <FormField label="Discount (₹)">
+                            <FormGrid cols={2}>
+                                <FormField label="Discount">
                                     <input className="input" type="number" value={form.discount} onChange={e => handleDiscount(e.target.value)} placeholder="0" />
                                 </FormField>
-                                <FormField label="Amount Paid (₹)">
+                                <FormField label="Amount Paid">
                                     <input className="input" type="number" value={form.amountPaid} onChange={e => handleField('amountPaid', e.target.value)} />
                                 </FormField>
-                                <FormField label="Status">
-                                    <Select value={form.status} onChange={e => handleField('status', e.target.value)}>
-                                        <option value="active">Active</option>
-                                        <option value="expiring">Expiring</option>
-                                        <option value="expired">Expired</option>
+                                <FormField label="Payment Method">
+                                    <Select value={form.paymentMethod || 'UPI'} onChange={e => handleField('paymentMethod', e.target.value)}>
+                                        <option value="UPI">UPI</option>
+                                        <option value="Card">Card</option>
+                                        <option value="Cash">Cash</option>
+                                        <option value="Bank Transfer">Bank Transfer</option>
                                     </Select>
+                                </FormField>
+                                <FormField label="Status (Auto)">
+                                    <input
+                                        className="input"
+                                        value={computeMemberStatus(form.expiryDate, form.status)}
+                                        readOnly
+                                        style={{ opacity: 0.8, textTransform: 'capitalize' }}
+                                    />
                                 </FormField>
                             </FormGrid>
 
@@ -488,15 +701,15 @@ export default function Members() {
                                         <span>Duration</span><strong>{selectedPlan.duration} days</strong>
                                     </div>
                                     <div className="plan-summary-row">
-                                        <span>Price</span><strong>₹{selectedPlan.price.toLocaleString('en-IN')}</strong>
+                                        <span>Price</span><strong>{formatCurrency(selectedPlan.price, currencySetting)}</strong>
                                     </div>
                                     {Number(form.discount) > 0 && (
                                         <div className="plan-summary-row">
-                                            <span>Discount</span><strong style={{ color: 'var(--success)' }}>−₹{Number(form.discount).toLocaleString('en-IN')}</strong>
+                                            <span>Discount</span><strong style={{ color: 'var(--success)' }}>−{formatCurrency(Number(form.discount), currencySetting)}</strong>
                                         </div>
                                     )}
                                     <div className="plan-summary-row" style={{ fontWeight: 800 }}>
-                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>₹{Number(form.amountPaid).toLocaleString('en-IN')}</strong>
+                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Number(form.amountPaid), currencySetting)}</strong>
                                     </div>
                                     {form.expiryDate && (
                                         <div className="plan-summary-row">

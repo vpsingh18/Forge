@@ -1,4 +1,5 @@
 // Pure-JS CSV & JSON parser + field mapper for migrating data from legacy gym software
+import { computeMemberStatus } from './helpers'
 
 export function parseCSV(text) {
     const rows = []
@@ -113,7 +114,7 @@ export function mapMemberRow(raw, index, existingMembers = [], trainers = []) {
     const errors = []
     if (!name) errors.push('Missing name')
 
-    const status = new Date(expiryDate) < new Date() ? 'expired' : 'active'
+    const status = computeMemberStatus(expiryDate)
 
     return {
         rowIndex: index + 1,
@@ -211,7 +212,7 @@ export function mapMembershipUpdateRow(raw, index, existingMembers = []) {
     const updates = { id: matched?.id }
     if (expiryDate) {
         updates.expiryDate = expiryDate
-        updates.status = new Date(expiryDate) < new Date() ? 'expired' : 'active'
+        updates.status = computeMemberStatus(expiryDate)
     }
     if (amountPaid) updates.amountPaid = amountPaid
     if (rawType) updates.membershipType = rawType.includes('pt') || rawType.includes('personal') ? 'pt' : 'regular'

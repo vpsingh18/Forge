@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
@@ -20,7 +21,8 @@ export default function TrainerMessages() {
         [state.members, trainerData?.id]
     )
 
-    const [selectedId, setSelectedId] = useState('')
+    const [searchParams] = useSearchParams()
+    const [selectedId, setSelectedId] = useState(() => searchParams.get('clientId') || '')
     const selectedMemberId = myClients.some(c => c.id === selectedId) ? selectedId : (myClients[0]?.id || '')
     const setSelectedMemberId = setSelectedId
 

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, UserPlus, UserMinus } from 'lucide-react'
 import { generateUuid } from '../../utils/helpers'
@@ -22,6 +23,10 @@ const SPECIALIZATIONS = [
 
 export default function Trainers() {
     const { state, dispatch } = useApp()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
+    const [statusFilter, setStatusFilter] = useState('all')
     const [modalOpen, setModalOpen] = useState(false)
     const [deleteConfirm, setDeleteConfirm] = useState(null)
     const [editing, setEditing] = useState(null)
@@ -101,6 +106,17 @@ export default function Trainers() {
         })
     }
 
+    const filteredTrainers = state.trainers.filter(t => {
+        const q = search.trim().toLowerCase()
+        const matchSearch = !q ||
+            t.name?.toLowerCase().includes(q) ||
+            t.email?.toLowerCase().includes(q) ||
+            t.specialization?.toLowerCase().includes(q) ||
+            (t.certifications || []).some(c => c.toLowerCase().includes(q))
+        const matchStatus = statusFilter === 'all' || t.status === statusFilter
+        return matchSearch && matchStatus
+    })
+
     return (
         <PageContainer>
             <PageHeader
@@ -114,9 +130,19 @@ export default function Trainers() {
                 }
             />
 
-            {state.trainers.length > 0 ? (
+            <ActionToolbar
+                wrapped
+                searchValue={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search by trainer, specialization, or certification..."
+                filters={['all', 'active', 'inactive'].map(f => ({ value: f, label: f.charAt(0).toUpperCase() + f.slice(1) }))}
+                activeFilter={statusFilter}
+                onFilterChange={setStatusFilter}
+            />
+
+            {filteredTrainers.length > 0 ? (
                 <div className="grid-3">
-                    {state.trainers.map(trainer => (
+                    {filteredTrainers.map(trainer => (
                         <Card variant="interactive" key={trainer.id} style={{ display: 'flex', flexDirection: 'column' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
                                 <Avatar name={trainer.name} size="lg" />
@@ -180,7 +206,7 @@ export default function Trainers() {
                     ))}
                 </div>
             ) : (
-                <EmptyState title="No trainers yet. Add your first trainer to get started." />
+                <EmptyState title={state.trainers.length === 0 ? 'No trainers yet. Add your first trainer to get started.' : 'No trainers match your search.'} />
             )}
 
             {/* Add / Edit Modal */}

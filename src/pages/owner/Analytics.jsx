@@ -4,6 +4,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Select } from '../../components/ui'
 import StatCard from '../../components/StatCard'
+import { computeMemberStatus } from '../../utils/helpers'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
 
@@ -20,7 +21,7 @@ export default function Analytics() {
     const { state } = useApp()
     const [timeframe, setTimeframe] = useState('This Week')
 
-    const activeMembers = state.members.filter(m => m.status === 'active').length
+    const activeMembers = state.members.filter(m => computeMemberStatus(m.expiryDate, m.status) === 'active').length
     const totalCheckIns = (state.clientAttendance || []).length
     const confirmedSessions = (state.sessions || []).filter(s => s.status === 'Confirmed').length
 

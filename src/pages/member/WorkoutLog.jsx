@@ -1,14 +1,27 @@
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { calculateCalories, findCurrentMember } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, EmptyState } from '../../components/ui'
+import { PageHeader, Card, EmptyState, ActionToolbar } from '../../components/ui'
 
 export default function WorkoutLog() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
+
     const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
+    const q = search.trim().toLowerCase()
+    const filteredWorkouts = q
+        ? workouts.filter(w =>
+            w.name?.toLowerCase().includes(q) ||
+            w.day?.toLowerCase().includes(q) ||
+            (w.exercises || []).some(ex => ex.name?.toLowerCase().includes(q))
+        )
+        : workouts
 
     const toggle = (workoutId, exerciseId) => {
         const workout = workouts.find(w => w.id === workoutId)
@@ -43,8 +56,18 @@ export default function WorkoutLog() {
             {workouts.length === 0 ? (
                 <EmptyState title="No workout plans assigned yet. Ask your trainer!" />
             ) : (
+                <>
+                    <ActionToolbar
+                        wrapped
+                        searchValue={search}
+                        onSearchChange={setSearch}
+                        searchPlaceholder="Filter workouts by name, day, or exercise..."
+                    />
+                    {filteredWorkouts.length === 0 ? (
+                        <EmptyState title={<>No workouts match &ldquo;{search}&rdquo;.</>} />
+                    ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-                    {workouts.map(workout => {
+                    {filteredWorkouts.map(workout => {
                         const done = workout.exercises.filter(e => e.completed).length
                         const total = workout.exercises.length
                         return (
@@ -87,6 +110,8 @@ export default function WorkoutLog() {
                         )
                     })}
                 </div>
+                    )}
+                </>
             )}
         </PageContainer>
     )

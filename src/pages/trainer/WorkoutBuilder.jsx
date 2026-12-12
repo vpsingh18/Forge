@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { generateUuid } from '../../utils/helpers'
 import { Plus, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'lucide-react'
@@ -125,6 +126,9 @@ const uid = () => `${++_uid}-${Math.random().toString(36).slice(2, 7)}`
 
 export default function WorkoutBuilder() {
     const { state, dispatch } = useApp()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
 
     const [programName, setProgramName] = useState('My Program')
     const [days, setDays] = useState([])
@@ -133,7 +137,6 @@ export default function WorkoutBuilder() {
 
     const [categoryFilter, setCategoryFilter] = useState('All')
     const [muscleFilter, setMuscleFilter] = useState('All')
-    const [search, setSearch] = useState('')
 
     const [viewingProgramId, setViewingProgramId] = useState(null)
     const [viewingDayId, setViewingDayId] = useState(null)

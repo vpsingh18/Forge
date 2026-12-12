@@ -64,6 +64,39 @@
   --gradient-accent: linear-gradient(135deg, #7DD3FC, #38BDF8);
 }
 
+/* Light Theme Override (toggled via Owner System Settings) */
+:root[data-theme="light"],
+:root[data-theme="light"] .theme-owner {
+  --bg-primary: #F8FAFC;
+  --bg-secondary: #F1F5F9;
+  --bg-card: #FFFFFF;
+  --bg-card-hover: #F1F5F9;
+  --bg-input: #F1F5F9;
+  --bg-sidebar: #FFFFFF;
+
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+  --text-muted: #64748B;
+  --text-inverse: #FFFFFF;
+
+  --border: #E2E8F0;
+  --border-light: #CBD5E1;
+  --gradient-card: linear-gradient(145deg, #FFFFFF, #F8FAFC);
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.1);
+  --shadow-lg: 0 8px 30px rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme="light"] .theme-member {
+  --accent: #0284C7;
+  --accent-hover: #0369A1;
+  --accent-light: #38BDF8;
+  --accent-glow: rgba(2, 132, 199, 0.14);
+  --accent-glow-strong: rgba(2, 132, 199, 0.28);
+  --gradient-hero: linear-gradient(135deg, #0284C7, #2563EB);
+  --gradient-accent: linear-gradient(135deg, #0284C7, #0369A1);
+}
+
 :root {
 
   /* Typography */

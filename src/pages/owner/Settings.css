@@ -1,12 +1,24 @@
 .settings-tier-row {
     display: grid;
-    grid-template-columns: 1fr 1fr 2fr auto;
+    grid-template-columns: repeat(4, 1fr) auto;
     gap: var(--space-3);
     align-items: end;
+    padding: var(--space-3);
+    background: var(--bg-input);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+}
+
+.settings-tier-features {
+    grid-column: 1 / -2;
 }
 
 @media (max-width: 768px) {
     .settings-tier-row {
         grid-template-columns: 1fr;
+    }
+
+    .settings-tier-features {
+        grid-column: auto;
     }
 }

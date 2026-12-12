@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { formatDate, daysUntil, findCurrentMember } from '../../utils/helpers'
+import { formatDate, daysUntil, findCurrentMember, resolveMemberPlan } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, ProfileBanner, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { Save, Award, ShieldCheck, CheckCircle2 } from 'lucide-react'
@@ -68,7 +68,7 @@ export default function Profile() {
                 email={memberData?.email}
                 badges={
                     <>
-                        <span className="tag tag-info">{memberData?.plan || 'Standard'}</span>
+                        <span className="tag tag-info">{resolveMemberPlan(memberData, state.settings)?.name || memberData?.plan || 'Standard'}</span>
                         <span className={`tag ${memberData?.membershipType === 'pt' ? 'tag-warning' : 'tag-success'}`}>
                             {memberData?.membershipType === 'pt' ? 'PT Member' : 'Regular'}
                         </span>

@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, FormActions, Avatar, Select } from '../../components/ui'
@@ -8,6 +9,9 @@ import { CalendarDays, Clock, CheckCircle2, XCircle } from 'lucide-react'
 
 export default function Schedule() {
     const { state, dispatch } = useApp()
+    const [searchParams, setSearchParams] = useSearchParams()
+    const search = searchParams.get('q') || ''
+    const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
     const [dateFilter, setDateFilter] = useState('All')
     const [selectedSession, setSelectedSession] = useState(null)
 
@@ -19,13 +23,23 @@ export default function Schedule() {
     const pendingSessions = allSessions.filter(s => s.status === 'Pending')
 
     const filteredSessions = useMemo(() => {
+        const q = search.trim().toLowerCase()
         return allSessions.filter(s => {
             if (dateFilter === 'Today' && s.date !== todayISO) return false
             if (dateFilter === 'Upcoming' && s.status !== 'Confirmed') return false
             if (dateFilter === 'Pending' && s.status !== 'Pending') return false
+            if (q) {
+                const trainer = state.trainers.find(t => t.id === s.trainerId)
+                const match =
+                    s.clientName?.toLowerCase().includes(q) ||
+                    trainer?.name?.toLowerCase().includes(q) ||
+                    s.notes?.toLowerCase().includes(q) ||
+                    s.date?.toLowerCase().includes(q)
+                if (!match) return false
+            }
             return true
         }).sort((a, b) => new Date(a.date) - new Date(b.date))
-    }, [allSessions, dateFilter, todayISO])
+    }, [allSessions, dateFilter, todayISO, search, state.trainers])
 
     const handleConfirm = (id) => {
         dispatch({ type: 'CONFIRM_SESSION', payload: id })
@@ -102,12 +116,21 @@ export default function Schedule() {
                 accentTitle="Schedule"
                 subtitle="Track Personal Training sessions and trainer utilization"
                 actions={
-                    <Select size="sm" style={{ width: 150 }} value={dateFilter} onChange={e => setDateFilter(e.target.value)}>
-                        <option>All</option>
-                        <option>Today</option>
-                        <option>Upcoming</option>
-                        <option>Pending</option>
-                    </Select>
+                    <>
+                        <input
+                            className="input input-sm"
+                            style={{ width: 200 }}
+                            placeholder="Search client or trainer..."
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                        />
+                        <Select size="sm" style={{ width: 150 }} value={dateFilter} onChange={e => setDateFilter(e.target.value)}>
+                            <option>All</option>
+                            <option>Today</option>
+                            <option>Upcoming</option>
+                            <option>Pending</option>
+                        </Select>
+                    </>
                 }
             />
 

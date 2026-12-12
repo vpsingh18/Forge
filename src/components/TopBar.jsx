@@ -1,32 +1,87 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
-import { Search, Bell, Users, Star, Flame, LogOut, User } from 'lucide-react'
+import {
+    Search, Bell, Users, Star, Flame, LogOut, User, X,
+    LayoutDashboard, TrendingUp, Key, ChartBar, Dumbbell,
+    CalendarDays, Database, Settings, UtensilsCrossed,
+    Camera, MessageSquare, Activity, CalendarCheck, Trophy,
+    UserCircle, ArrowRight
+} from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
 import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil } from '../utils/helpers'
 import './TopBar.css'
 
+const ROLE_PAGES = {
+    owner: [
+        { label: 'Dashboard Overview', keywords: 'home business overview kpi', path: '/owner', icon: LayoutDashboard },
+        { label: 'Revenue & Invoices', keywords: 'payments csv export receipts money', path: '/owner/revenue', icon: TrendingUp },
+        { label: 'Membership Renewals', keywords: 'expiring overdue reminders', path: '/owner/renewals', icon: Key },
+        { label: 'Gym Analytics', keywords: 'heatmap footfall peak hours performance', path: '/owner/analytics', icon: ChartBar },
+        { label: 'Members Directory', keywords: 'roster plans pt regular', path: '/owner/members', icon: Users },
+        { label: 'Trainers Team', keywords: 'coaches staff certifications', path: '/owner/trainers', icon: Dumbbell },
+        { label: 'PT Schedule', keywords: 'sessions bookings appointments', path: '/owner/schedule', icon: CalendarDays },
+        { label: 'Push Notifications', keywords: 'broadcast announcements alerts', path: '/owner/notifications', icon: Bell },
+        { label: 'Data Migration', keywords: 'import csv json bulk upload', path: '/owner/migration', icon: Database },
+        { label: 'System Settings', keywords: 'gym name currency theme tiers logo', path: '/owner/settings', icon: Settings },
+        { label: 'My Profile', keywords: 'account admin details', path: '/owner/profile', icon: UserCircle },
+    ],
+    trainer: [
+        { label: 'Trainer Hub', keywords: 'dashboard overview attendance sessions', path: '/trainer', icon: LayoutDashboard },
+        { label: 'My Clients', keywords: 'members body composition program', path: '/trainer/clients', icon: Users },
+        { label: 'Workout Plans', keywords: 'builder exercises sets reps', path: '/trainer/workout-builder', icon: Dumbbell },
+        { label: 'Diet Charts', keywords: 'nutrition meals calories macros', path: '/trainer/diet-builder', icon: UtensilsCrossed },
+        { label: 'Progress Tracking', keywords: 'measurements trends weight body fat', path: '/trainer/progress', icon: TrendingUp },
+        { label: 'Progress Photos', keywords: 'gallery check-in images', path: '/trainer/photos', icon: Camera },
+        { label: 'Messages', keywords: 'chat clients inbox', path: '/trainer/messages', icon: MessageSquare },
+        { label: 'My Profile', keywords: 'account specialization coach', path: '/trainer/profile', icon: UserCircle },
+    ],
+    member: [
+        { label: 'Member Dashboard', keywords: 'home overview streak workout', path: '/member', icon: LayoutDashboard },
+        { label: 'Workout Log', keywords: 'exercises sets reps checklist', path: '/member/workout-log', icon: Dumbbell },
+        { label: 'Calories Burnt', keywords: 'met energy expenditure kcal', path: '/member/calories', icon: Activity },
+        { label: 'Diet Plan', keywords: 'meals nutrition protein carbs', path: '/member/diet', icon: UtensilsCrossed },
+        { label: 'Attendance & QR', keywords: 'check-in pass qr code', path: '/member/attendance', icon: CalendarCheck },
+        { label: 'My Progress', keywords: 'weight body fat muscle chart', path: '/member/progress', icon: TrendingUp },
+        { label: 'Book Sessions', keywords: 'pt trainer schedule appointment', path: '/member/book', icon: CalendarDays },
+        { label: 'Leaderboard', keywords: 'ranking points top members', path: '/member/leaderboard', icon: Trophy },
+        { label: 'Challenges', keywords: 'streak goals badges points', path: '/member/challenges', icon: Flame },
+        { label: 'Messages', keywords: 'chat trainer', path: '/member/messages', icon: MessageSquare },
+        { label: 'My Profile', keywords: 'account badges weight height', path: '/member/profile', icon: UserCircle },
+    ],
+}
+
 export default function TopBar() {
     const { user, logout } = useAuth()
     const navigate = useNavigate()
     const location = useLocation()
     const { state } = useApp()
+
     const [profileOpenPath, setProfileOpenPath] = useState(null)
     const [notifOpenPath, setNotifOpenPath] = useState(null)
+    const [searchQuery, setSearchQuery] = useState('')
+    const [searchFocused, setSearchFocused] = useState(false)
+    const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
+    const [activeResultIdx, setActiveResultIdx] = useState(0)
+
     const isProfileOpen = profileOpenPath === location.pathname
     const notifOpen = notifOpenPath === location.pathname
     const profileRef = useRef(null)
     const notifRef = useRef(null)
+    const searchRef = useRef(null)
+    const searchInputRef = useRef(null)
+    const mobileInputRef = useRef(null)
 
+    const role = user?.role || 'member'
     const memberCount = state.members.length
     const trainerData = findCurrentTrainer(state.trainers, user)
     const memberData = findCurrentMember(state.members, user)
 
     const visibleNotifications = useMemo(() => {
         const list = state.notifications || []
-        if (user?.role === 'owner') return list
-        if (user?.role === 'trainer') return list.filter(n => n.audience === 'trainers' || n.audience === 'all')
-        if (user?.role === 'member') {
+        if (role === 'owner') return list
+        if (role === 'trainer') return list.filter(n => n.audience === 'trainers' || n.audience === 'all')
+        if (role === 'member') {
             const isPt = memberData?.membershipType === 'pt'
             const isExpiring = memberData?.expiryDate && daysUntil(memberData.expiryDate) <= 30
             return list.filter(n =>
@@ -36,9 +91,188 @@ export default function TopBar() {
             )
         }
         return list
-    }, [state.notifications, user?.role, memberData])
+    }, [state.notifications, role, memberData])
 
-    // Close dropdowns when clicking outside or pressing Escape
+    const searchResults = useMemo(() => {
+        const q = searchQuery.trim().toLowerCase()
+        const pages = ROLE_PAGES[role] || []
+
+        if (!q) {
+            return pages.slice(0, 5).map(p => ({
+                id: `page-${p.path}`,
+                category: 'Quick Navigation',
+                title: p.label,
+                subtitle: p.path,
+                path: p.path,
+                icon: p.icon,
+            }))
+        }
+
+        const results = []
+
+        // 1. Matching pages/reports
+        pages.forEach(p => {
+            if (p.label.toLowerCase().includes(q) || p.keywords.toLowerCase().includes(q)) {
+                results.push({
+                    id: `page-${p.path}`,
+                    category: 'Pages & Reports',
+                    title: p.label,
+                    subtitle: 'Navigate to module',
+                    path: p.path,
+                    icon: p.icon,
+                })
+            }
+        })
+
+        // 2. Role-specific records
+        if (role === 'owner') {
+            state.members.forEach(m => {
+                if (
+                    m.name?.toLowerCase().includes(q) ||
+                    m.email?.toLowerCase().includes(q) ||
+                    m.goal?.toLowerCase().includes(q) ||
+                    m.status?.toLowerCase().includes(q)
+                ) {
+                    results.push({
+                        id: `member-${m.id}`,
+                        category: 'Members',
+                        title: m.name,
+                        subtitle: `${m.goal || 'Member'} · ${m.status} · ${m.email}`,
+                        path: `/owner/members?q=${encodeURIComponent(m.name)}`,
+                        icon: Users,
+                    })
+                }
+            })
+
+            state.trainers.forEach(t => {
+                if (
+                    t.name?.toLowerCase().includes(q) ||
+                    t.email?.toLowerCase().includes(q) ||
+                    t.specialization?.toLowerCase().includes(q)
+                ) {
+                    results.push({
+                        id: `trainer-${t.id}`,
+                        category: 'Trainers',
+                        title: t.name,
+                        subtitle: `${t.specialization} · ${t.clientCount || 0} clients`,
+                        path: `/owner/trainers?q=${encodeURIComponent(t.name)}`,
+                        icon: Dumbbell,
+                    })
+                }
+            })
+
+            ;(state.sessions || []).forEach(s => {
+                if (
+                    s.clientName?.toLowerCase().includes(q) ||
+                    s.date?.toLowerCase().includes(q) ||
+                    s.notes?.toLowerCase().includes(q)
+                ) {
+                    results.push({
+                        id: `session-${s.id}`,
+                        category: 'PT Sessions',
+                        title: `${s.clientName} (${s.status})`,
+                        subtitle: `${s.date} · ${s.timeFrom}`,
+                        path: `/owner/schedule?q=${encodeURIComponent(s.clientName)}`,
+                        icon: CalendarDays,
+                    })
+                }
+            })
+        } else if (role === 'trainer') {
+            const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
+            myClients.forEach(c => {
+                if (
+                    c.name?.toLowerCase().includes(q) ||
+                    c.email?.toLowerCase().includes(q) ||
+                    c.goal?.toLowerCase().includes(q)
+                ) {
+                    results.push({
+                        id: `client-${c.id}`,
+                        category: 'My Clients',
+                        title: c.name,
+                        subtitle: `${c.goal} · ${c.membershipType === 'pt' ? 'PT' : 'Regular'}`,
+                        path: `/trainer/clients?q=${encodeURIComponent(c.name)}`,
+                        icon: Users,
+                    })
+                }
+            })
+
+            ;(state.programs || []).forEach(p => {
+                const hasExMatch = (p.days || []).some(d =>
+                    d.label?.toLowerCase().includes(q) ||
+                    (d.exercises || []).some(ex => ex.name?.toLowerCase().includes(q))
+                )
+                if (p.name?.toLowerCase().includes(q) || hasExMatch) {
+                    results.push({
+                        id: `program-${p.id}`,
+                        category: 'Workout Programs',
+                        title: p.name,
+                        subtitle: `${p.days?.length || 0} days/week`,
+                        path: `/trainer/workout-builder?q=${encodeURIComponent(q)}`,
+                        icon: Dumbbell,
+                    })
+                }
+            })
+        } else if (role === 'member') {
+            const myWorkouts = state.workouts.filter(w => w.memberId === memberData?.id)
+            myWorkouts.forEach(w => {
+                const matchingEx = (w.exercises || []).find(ex => ex.name?.toLowerCase().includes(q))
+                if (w.name?.toLowerCase().includes(q) || w.day?.toLowerCase().includes(q) || matchingEx) {
+                    results.push({
+                        id: `workout-${w.id}`,
+                        category: 'My Workouts',
+                        title: matchingEx ? matchingEx.name : w.name,
+                        subtitle: `${w.name} · ${w.day}`,
+                        path: `/member/workout-log?q=${encodeURIComponent(matchingEx ? matchingEx.name : w.name)}`,
+                        icon: Dumbbell,
+                    })
+                }
+            })
+
+            const myDiet = state.diets.find(d => d.memberId === memberData?.id)
+            if (myDiet) {
+                myDiet.meals.forEach(meal => {
+                    const matchItem = meal.items.find(it => it.name?.toLowerCase().includes(q))
+                    if (meal.name?.toLowerCase().includes(q) || matchItem) {
+                        results.push({
+                            id: `meal-${meal.id}`,
+                            category: 'Diet Plan',
+                            title: matchItem ? matchItem.name : meal.name,
+                            subtitle: `${meal.name} · ${meal.time}`,
+                            path: '/member/diet',
+                            icon: UtensilsCrossed,
+                        })
+                    }
+                })
+            }
+
+            state.trainers.forEach(t => {
+                if (t.name?.toLowerCase().includes(q) || t.specialization?.toLowerCase().includes(q)) {
+                    results.push({
+                        id: `trainer-${t.id}`,
+                        category: 'Trainers',
+                        title: t.name,
+                        subtitle: t.specialization,
+                        path: '/member/book',
+                        icon: Star,
+                    })
+                }
+            })
+        }
+
+        return results.slice(0, 10)
+    }, [searchQuery, role, state.members, state.trainers, state.sessions, state.programs, state.workouts, state.diets, trainerData?.id, memberData?.id])
+
+    const showSearchDropdown = searchFocused || (mobileSearchOpen && searchQuery.trim().length > 0)
+
+    const selectSearchResult = (item) => {
+        if (!item) return
+        setSearchFocused(false)
+        setMobileSearchOpen(false)
+        setSearchQuery('')
+        navigate(item.path)
+    }
+
+    // Close dropdowns when clicking outside or pressing Escape / Ctrl+K
     useEffect(() => {
         function handleClickOutside(e) {
             if (profileRef.current && !profileRef.current.contains(e.target)) {
@@ -47,11 +281,25 @@ export default function TopBar() {
             if (notifRef.current && !notifRef.current.contains(e.target)) {
                 setNotifOpenPath(null)
             }
+            if (searchRef.current && !searchRef.current.contains(e.target)) {
+                setSearchFocused(false)
+            }
         }
         function handleKeyDown(e) {
             if (e.key === 'Escape') {
                 setProfileOpenPath(null)
                 setNotifOpenPath(null)
+                setSearchFocused(false)
+                setMobileSearchOpen(false)
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault()
+                if (window.innerWidth <= 768) {
+                    setMobileSearchOpen(true)
+                    setTimeout(() => mobileInputRef.current?.focus(), 50)
+                } else {
+                    searchInputRef.current?.focus()
+                }
             }
         }
         document.addEventListener('mousedown', handleClickOutside, true)
@@ -62,9 +310,22 @@ export default function TopBar() {
         }
     }, [])
 
+    const handleSearchKeyDown = (e) => {
+        if (!searchResults.length) return
+        if (e.key === 'ArrowDown') {
+            e.preventDefault()
+            setActiveResultIdx(prev => (prev + 1) % searchResults.length)
+        } else if (e.key === 'ArrowUp') {
+            e.preventDefault()
+            setActiveResultIdx(prev => (prev - 1 + searchResults.length) % searchResults.length)
+        } else if (e.key === 'Enter') {
+            e.preventDefault()
+            selectSearchResult(searchResults[activeResultIdx] || searchResults[0])
+        }
+    }
+
     function handleProfileActions() {
         setProfileOpenPath(null)
-        const role = user?.role || 'member'
         navigate(`/${role}/profile`)
     }
 
@@ -74,33 +335,135 @@ export default function TopBar() {
         navigate('/login')
     }
 
+    const searchPlaceholder =
+        role === 'owner'
+            ? 'Search members, trainers, reports... (Ctrl+K)'
+            : role === 'trainer'
+                ? 'Search clients, programs, pages... (Ctrl+K)'
+                : 'Search workouts, diet, pages... (Ctrl+K)'
+
+    const renderSearchDropdown = () => (
+        <div className="topbar-search-dropdown" role="listbox">
+            <div className="topbar-search-dropdown-header">
+                <span>{searchQuery.trim() ? `Results for "${searchQuery.trim()}"` : 'Quick Jump'}</span>
+                <span className="font-mono">{searchResults.length}</span>
+            </div>
+            {searchResults.length === 0 ? (
+                <div className="topbar-search-empty">
+                    No matches found for &ldquo;{searchQuery.trim()}&rdquo;
+                </div>
+            ) : (
+                <div className="topbar-search-list">
+                    {searchResults.map((item, idx) => {
+                        const Icon = item.icon
+                        const isActive = idx === activeResultIdx
+                        return (
+                            <button
+                                key={item.id}
+                                type="button"
+                                className={`topbar-search-item ${isActive ? 'active' : ''}`}
+                                onMouseEnter={() => setActiveResultIdx(idx)}
+                                onMouseDown={(e) => {
+                                    e.preventDefault()
+                                    selectSearchResult(item)
+                                }}
+                            >
+                                <span className="topbar-search-item-icon">
+                                    <Icon size={15} />
+                                </span>
+                                <span className="topbar-search-item-body">
+                                    <span className="topbar-search-item-title">{item.title}</span>
+                                    <span className="topbar-search-item-sub">{item.category} · {item.subtitle}</span>
+                                </span>
+                                <ArrowRight size={13} className="topbar-search-item-arrow" />
+                            </button>
+                        )
+                    })}
+                </div>
+            )}
+        </div>
+    )
+
     return (
         <header className="topbar">
-            {/* Logo and Module Pill */}
-            <div className="topbar-brand">
+            {/* Logo and Gym Logo */}
+            <div className="topbar-brand" onClick={() => navigate(`/${role}`)} style={{ cursor: 'pointer' }}>
+                {state.settings?.logoUrl && (
+                    <img
+                        src={state.settings.logoUrl}
+                        alt={state.settings.gymName || 'Gym Logo'}
+                        style={{ width: 28, height: 28, borderRadius: 6, objectFit: 'cover' }}
+                        onError={(e) => { e.currentTarget.style.display = 'none' }}
+                    />
+                )}
                 <span className="logo-text text-gradient">FORGE.</span>
-                {/* <span className="module-pill">{moduleName}</span> */}
             </div>
 
-            <div className="topbar-search">
+            {/* Desktop Search */}
+            <div className="topbar-search" ref={searchRef}>
                 <Search size={18} className="topbar-search-icon" />
                 <input
+                    ref={searchInputRef}
                     type="text"
                     className="input topbar-search-input"
-                    placeholder="Search members, workouts, reports..."
+                    placeholder={searchPlaceholder}
+                    value={searchQuery}
+                    onFocus={() => {
+                        setSearchFocused(true)
+                        setActiveResultIdx(0)
+                    }}
+                    onChange={e => {
+                        setSearchQuery(e.target.value)
+                        setSearchFocused(true)
+                        setActiveResultIdx(0)
+                    }}
+                    onKeyDown={handleSearchKeyDown}
+                    aria-label="Global search"
                 />
+                {searchQuery && (
+                    <button
+                        type="button"
+                        className="topbar-search-clear"
+                        aria-label="Clear search"
+                        onClick={() => {
+                            setSearchQuery('')
+                            searchInputRef.current?.focus()
+                        }}
+                    >
+                        <X size={14} />
+                    </button>
+                )}
+                {showSearchDropdown && !mobileSearchOpen && renderSearchDropdown()}
             </div>
 
             <div className="topbar-actions">
                 <div className="topbar-stat-pill">
-                    {user?.role === 'trainer' ? (
+                    {role === 'trainer' ? (
                         <><Star size={14} className="stat-icon" /> Rated {trainerData?.rating || '—'}</>
-                    ) : user?.role === 'member' ? (
+                    ) : role === 'member' ? (
                         <><Flame size={14} className="stat-icon" /> {memberData?.streak || 0}-day streak</>
                     ) : (
                         <><Users size={14} className="stat-icon" /> {memberCount} Members</>
                     )}
                 </div>
+
+                {/* Mobile Search Toggle */}
+                <button
+                    type="button"
+                    className="topbar-icon-btn topbar-mobile-search-btn"
+                    aria-label="Search"
+                    onClick={() => {
+                        setProfileOpenPath(null)
+                        setNotifOpenPath(null)
+                        setMobileSearchOpen(prev => {
+                            const next = !prev
+                            if (next) setTimeout(() => mobileInputRef.current?.focus(), 50)
+                            return next
+                        })
+                    }}
+                >
+                    {mobileSearchOpen ? <X size={18} /> : <Search size={18} />}
+                </button>
 
                 {/* Notifications Bell */}
                 <div ref={notifRef} style={{ position: 'relative' }}>
@@ -123,7 +486,7 @@ export default function TopBar() {
                     </button>
 
                     {notifOpen && (
-                        <div className="topbar-dropdown" style={{ width: 300, maxHeight: 340, overflowY: 'auto' }}>
+                        <div className="topbar-dropdown" style={{ width: 300, maxHeight: 360, overflowY: 'auto' }}>
                             <div className="topbar-dropdown-header" style={{ justifyContent: 'space-between' }}>
                                 <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Notifications</span>
                                 <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{visibleNotifications.length}</span>
@@ -143,6 +506,22 @@ export default function TopBar() {
                                         <p style={{ fontSize: 11, color: 'var(--text-secondary)', lineHeight: 1.4 }}>{n.message}</p>
                                     </div>
                                 ))
+                            )}
+                            {role === 'owner' && (
+                                <>
+                                    <div className="topbar-dropdown-divider" />
+                                    <button
+                                        type="button"
+                                        className="topbar-dropdown-item"
+                                        style={{ justifyContent: 'center', color: 'var(--accent)', fontSize: 12, fontWeight: 700 }}
+                                        onClick={() => {
+                                            setNotifOpenPath(null)
+                                            navigate('/owner/notifications')
+                                        }}
+                                    >
+                                        Open Notifications Center →
+                                    </button>
+                                </>
                             )}
                         </div>
                     )}
@@ -172,6 +551,18 @@ export default function TopBar() {
                             <button type="button" className="topbar-dropdown-item" onClick={handleProfileActions}>
                                 <User size={16} /> Profile Actions
                             </button>
+                            {role === 'owner' && (
+                                <button
+                                    type="button"
+                                    className="topbar-dropdown-item"
+                                    onClick={() => {
+                                        setProfileOpenPath(null)
+                                        navigate('/owner/settings')
+                                    }}
+                                >
+                                    <Settings size={16} /> System Settings
+                                </button>
+                            )}
                             <button type="button" className="topbar-dropdown-item topbar-logout-item" onClick={handleLogout}>
                                 <LogOut size={16} /> Logout
                             </button>
@@ -179,6 +570,47 @@ export default function TopBar() {
                     )}
                 </div>
             </div>
+
+            {/* Mobile Expanded Search Bar */}
+            {mobileSearchOpen && (
+                <div className="topbar-mobile-search-bar">
+                    <div style={{ position: 'relative', width: '100%' }}>
+                        <Search size={16} className="topbar-search-icon" />
+                        <input
+                            ref={mobileInputRef}
+                            type="text"
+                            className="input topbar-search-input"
+                            placeholder={searchPlaceholder}
+                            value={searchQuery}
+                            onFocus={() => {
+                                setSearchFocused(true)
+                                setActiveResultIdx(0)
+                            }}
+                            onChange={e => {
+                                setSearchQuery(e.target.value)
+                                setSearchFocused(true)
+                                setActiveResultIdx(0)
+                            }}
+                            onKeyDown={handleSearchKeyDown}
+                            aria-label="Mobile global search"
+                        />
+                        {searchQuery && (
+                            <button
+                                type="button"
+                                className="topbar-search-clear"
+                                aria-label="Clear search"
+                                onClick={() => {
+                                    setSearchQuery('')
+                                    mobileInputRef.current?.focus()
+                                }}
+                            >
+                                <X size={14} />
+                            </button>
+                        )}
+                        {renderSearchDropdown()}
+                    </div>
+                </div>
+            )}
         </header>
     )
 }

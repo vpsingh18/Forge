@@ -49,8 +49,22 @@ export default function Challenges() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
     const memberData = findCurrentMember(state.members, user)
+    const storageKey = `forge_challenges_joined_${memberData?.id || user?.id || 'guest'}`
 
-    const [challenges, setChallenges] = useState(INITIAL_CHALLENGES)
+    const [challenges, setChallenges] = useState(() => {
+        let joinedMap = {}
+        try {
+            const raw = localStorage.getItem(storageKey)
+            joinedMap = raw ? JSON.parse(raw) : {}
+        } catch {
+            joinedMap = {}
+        }
+        return INITIAL_CHALLENGES.map(ch => ({
+            ...ch,
+            joined: Boolean(joinedMap[ch.id]),
+            participants: joinedMap[ch.id] ? ch.participants + 1 : ch.participants,
+        }))
+    })
 
     const getProgress = (ch) => {
         if (ch.id === 'ch-1') return Math.min(memberData?.streak || 0, ch.target)
@@ -59,21 +73,30 @@ export default function Challenges() {
     }
 
     const handleToggleJoin = (id) => {
-        setChallenges(prev => prev.map(ch => {
-            if (ch.id !== id) return ch
-            const nextJoined = !ch.joined
-            if (nextJoined && memberData) {
-                dispatch({
-                    type: 'UPDATE_MEMBER',
-                    payload: { id: memberData.id, points: (memberData.points || 0) + 25 }
-                })
+        setChallenges(prev => {
+            const nextList = prev.map(ch => {
+                if (ch.id !== id) return ch
+                const nextJoined = !ch.joined
+                if (nextJoined && memberData) {
+                    dispatch({
+                        type: 'UPDATE_MEMBER',
+                        payload: { id: memberData.id, points: (memberData.points || 0) + 25 }
+                    })
+                }
+                return {
+                    ...ch,
+                    joined: nextJoined,
+                    participants: Math.max(0, ch.participants + (nextJoined ? 1 : -1))
+                }
+            })
+            try {
+                const map = Object.fromEntries(nextList.filter(c => c.joined).map(c => [c.id, true]))
+                localStorage.setItem(storageKey, JSON.stringify(map))
+            } catch {
+                // ignore storage errors
             }
-            return {
-                ...ch,
-                joined: nextJoined,
-                participants: ch.participants + (nextJoined ? 1 : -1)
-            }
-        }))
+            return nextList
+        })
     }
 
     const joinedCount = challenges.filter(c => c.joined).length
