@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { formatDate, daysUntil, findCurrentMember, resolveMemberPlan } from '../../utils/helpers'
+import { formatDate, daysUntil, findCurrentMember, resolveMemberPlan, formatCurrency } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, ProfileBanner, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { Save, Award, ShieldCheck, CheckCircle2 } from 'lucide-react'
@@ -54,6 +54,16 @@ export default function Profile() {
     }
 
     const daysLeft = memberData?.expiryDate ? daysUntil(memberData.expiryDate) : 0
+    const myPlan = resolveMemberPlan(memberData, state.settings)
+    const currency = state.settings?.currency
+    const membershipRows = memberData ? [
+        { label: 'Plan', value: myPlan?.name || memberData.plan || '—' },
+        { label: 'Plan Price', value: myPlan ? formatCurrency(myPlan.price, currency) : '—' },
+        ...(Number(memberData.discount) > 0 ? [{ label: 'Discount', value: formatCurrency(Number(memberData.discount), currency) }] : []),
+        { label: 'Joined', value: memberData.joinDate ? formatDate(memberData.joinDate) : '—' },
+        { label: 'Expires', value: memberData.expiryDate ? formatDate(memberData.expiryDate) : '—' },
+        { label: 'Total Paid', value: formatCurrency(memberData.amountPaid || 0, currency) },
+    ] : []
 
     return (
         <PageContainer>
@@ -91,6 +101,19 @@ export default function Profile() {
                     </>
                 }
             />
+
+            {memberData && (
+                <Card title={<span style={{ color: 'var(--accent)' }}>My Membership</span>}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 'var(--space-3)' }}>
+                        {membershipRows.map(row => (
+                            <div key={row.label} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
+                                <div className="ui-form-label" style={{ marginBottom: 'var(--space-1)' }}>{row.label}</div>
+                                <div className="font-mono" style={{ fontWeight: 700 }}>{row.value}</div>
+                            </div>
+                        ))}
+                    </div>
+                </Card>
+            )}
 
             <Card
                 as="form"

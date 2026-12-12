@@ -188,8 +188,8 @@ export default function Revenue() {
 
     return (
         <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
-            {/* ── Header ── */}
-            <div className="page-header">
+            {/* ── Header ── (parent flex gap already adds 22px; keep total equal to other pages' header spacing) */}
+            <div className="page-header" style={{ marginBottom: 'calc(var(--space-8) - 22px)' }}>
                 <div>
                     <h1 className="od-title">
                         <span className="font-mono" style={{ fontWeight: 800 }}>REVENUE</span>{' '}
@@ -216,7 +216,7 @@ export default function Revenue() {
                 <StatCard
                     label="This Month"
                     value={formatCurrency(thisMonthRevenue)}
-                    trend={growthPct > 0 ? `↑ ${growthPct}% MoM` : `↓ ${Math.abs(growthPct)}% MoM`}
+                    trend={`${Math.abs(growthPct)}% MoM`}
                     trendDirection={growthPct >= 0 ? "up" : "down"}
                     trendVariant={growthPct >= 0 ? "success" : "danger"}
                 />

@@ -444,9 +444,6 @@ export function AppProvider({ children }) {
             const data = await fetchAllData()
             if (data && pendingWritesRef.current === 0) {
                 rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
-                if (data.settings?.theme) {
-                    document.documentElement.setAttribute('data-theme', data.settings.theme)
-                }
             }
         } catch (err) {
             console.error('Failed to sync Supabase data:', err)
@@ -487,9 +484,6 @@ export function AppProvider({ children }) {
             .then(data => {
                 if (mounted && data) {
                     rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
-                    if (data.settings?.theme) {
-                        document.documentElement.setAttribute('data-theme', data.settings.theme)
-                    }
                 }
             })
             .catch(err => console.error('Failed to load Supabase data:', err))

@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useApp } from '../../context/AppContext'
 import { DEFAULT_GYM_SETTINGS } from '../../utils/helpers'
 import { Save, CheckCircle2, Plus, Trash2 } from 'lucide-react'
+import ChangePasswordCard from '../../components/ChangePasswordCard'
 
 export default function Settings() {
     const { user, updateUserProfile } = useAuth()
@@ -62,8 +63,9 @@ export default function Settings() {
     }
 
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)', maxWidth: 800 }}>
-            <div className="page-header">
+        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
+            {/* parent flex gap already adds --space-6; keep total equal to other pages' header spacing */}
+            <div className="page-header" style={{ marginBottom: 'calc(var(--space-8) - var(--space-6))' }}>
                 <div>
                     <h1 className="od-title">
                         <span className="font-mono" style={{ fontWeight: 800 }}>SYSTEM</span>{' '}
@@ -119,7 +121,7 @@ export default function Settings() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                         {tiers.map((tier, index) => (
                             <div key={tier.id} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 'var(--space-3)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
-                                <div className="crud-row-3" style={{ alignItems: 'end' }}>
+                                <div className="ui-form-grid ui-form-grid--3" style={{ alignItems: 'end' }}>
                                     <div className="rev-fg" style={{ marginBottom: 0 }}>
                                         <label className="rev-fg-label" style={{ fontSize: 10 }}>Tier Name</label>
                                         <input className="input" value={tier.name} onChange={e => {
@@ -199,6 +201,8 @@ export default function Settings() {
                     </div>
                 </div>
             </form>
+
+            <ChangePasswordCard />
         </div>
     )
 }

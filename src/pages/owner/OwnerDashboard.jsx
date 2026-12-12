@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -28,6 +28,9 @@ export default function OwnerDashboard() {
     const expiringMembers = expiringMembersList.length
     const expiredMembers = overdueMembersList.length
     const totalRevenue = state.payments.reduce((sum, p) => sum + (p.amount || 0), 0)
+    const pendingAmounts = state.members.map(m => getMemberPendingAmount(m, state.payments, state.settings))
+    const totalPending = pendingAmounts.reduce((sum, a) => sum + a, 0)
+    const pendingMembers = pendingAmounts.filter(a => a > 0).length
     const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
     const ptMembers = state.members.filter(m => m.membershipType === 'pt').length
     const trainerCount = state.trainers.length
@@ -123,7 +126,7 @@ export default function OwnerDashboard() {
                     trend={`${trainerCount} trainers`}
                     trendDirection="none"
                     trendVariant="info"
-                    sub={`From ${totalMembers} members`}
+                    sub={`From ${totalMembers} members · ${formatCurrency(totalPending, state.settings?.currency)} pending${pendingMembers ? ` (${pendingMembers})` : ''}`}
                 />
                 <StatCard
                     label="Renewals Due"
