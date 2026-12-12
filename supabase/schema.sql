@@ -426,6 +426,8 @@ create table if not exists public.payments (
 
 create index if not exists idx_payments_member on public.payments(member_id);
 create index if not exists idx_payments_paid_at on public.payments(paid_at);
+-- New tables are not auto-granted to API roles on this project; RLS below still restricts rows
+grant select, insert, update, delete on public.payments to authenticated;
 
 -- =============================================================================
 -- 10. Row-Level Security (RLS)
@@ -471,6 +473,13 @@ create policy "owner_all_members" on public.members
 drop policy if exists "owner_all_payments" on public.payments;
 create policy "owner_all_payments" on public.payments
     for all using (public.current_user_role() = 'owner');
+
+-- Members may read (only) payments recorded against their own member record
+drop policy if exists "member_read_own_payments" on public.payments;
+create policy "member_read_own_payments" on public.payments
+    for select using (
+        member_id in (select id from public.members where profile_id = auth.uid())
+    );
 
 drop policy if exists "owner_all_programs" on public.programs;
 create policy "owner_all_programs" on public.programs

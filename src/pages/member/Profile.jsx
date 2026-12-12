@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { formatDate, daysUntil, findCurrentMember, resolveMemberPlan, formatCurrency } from '../../utils/helpers'
+import { formatDate, daysUntil, findCurrentMember, resolveMemberPlan, formatCurrency, getMemberPendingAmount } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, ProfileBanner, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { Save, Award, ShieldCheck, CheckCircle2 } from 'lucide-react'
@@ -63,6 +63,7 @@ export default function Profile() {
         { label: 'Joined', value: memberData.joinDate ? formatDate(memberData.joinDate) : '—' },
         { label: 'Expires', value: memberData.expiryDate ? formatDate(memberData.expiryDate) : '—' },
         { label: 'Total Paid', value: formatCurrency(memberData.amountPaid || 0, currency) },
+        { label: 'Pending', value: formatCurrency(getMemberPendingAmount(memberData, state.payments, state.settings), currency) },
     ] : []
 
     return (
