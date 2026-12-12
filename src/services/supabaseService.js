@@ -306,6 +306,16 @@ export function fromDbMessage(row) {
     }
 }
 
+export function fromDbPayment(row) {
+    return {
+        id: row.id,
+        memberId: row.member_id,
+        memberName: row.member_name || '',
+        amount: Number(row.amount ?? 0),
+        paidAt: row.paid_at,
+    }
+}
+
 export function fromDbGymSettings(row) {
     if (!row) return DEFAULT_GYM_SETTINGS
     return {
@@ -367,6 +377,7 @@ export async function fetchAllData() {
         msgsRes,
         settingsRes,
         leaderboardRes,
+        paymentsRes,
     ] = await Promise.all([
         supabase.from('members').select('*').order('created_at', { ascending: true }),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
@@ -382,6 +393,7 @@ export async function fetchAllData() {
         supabase.from('messages').select('*').order('sent_at', { ascending: true }),
         supabase.from('gym_settings').select('*').limit(1),
         supabase.rpc('get_leaderboard').then(r => r, () => ({ data: null })),
+        supabase.from('payments').select('*').order('paid_at', { ascending: false }),
     ])
 
     const members = (membersRes.data || []).map(fromDbMember)
@@ -463,6 +475,7 @@ export async function fetchAllData() {
         messages: (msgsRes.data || []).map(fromDbMessage),
         settings: fromDbGymSettings(settingsRes.data?.[0]),
         leaderboard,
+        payments: (paymentsRes.data || []).map(fromDbPayment),
     }
 }
 
@@ -475,7 +488,7 @@ export function subscribeToRealtimeChanges(onChange) {
         'members', 'trainers', 'programs', 'workouts', 'diets',
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
-        'notifications', 'messages', 'gym_settings',
+        'notifications', 'messages', 'gym_settings', 'payments',
     ]
 
     let channel = supabase.channel('forge-realtime-sync')
@@ -763,6 +776,19 @@ export const db = {
             marked_by: isUuid(record.markedBy) ? record.markedBy : null,
         })
         if (error) console.error('Supabase addClientAttendance error:', error.message)
+    },
+
+    async addPayment(payment, createdBy) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(payment.memberId)) return
+        const { error } = await supabase.from('payments').insert({
+            ...(isUuid(payment.id) ? { id: payment.id } : {}),
+            member_id: payment.memberId,
+            member_name: payment.memberName || null,
+            amount: Number(payment.amount),
+            paid_at: payment.paidAt,
+            created_by: isUuid(createdBy) ? createdBy : null,
+        })
+        if (error) console.error('Supabase addPayment error:', error.message)
     },
 
     async upsertTrainerAttendance(record) {

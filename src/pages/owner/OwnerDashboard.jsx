@@ -27,7 +27,7 @@ export default function OwnerDashboard() {
     const activeMembers = state.members.filter(m => computeMemberStatus(m.expiryDate, m.status) === 'active').length
     const expiringMembers = expiringMembersList.length
     const expiredMembers = overdueMembersList.length
-    const totalRevenue = state.members.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
+    const totalRevenue = state.payments.reduce((sum, p) => sum + (p.amount || 0), 0)
     const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
     const ptMembers = state.members.filter(m => m.membershipType === 'pt').length
     const trainerCount = state.trainers.length

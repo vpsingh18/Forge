@@ -23,6 +23,12 @@ const initialState = {
     messages: [],
     settings: DEFAULT_GYM_SETTINGS,
     leaderboard: [],
+    payments: [],
+}
+
+// ADD_MEMBER / UPDATE_MEMBER may carry an optional action.payment (one new payment record)
+function withPayment(payments, payment) {
+    return payment ? [payment, ...payments] : payments
 }
 
 function recomputeTrainerClients(trainers, members) {
@@ -64,6 +70,7 @@ function appReducer(state, action) {
                 ...state,
                 members,
                 trainers: recomputeTrainerClients(state.trainers, members),
+                payments: withPayment(state.payments, action.payment),
             }
         }
 
@@ -75,6 +82,7 @@ function appReducer(state, action) {
                 ...state,
                 members,
                 trainers: recomputeTrainerClients(state.trainers, members),
+                payments: withPayment(state.payments, action.payment),
             }
         }
 
@@ -324,9 +332,14 @@ function appReducer(state, action) {
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
         case 'ADD_MEMBER':
-            return db.addMember(action.payload)
+            // payment row references the member, so insert it only after the member exists
+            return action.payment
+                ? db.addMember(action.payload).then(() => db.addPayment(action.payment, currentUser?.id))
+                : db.addMember(action.payload)
         case 'UPDATE_MEMBER':
-            return db.updateMember(action.payload)
+            return action.payment
+                ? Promise.all([db.updateMember(action.payload), db.addPayment(action.payment, currentUser?.id)])
+                : db.updateMember(action.payload)
         case 'DELETE_MEMBER': {
             const target = currentState.members.find(m => m.id === action.payload)
             return db.deleteMember(target || { id: action.payload })

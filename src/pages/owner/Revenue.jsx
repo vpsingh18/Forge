@@ -10,7 +10,7 @@ const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', 
 
 export default function Revenue() {
     const { state } = useApp()
-    const { analytics, members } = state
+    const { analytics, members, payments } = state
 
     const [search, setSearch] = useState('')
     const [dateRange, setDateRange] = useState('1 Month')
@@ -29,32 +29,37 @@ export default function Revenue() {
         }
     })
 
-    const totalRevenue = members.reduce((s, m) => s + (m.amountPaid || 0), 0)
-    const prevMonthRevenue = analytics.revenue.lastMonth
-    const growthPct = prevMonthRevenue > 0 ? ((totalRevenue - prevMonthRevenue) / prevMonthRevenue * 100).toFixed(1) : 0
-
-    // Simulate payment history from members data
-    // Assuming each member made a payment equal to amountPaid roughly around their joinDate or recently
+    // Payment history from individual payment records (each stamped when it was recorded)
     const paymentHistory = useMemo(() => {
-        return members.map((m, i) => {
-            const rawDate = m.joinDate || m.expiryDate
-            const parsed = rawDate ? new Date(rawDate) : new Date()
-            const safeDate = Number.isNaN(parsed.getTime()) ? new Date() : parsed
-            const planName = resolveMemberPlan(m, state.settings)?.name || m.plan || ''
-            const receiptSuffix = String(m.id || i).replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase().padStart(4, '0')
+        return payments.map((p, i) => {
+            const m = members.find(mem => mem.id === p.memberId)
+            const planName = m ? (resolveMemberPlan(m, state.settings)?.name || m.plan || '') : ''
+            const receiptSuffix = String(p.id || i).replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase().padStart(4, '0')
 
             return {
-                id: m.id || i,
-                member: m.name,
+                id: p.id || i,
+                member: m?.name || p.memberName || '—',
                 plan: planName,
-                type: m.membershipType,
-                amount: m.amountPaid || 0,
-                date: safeDate.toISOString(),
+                type: m?.membershipType,
+                amount: p.amount || 0,
+                date: p.paidAt,
                 method: i % 3 === 0 ? 'Card' : i % 2 === 0 ? 'UPI' : 'Cash',
                 receipt: `REC-${receiptSuffix}`
             }
         }).sort((a, b) => new Date(b.date) - new Date(a.date))
-    }, [members, state.settings])
+    }, [payments, members, state.settings])
+
+    const now = new Date()
+    const currentYear = now.getFullYear()
+    const sumAmounts = (list) => list.reduce((s, p) => s + p.amount, 0)
+    const totalRevenue = sumAmounts(paymentHistory)
+    const ytdRevenue = sumAmounts(paymentHistory.filter(p => new Date(p.date).getFullYear() === currentYear))
+    const thisMonthRevenue = sumAmounts(paymentHistory.filter(p => {
+        const d = new Date(p.date)
+        return d.getFullYear() === currentYear && d.getMonth() === now.getMonth()
+    }))
+    const prevMonthRevenue = analytics.revenue.lastMonth
+    const growthPct = prevMonthRevenue > 0 ? ((thisMonthRevenue - prevMonthRevenue) / prevMonthRevenue * 100).toFixed(1) : 0
 
     // Filter payment history
     const filteredHistory = useMemo(() => {
@@ -203,14 +208,14 @@ export default function Revenue() {
             <div className="grid-stats">
                 <StatCard
                     label="Total Revenue (YTD)"
-                    value={formatCurrency(totalRevenue * 12)}
-                    trend="Annual Projection"
+                    value={formatCurrency(ytdRevenue)}
+                    trend={`Collected in ${currentYear}`}
                     trendDirection="none"
                     trendVariant="info"
                 />
                 <StatCard
                     label="This Month"
-                    value={formatCurrency(totalRevenue)}
+                    value={formatCurrency(thisMonthRevenue)}
                     trend={growthPct > 0 ? `↑ ${growthPct}% MoM` : `↓ ${Math.abs(growthPct)}% MoM`}
                     trendDirection={growthPct >= 0 ? "up" : "down"}
                     trendVariant={growthPct >= 0 ? "success" : "danger"}

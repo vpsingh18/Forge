@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
 import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
-import { Search, Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail } from 'lucide-react'
+import { Search, Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
 import './Members.css'
 
@@ -26,6 +26,11 @@ function addDays(dateStr, days) {
     const d = new Date(dateStr)
     d.setDate(d.getDate() + days)
     return d.toISOString().split('T')[0]
+}
+
+/* ── A payment is always stamped with the moment it is recorded, independent of joinDate ── */
+function makePayment(memberId, memberName, amount) {
+    return { id: generateUuid(), memberId, memberName, amount, paidAt: new Date().toISOString() }
 }
 
 /* ── Convert member record to form-friendly strings ── */
@@ -81,6 +86,8 @@ export default function Members() {
     const [provisioning, setProvisioning] = useState(false)
     const [accountCreatedInfo, setAccountCreatedInfo] = useState(null)
     const [copiedCreds, setCopiedCreds] = useState(false)
+    const [paymentTarget, setPaymentTarget] = useState(null)
+    const [paymentAmount, setPaymentAmount] = useState('')
 
     const availablePlans = getMembershipPlansFromSettings(state.settings)
     const currencySetting = state.settings?.currency
@@ -162,6 +169,22 @@ export default function Members() {
         setAssignTarget(null)
     }
 
+    const openRecordPayment = (member) => {
+        setPaymentTarget(member)
+        setPaymentAmount('')
+    }
+
+    const handleRecordPayment = () => {
+        const amount = Number(paymentAmount)
+        if (!paymentTarget || !(amount > 0)) return
+        dispatch({
+            type: 'UPDATE_MEMBER',
+            payload: { id: paymentTarget.id, amountPaid: (paymentTarget.amountPaid || 0) + amount },
+            payment: makePayment(paymentTarget.id, paymentTarget.name, amount),
+        })
+        setPaymentTarget(null)
+    }
+
     // ── Field handlers ──
     const handleField = (key, value) => {
         setForm(prev => {
@@ -181,7 +204,8 @@ export default function Members() {
             planId: plan.id,
             plan: plan.name,
             membershipType: plan.membershipType || prev.membershipType,
-            amountPaid: String(Math.max(0, plan.price - disc)),
+            // in edit, amountPaid is the read-only payment total; only add/renew set a new payment amount
+            amountPaid: mode === 'edit' ? prev.amountPaid : String(Math.max(0, plan.price - disc)),
             expiryDate: expiry,
             status: computeMemberStatus(expiry, prev.status),
         }))
@@ -193,7 +217,7 @@ export default function Members() {
         setForm(prev => ({
             ...prev,
             discount: val,
-            amountPaid: plan ? String(Math.max(0, plan.price - disc)) : prev.amountPaid
+            amountPaid: plan && mode !== 'edit' ? String(Math.max(0, plan.price - disc)) : prev.amountPaid
         }))
     }
 
@@ -235,10 +259,17 @@ export default function Members() {
             trainerId: form.trainerId || null
         }
 
+        const existing = state.members.find(m => m.id === form.id)
+
         if (mode === 'add') {
             if (!canProceedStep1 || !canSavePlan) return
             setProvisioning(true)
-            dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: generateUuid() } })
+            const id = generateUuid()
+            dispatch({
+                type: 'ADD_MEMBER',
+                payload: { ...payload, id },
+                payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid) : undefined,
+            })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({
                 email: payload.email,
@@ -256,10 +287,16 @@ export default function Members() {
             return
         } else if (mode === 'edit') {
             if (!canProceedStep1) return
-            dispatch({ type: 'UPDATE_MEMBER', payload })
+            // payments are only added via Add / Renew / Record Payment, never by editing the total
+            dispatch({ type: 'UPDATE_MEMBER', payload: { ...payload, amountPaid: existing?.amountPaid || 0 } })
         } else if (mode === 'renew') {
             if (!canSavePlan) return
-            dispatch({ type: 'UPDATE_MEMBER', payload })
+            const amount = payload.amountPaid
+            dispatch({
+                type: 'UPDATE_MEMBER',
+                payload: { ...payload, amountPaid: (existing?.amountPaid || 0) + amount },
+                payment: amount > 0 ? makePayment(payload.id, payload.name, amount) : undefined,
+            })
         }
         closeModal()
     }
@@ -381,6 +418,9 @@ export default function Members() {
                                         <RefreshCw size={14} /> Renew
                                     </button>
                                 )}
+                                <button className="btn btn-ghost btn-sm" onClick={() => openRecordPayment(member)} title="Record Payment">
+                                    <Wallet size={14} /> Record Payment
+                                </button>
                                 <button className="btn btn-ghost btn-sm" onClick={() => openEdit(member)} title="Edit">
                                     <Pencil size={14} /> Edit
                                 </button>
@@ -531,8 +571,15 @@ export default function Members() {
                                     <input className="input" type="number" value={form.discount} onChange={e => handleDiscount(e.target.value)} placeholder="0" />
                                 </div>
                                 <div className="crud-row">
-                                    <label className="crud-label">Amount Paid</label>
-                                    <input className="input" type="number" value={form.amountPaid} onChange={e => handleField('amountPaid', e.target.value)} />
+                                    <label className="crud-label">{mode === 'edit' ? 'Total Paid' : 'Amount Paid'}</label>
+                                    <input
+                                        className="input"
+                                        type="number"
+                                        value={form.amountPaid}
+                                        readOnly={mode === 'edit'}
+                                        onChange={e => mode !== 'edit' && handleField('amountPaid', e.target.value)}
+                                        style={mode === 'edit' ? { opacity: 0.7 } : undefined}
+                                    />
                                 </div>
                                 <div className="crud-row">
                                     <label className="crud-label">Status (Auto)</label>
@@ -669,6 +716,33 @@ export default function Members() {
                         <button type="button" className="btn btn-secondary" onClick={() => setAssignTarget(null)}>Cancel</button>
                         <button type="button" className="btn btn-primary" onClick={handleSaveTrainerAssignment}>
                             Save Trainer
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+
+            {/* Record Payment Modal */}
+            <Modal
+                isOpen={!!paymentTarget}
+                onClose={() => setPaymentTarget(null)}
+                title={paymentTarget ? `Record Payment — ${paymentTarget.name}` : 'Record Payment'}
+            >
+                <div className="crud-form">
+                    <div className="crud-row">
+                        <label className="crud-label">Amount *</label>
+                        <input
+                            className="input"
+                            type="number"
+                            min="1"
+                            value={paymentAmount}
+                            onChange={e => setPaymentAmount(e.target.value)}
+                            autoFocus
+                        />
+                    </div>
+                    <div className="crud-actions">
+                        <button type="button" className="btn btn-secondary" onClick={() => setPaymentTarget(null)}>Cancel</button>
+                        <button type="button" className="btn btn-primary" onClick={handleRecordPayment} disabled={!(Number(paymentAmount) > 0)}>
+                            Record Payment
                         </button>
                     </div>
                 </div>

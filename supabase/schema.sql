@@ -413,6 +413,20 @@ create table if not exists public.gym_settings (
     updated_at timestamptz not null default now()
 );
 
+-- Individual payment records; member_id is nulled (not cascaded) on member delete so revenue history survives
+create table if not exists public.payments (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid references public.members(id) on delete set null,
+    member_name text,
+    amount numeric(10,2) not null check (amount > 0),
+    paid_at timestamptz not null default now(),
+    created_by uuid references public.profiles(id) on delete set null,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_payments_member on public.payments(member_id);
+create index if not exists idx_payments_paid_at on public.payments(paid_at);
+
 -- =============================================================================
 -- 10. Row-Level Security (RLS)
 -- =============================================================================
@@ -430,6 +444,7 @@ alter table public.trainer_attendance enable row level security;
 alter table public.notifications enable row level security;
 alter table public.messages enable row level security;
 alter table public.gym_settings enable row level security;
+alter table public.payments enable row level security;
 
 -- Profiles
 drop policy if exists "profiles_select" on public.profiles;
@@ -451,6 +466,10 @@ create policy "owner_all_trainers" on public.trainers
 
 drop policy if exists "owner_all_members" on public.members;
 create policy "owner_all_members" on public.members
+    for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "owner_all_payments" on public.payments;
+create policy "owner_all_payments" on public.payments
     for all using (public.current_user_role() = 'owner');
 
 drop policy if exists "owner_all_programs" on public.programs;
@@ -671,7 +690,7 @@ declare
         'members', 'trainers', 'programs', 'workouts', 'diets',
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
-        'notifications', 'messages', 'gym_settings'
+        'notifications', 'messages', 'gym_settings', 'payments'
     ];
 begin
     foreach tbl in array tables loop
