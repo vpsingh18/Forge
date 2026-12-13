@@ -2,12 +2,10 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { Camera, CameraOff, Clock, CheckCircle2, PartyPopper } from 'lucide-react'
 import jsQR from 'jsqr'
 import Modal from '../../components/Modal'
+import { todayISO, formatDate } from '../../utils/helpers'
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-}
-function todayISO() {
-    return new Date().toISOString().split('T')[0]
 }
 
 export default function AttendanceModal({
@@ -109,8 +107,14 @@ export default function AttendanceModal({
         const searchList = allMembers?.length ? allMembers : ptClients
         const member = searchList.find(c => c.id === data)
         if (member) {
-            onMarkClientAttendance(member)
-            setScanResult({ success: true, name: member.name })
+            const outcome = onMarkClientAttendance(member)
+            setScanResult(outcome?.blocked === 'expired'
+                ? { success: false, expired: true, name: member.name, expiryDate: member.expiryDate }
+                : outcome?.blocked === 'already'
+                ? { success: false, already: true, name: member.name, time: outcome.time }
+                : outcome?.blocked
+                ? { success: false, error: true, name: member.name }
+                : { success: true, name: member.name })
         } else {
             setScanResult({ success: false, name: data })
         }
@@ -240,12 +244,32 @@ export default function AttendanceModal({
 
                             {/* Scan result overlay */}
                             {scanResult && (
-                                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, background: scanResult.success ? 'rgba(34,197,94,0.15)' : 'rgba(239,68,68,0.15)', backdropFilter: 'blur(4px)' }}>
+                                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, background: scanResult.success ? 'rgba(34,197,94,0.15)' : scanResult.already ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)', backdropFilter: 'blur(4px)' }}>
                                     {scanResult.success ? (
                                         <>
                                             <CheckCircle2 size={44} color="#22c55e" />
                                             <p style={{ fontWeight: 800, color: '#22c55e', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
                                             <p style={{ fontSize: 11, color: '#22c55e' }}>Attendance Marked ✓</p>
+                                        </>
+                                    ) : scanResult.already ? (
+                                        <>
+                                            <CheckCircle2 size={44} color="#f59e0b" />
+                                            <p style={{ fontWeight: 800, color: '#f59e0b', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
+                                            <p style={{ fontSize: 11, color: '#f59e0b' }}>Already checked in today{scanResult.time ? ` at ${scanResult.time}` : ''}</p>
+                                        </>
+                                    ) : scanResult.error ? (
+                                        <>
+                                            <CameraOff size={44} color="#ef4444" />
+                                            <p style={{ fontWeight: 800, color: '#ef4444', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
+                                            <p style={{ fontSize: 11, color: '#ef4444' }}>Couldn't record attendance. Reload the page and try again.</p>
+                                        </>
+                                    ) : scanResult.expired ? (
+                                        <>
+                                            <CameraOff size={44} color="#ef4444" />
+                                            <p style={{ fontWeight: 800, color: '#ef4444', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
+                                            <p style={{ fontSize: 11, color: '#ef4444', textAlign: 'center', padding: '0 var(--space-4)' }}>
+                                                Membership expired on {formatDate(scanResult.expiryDate)}. Not checked in. Ask them to renew at the front desk.
+                                            </p>
                                         </>
                                     ) : (
                                         <>

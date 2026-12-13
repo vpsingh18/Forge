@@ -19,7 +19,9 @@ export default function Clients() {
     const [typeFilter, setTypeFilter] = useState('all')
 
     const trainerData = findCurrentTrainer(state.trainers, user)
+    // PT clients first; sort is stable so existing order holds within each group
     const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
+        .sort((a, b) => (b.membershipType === 'pt') - (a.membershipType === 'pt'))
     const filteredClients = myClients.filter(c => {
         const q = search.trim().toLowerCase()
         const matchSearch = !q ||

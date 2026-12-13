@@ -384,7 +384,7 @@ export async function fetchAllData() {
         supabase.from('workouts').select('*').order('created_at', { ascending: true }),
         supabase.from('diets').select('*'),
         supabase.from('programs').select('*').order('created_at', { ascending: true }),
-        supabase.from('progress_logs').select('*').order('date', { ascending: true }),
+        supabase.from('progress_logs').select('*').order('date', { ascending: true }).order('created_at', { ascending: true }),
         supabase.from('progress_photos').select('*').order('created_at', { ascending: true }),
         supabase.from('sessions').select('*').order('date', { ascending: true }),
         supabase.from('trainer_attendance').select('*').order('date', { ascending: false }),
@@ -707,7 +707,13 @@ export const db = {
             body_water: log.bodyWater ?? null,
             metabolic_age: log.age ?? null,
         })
-        if (error) console.error('Supabase addProgressLog error:', error.message)
+        if (error) { console.error('Supabase addProgressLog error:', error.message); return }
+        // One check-in per day: drop that day's older entries only after the new one is saved
+        if (log.date && isUuid(log.id)) {
+            const { error: delErr } = await supabase.from('progress_logs').delete()
+                .eq('member_id', memberId).eq('date', log.date).neq('id', log.id)
+            if (delErr) console.error('Supabase replace same-day progress log error:', delErr.message)
+        }
     },
 
     async addProgressPhoto(memberId, photo) {

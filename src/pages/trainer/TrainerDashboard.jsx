@@ -6,7 +6,8 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, findSessionClashes } from '../../utils/helpers'
+import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
 import './TrainerDashboard.css'
@@ -15,9 +16,6 @@ const CALENDAR_DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-}
-function todayISO() {
-    return new Date().toISOString().split('T')[0]
 }
 function fmt12(t) {
     if (!t) return t
@@ -91,11 +89,12 @@ export default function TrainerDashboard() {
     }
 
     function handleMarkClientAttendance(member) {
-        if (!trainerData) return
-        const alreadyMarked = (state.clientAttendance || []).some(
+        if (!trainerData) return { blocked: 'error' }
+        const existing = (state.clientAttendance || []).find(
             r => r.memberId === member.id && r.date === today
         )
-        if (alreadyMarked) return
+        if (existing) return { blocked: 'already', time: existing.time }
+        if (computeMemberStatus(member.expiryDate, member.status) === 'expired') return { blocked: 'expired' }
         dispatch({
             type: 'ADD_CLIENT_ATTENDANCE',
             payload: {
@@ -105,10 +104,19 @@ export default function TrainerDashboard() {
         })
     }
 
-    const clientRoster = myClients.map((m, idx) => {
-        const progressValue = m.goal === 'Weight Loss' ? `${(m.weight - 2).toFixed(1)}kg ↓` :
-            m.goal === 'Muscle Gain' ? `+${(m.totalWorkouts * 0.05).toFixed(1)}kg ↑` :
-                m.streak > 5 ? 'On Track' : 'Stagnant'
+    // PT clients first; sort is stable so existing order holds within each group
+    const clientRoster = [...myClients].sort((a, b) => (b.membershipType === 'pt') - (a.membershipType === 'pt')).map((m, idx) => {
+        // Weight change between the last two check-ins, as on the Progress Tracker
+        const logs = state.progressLogs.find(e => e.memberId === m.id)?.logs ?? []
+        const trend = analyzeTrends(logs[logs.length - 1], logs[logs.length - 2] ?? null, mapGoalToEnum(m.goal))
+        const w = trend.metrics?.weight
+        const hasWeight = logs.length >= 2 && logs[logs.length - 1].weight != null && logs[logs.length - 2].weight != null
+        const progressValue = !hasWeight ? '—'
+            : w.direction === 'STABLE' ? 'Stable'
+                : `${w.direction === 'UP' ? '+' : '−'}${w.delta.toFixed(1)}kg ${w.direction === 'UP' ? '↑' : '↓'}`
+        const progressColor = hasWeight && w.direction !== 'STABLE'
+            ? { POSITIVE: 'var(--success)', NEGATIVE: 'var(--danger)' }[w.sentiment] ?? 'var(--text-muted)'
+            : 'var(--text-muted)'
         const attendanceRate = m.totalWorkouts > 0 ? Math.min(100, Math.round(m.totalWorkouts / 2.5)) : 0
         const status = m.streak > 7 ? 'On Fire' : m.streak === 0 ? 'At Risk' : 'Active'
         const statusColor = status === 'On Fire' ? 'var(--accent)' : status === 'At Risk' ? 'var(--danger)' : 'var(--success)'
@@ -116,10 +124,12 @@ export default function TrainerDashboard() {
         return {
             id: m.id || idx,
             name: m.name,
+            isPt: m.membershipType === 'pt',
             sub: `${m.goal} · ${m.totalWorkouts} workouts`,
             goal: m.goal,
             attendance: attendanceRate,
             progress: progressValue,
+            progressColor,
             status,
             statusColor,
             color: colors[idx % colors.length],
@@ -134,7 +144,12 @@ export default function TrainerDashboard() {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                     <Avatar name={c.name} size="sm" shape="rounded" style={{ background: c.color, color: '#fff' }} />
                     <div>
-                        <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{c.name}</p>
+                        <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)', display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                            {c.name}
+                            <span className={`tag ${c.isPt ? 'tag-info' : ''}`} style={c.isPt ? undefined : { background: 'var(--bg-input)', color: 'var(--text-muted)' }}>
+                                {c.isPt ? 'PT' : 'Regular'}
+                            </span>
+                        </p>
                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{c.sub}</p>
                     </div>
                 </div>
@@ -157,7 +172,7 @@ export default function TrainerDashboard() {
             key: 'progress',
             label: 'Progress',
             render: c => (
-                <span style={{ color: c.progress.includes('↑') ? 'var(--success)' : c.progress.includes('↓') ? 'var(--accent)' : 'var(--text-muted)' }}>
+                <span style={{ color: c.progressColor }}>
                     {c.progress}
                 </span>
             ),
@@ -308,18 +323,23 @@ export default function TrainerDashboard() {
                     {pendingSessions.length > 0 && (
                         <Card title={`Session Requests (${pendingSessions.length})`}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                                {pendingSessions.slice(0, 4).map(s => (
+                                {pendingSessions.slice(0, 4).map(s => {
+                                    // Confirming must not double-book against an already confirmed session
+                                    const clash = findSessionClashes(state.sessions, { ...s, excludeId: s.id }, ['Confirmed'])[0]
+                                    return (
                                     <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)' }}>
                                             <strong>{s.clientName}</strong>
                                             <span style={{ color: 'var(--text-muted)' }}>{s.date} · {s.timeFrom}</span>
                                         </div>
                                         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                                            <button className="btn btn-primary btn-sm" onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
+                                            <button className="btn btn-primary btn-sm" disabled={!!clash} style={{ opacity: clash ? 0.4 : 1 }} onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
                                             <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Decline</button>
                                         </div>
+                                        {clash && <span className="ui-form-error">Clashes with {clash.clientName} ({clash.timeFrom}–{clash.timeTo}). Decline it or cancel the other session first.</span>}
                                     </div>
-                                ))}
+                                    )
+                                })}
                             </div>
                         </Card>
                     )}
@@ -352,6 +372,8 @@ export default function TrainerDashboard() {
                 onClose={() => setSessionModal(false)}
                 ptClients={ptClients}
                 onConfirm={handleBookSession}
+                sessions={state.sessions}
+                trainerId={trainerData?.id}
             />
 
             <AttendanceModal

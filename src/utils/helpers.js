@@ -56,6 +56,35 @@ export function formatCurrency(amount, currencySetting = 'INR (₹)') {
 /**
  * Format a date string to readable format
  */
+// Today's date (YYYY-MM-DD) in the device's local time zone; toISOString() is UTC (yesterday before 05:30 IST)
+export function todayISO() {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// "07:00" (trainer bookings) or "07:00 AM" (member requests) -> minutes since midnight; null if unparseable
+export function timeToMinutes(time) {
+    const m = /^\s*(\d{1,2}):(\d{2})\s*([AaPp][Mm])?\s*$/.exec(time || '')
+    if (!m) return null
+    let h = Number(m[1])
+    if (m[3]) h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0)
+    return h * 60 + Number(m[2])
+}
+
+// The trainer's sessions on that date whose time overlaps [timeFrom, timeTo); Cancelled never blocks
+export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo, excludeId }, blockingStatuses = ['Pending', 'Confirmed']) {
+    const start = timeToMinutes(timeFrom)
+    if (start == null) return []
+    const end = timeToMinutes(timeTo) ?? start + 60 // shortcut: a session without an end time counts as 60 min
+    return (sessions || []).filter(s => {
+        if (s.id === excludeId || s.trainerId !== trainerId || s.date !== date || !blockingStatuses.includes(s.status)) return false
+        const sStart = timeToMinutes(s.timeFrom)
+        if (sStart == null) return false
+        const sEnd = timeToMinutes(s.timeTo) ?? sStart + 60
+        return sStart < end && start < sEnd
+    })
+}
+
 export function formatDate(dateString) {
     const d = parseLocalDate(dateString) || new Date(dateString)
     if (Number.isNaN(d.getTime())) return '—'

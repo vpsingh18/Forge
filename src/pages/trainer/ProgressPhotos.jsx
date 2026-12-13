@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { Camera, Upload, X, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
@@ -19,6 +19,13 @@ export default function ProgressPhotos() {
     const selectedClientId = ptClients.some(c => c.id === selectedId) ? selectedId : (ptClients[0]?.id ?? null)
     const setSelectedClientId = setSelectedId
     const [lightbox, setLightbox] = useState(null)
+
+    useEffect(() => {
+        if (!lightbox) return
+        const onKey = e => { if (e.key === 'Escape') setLightbox(null) }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener('keydown', onKey)
+    }, [lightbox])
     const fileRef = useRef(null)
 
     function handleUpload(e) {

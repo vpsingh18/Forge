@@ -12,6 +12,13 @@ export default function Modal({ isOpen, onClose, title, children, className = ''
         }
     }, [isOpen])
 
+    useEffect(() => {
+        if (!isOpen) return
+        const onKey = e => { if (e.key === 'Escape') onClose?.() }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener('keydown', onKey)
+    }, [isOpen, onClose])
+
     if (!isOpen) return null
 
     return (

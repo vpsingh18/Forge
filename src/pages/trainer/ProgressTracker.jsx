@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { TrendingUp, TrendingDown, Minus, ClipboardList, History, Save } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { generateUuid, findCurrentTrainer, getStatusTag, computeMemberStatus } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, getStatusTag, computeMemberStatus, todayISO } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, DataTable, FormField, FormGrid, FormActions } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -16,14 +16,15 @@ const PREVIEW_METRICS = [
 ]
 
 const ALL_METRICS = [
-    { key: 'weight', label: 'Weight', unit: 'kg', placeholder: '75.0' },
-    { key: 'bmi', label: 'BMI', unit: '', placeholder: '23.5' },
-    { key: 'bodyFat', label: 'Body Fat', unit: '%', placeholder: '18.5' },
-    { key: 'muscleMass', label: 'Muscle Mass', unit: 'kg', placeholder: '35.0' },
-    { key: 'fatFreeWeight', label: 'Fat-Free Wt', unit: 'kg', placeholder: '61.5' },
-    { key: 'visceralFat', label: 'Visceral Fat', unit: '', placeholder: '7' },
-    { key: 'boneMass', label: 'Bone Mass', unit: 'kg', placeholder: '3.2' },
-    { key: 'bodyWater', label: 'Body Water', unit: '%', placeholder: '55.0' },
+    // max: largest value the progress_logs column (or a percentage) can hold; int: integer column
+    { key: 'weight', label: 'Weight', unit: 'kg', placeholder: '75.0', max: 999.99 },
+    { key: 'bmi', label: 'BMI', unit: '', placeholder: '23.5', max: 999.9 },
+    { key: 'bodyFat', label: 'Body Fat', unit: '%', placeholder: '18.5', max: 100 },
+    { key: 'muscleMass', label: 'Muscle Mass', unit: 'kg', placeholder: '35.0', max: 999.99 },
+    { key: 'fatFreeWeight', label: 'Fat-Free Wt', unit: 'kg', placeholder: '61.5', max: 999.99 },
+    { key: 'visceralFat', label: 'Visceral Fat', unit: '', placeholder: '7', max: 99, int: true },
+    { key: 'boneMass', label: 'Bone Mass', unit: 'kg', placeholder: '3.2', max: 99.99 },
+    { key: 'bodyWater', label: 'Body Water', unit: '%', placeholder: '55.0', max: 100 },
 ]
 
 const GOAL_META = {
@@ -36,7 +37,23 @@ const GOAL_META = {
 
 const SC = { POSITIVE: '#22c55e', NEGATIVE: '#ef4444', NEUTRAL: 'var(--text-muted)' }
 
-function toToday() { return new Date().toISOString().split('T')[0] }
+function validateLog(form, today) {
+    const errors = {}
+    if (!form.date) errors.date = 'Date is required.'
+    else if (form.date > today) errors.date = 'Date cannot be in the future.'
+    let filled = 0
+    for (const { key, max, int } of ALL_METRICS) {
+        const raw = form[key]
+        if (raw === '' || raw == null) continue
+        filled++
+        const n = Number(raw)
+        if (!Number.isFinite(n) || n <= 0) errors[key] = 'Enter a number above 0.'
+        else if (n > max) errors[key] = `Must be ${max} or less.`
+        else if (int && !Number.isInteger(n)) errors[key] = 'Enter a whole number.'
+    }
+    if (!filled) errors.form = 'Enter at least one measurement.'
+    return errors
+}
 function fmtVal(v, u) { return v != null ? (u ? `${v}${u}` : `${v}`) : '—' }
 function fmtDelta(d, u) { return d > 0 ? (u ? `${Number(d).toFixed(1)}${u}` : Number(d).toFixed(1)) : null }
 
@@ -61,12 +78,15 @@ export default function ProgressTracker() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
     const trainerData = findCurrentTrainer(state.trainers, user)
-    const ptClients = state.members.filter(m => m.membershipType === 'pt' && m.trainerId === trainerData?.id)
+    // PT clients first; sort is stable so existing order holds within each group
+    const clients = state.members.filter(m => m.trainerId === trainerData?.id)
+        .sort((a, b) => (b.membershipType === 'pt') - (a.membershipType === 'pt'))
 
     const [logClient, setLogClient] = useState(null)
     const [historyClient, setHistoryClient] = useState(null)
     const [logForm, setLogForm] = useState({})
     const [logSaved, setLogSaved] = useState(false)
+    const [logErrors, setLogErrors] = useState({})
 
     function getClientLogs(id) {
         return state.progressLogs.find(e => e.memberId === id)?.logs ?? []
@@ -74,7 +94,7 @@ export default function ProgressTracker() {
 
     function openLog(client) {
         setLogForm({
-            date: toToday(),
+            date: todayISO(),
             weight: '',
             bmi: '',
             bodyFat: '',
@@ -85,12 +105,17 @@ export default function ProgressTracker() {
             bodyWater: '',
         })
         setLogSaved(false)
+        setLogErrors({})
         setLogClient(client)
     }
 
-    function closeLog() { setLogClient(null); setLogForm({}); setLogSaved(false) }
+    function closeLog() { setLogClient(null); setLogForm({}); setLogSaved(false); setLogErrors({}) }
 
     function handleLogSave() {
+        if (logSaved) return
+        const errors = validateLog(logForm, todayISO())
+        setLogErrors(errors)
+        if (Object.keys(errors).length) return
         const num = k => logForm[k] !== '' && logForm[k] != null ? parseFloat(logForm[k]) : null
         dispatch({
             type: 'ADD_PROGRESS_LOG',
@@ -114,14 +139,14 @@ export default function ProgressTracker() {
             <PageHeader
                 title="Progress"
                 accentTitle="Tracker"
-                subtitle={`Body composition check-ins · ${ptClients.length} PT client${ptClients.length !== 1 ? 's' : ''}`}
+                subtitle={`Body composition check-ins · ${clients.length} client${clients.length !== 1 ? 's' : ''}`}
             />
 
-            {ptClients.length === 0 ? (
-                <EmptyState title="No PT clients assigned to you." />
+            {clients.length === 0 ? (
+                <EmptyState title="No clients assigned to you." />
             ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 'var(--space-5)', alignItems: 'stretch' }}>
-                    {ptClients.map(client => {
+                    {clients.map(client => {
                         const logs = getClientLogs(client.id)
                         const latest = logs[logs.length - 1] ?? null
                         const prev = logs[logs.length - 2] ?? null
@@ -143,6 +168,17 @@ export default function ProgressTracker() {
                                             <p style={{ fontWeight: 700, fontSize: 'var(--text-base)', lineHeight: 1.3 }}>{client.name}</p>
                                             <span style={{ display: 'inline-block', marginTop: 4, fontSize: 10, fontWeight: 700, padding: '2px 9px', borderRadius: 999, background: meta.bg, color: meta.color }}>
                                                 {client.goal}
+                                            </span>
+                                            {' '}
+                                            <span
+                                                className={`tag ${client.membershipType === 'pt' ? 'tag-info' : ''}`}
+                                                style={{
+                                                    marginTop: 4,
+                                                    background: client.membershipType === 'pt' ? undefined : 'var(--bg-input)',
+                                                    color: client.membershipType === 'pt' ? undefined : 'var(--text-muted)',
+                                                }}
+                                            >
+                                                {client.membershipType === 'pt' ? 'PT Member' : 'Regular Member'}
                                             </span>
                                         </div>
                                     </div>
@@ -202,10 +238,15 @@ export default function ProgressTracker() {
             {/* Log Progress Modal */}
             <Modal isOpen={!!logClient} onClose={closeLog} title={`Log Progress — ${logClient?.name}`}>
                 <div className="ui-form">
-                    <FormField label="Date">
+                    <FormField
+                        label="Date"
+                        error={logErrors.date}
+                        hint={logClient && getClientLogs(logClient.id).some(l => l.date === logForm.date) ? 'A check-in already exists for this date. Saving will replace it.' : undefined}
+                    >
                         <input
                             className="input"
                             type="date"
+                            max={todayISO()}
                             value={logForm.date ?? ''}
                             onChange={e => setLogForm(p => ({ ...p, date: e.target.value }))}
                         />
@@ -217,13 +258,14 @@ export default function ProgressTracker() {
                     </div>
 
                     <FormGrid cols={2}>
-                        {ALL_METRICS.map(({ key, label, unit, placeholder }) => (
-                            <FormField key={key} label={`${label}${unit ? ` (${unit})` : ''}`}>
+                        {ALL_METRICS.map(({ key, label, unit, placeholder, max, int }) => (
+                            <FormField key={key} label={`${label}${unit ? ` (${unit})` : ''}`} error={logErrors[key]}>
                                 <input
                                     className="input"
                                     type="number"
                                     min="0"
-                                    step="0.1"
+                                    max={max}
+                                    step={int ? '1' : '0.1'}
                                     placeholder={placeholder}
                                     value={logForm[key] ?? ''}
                                     onChange={e => setLogForm(p => ({ ...p, [key]: e.target.value }))}
@@ -232,11 +274,14 @@ export default function ProgressTracker() {
                         ))}
                     </FormGrid>
 
+                    {logErrors.form && <span className="ui-form-error">{logErrors.form}</span>}
+
                     <FormActions>
                         <button className="btn btn-secondary btn-sm" onClick={closeLog}>Cancel</button>
                         <button
                             className={`btn btn-sm ${logSaved ? 'btn-secondary' : 'btn-primary'}`}
                             onClick={handleLogSave}
+                            disabled={logSaved}
                             style={{ minWidth: 148 }}
                         >
                             <Save size={13} />
