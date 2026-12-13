@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react'
 import Modal from '../../components/Modal'
 import { Avatar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
+import { findSessionClashes } from '../../utils/helpers'
 
 function generateTimeSlots() {
     const slots = []
@@ -100,7 +101,7 @@ function MiniCalendar({ selected, onChange }) {
     )
 }
 
-export default function SessionBookingModal({ isOpen, onClose, ptClients, onConfirm }) {
+export default function SessionBookingModal({ isOpen, onClose, ptClients, onConfirm, sessions = [], trainerId }) {
     const [step, setStep] = useState(1)
     const [clientId, setClientId] = useState(null)
     const [date, setDate] = useState('')
@@ -111,14 +112,24 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
 
     const selectedClient = ptClients.find(c => c.id === clientId)
     const toSlots = useMemo(() => TIME_SLOTS.filter(t => t > timeFrom), [timeFrom])
+    const [clashError, setClashError] = useState('')
+    const clashesFor = (from, to) => findSessionClashes(sessions, { trainerId, date, timeFrom: from, timeTo: to })
+    // A start time is taken if a session is running during its first half hour
+    const nextSlot = t => TIME_SLOTS[TIME_SLOTS.indexOf(t) + 1] || '22:00'
 
     function reset() {
-        setStep(1); setClientId(null); setDate(''); setTimeFrom(''); setTimeTo(''); setNotes(''); setDone(false)
+        setStep(1); setClientId(null); setDate(''); setTimeFrom(''); setTimeTo(''); setNotes(''); setDone(false); setClashError('')
     }
 
     function handleClose() { reset(); onClose() }
 
     function handleConfirm() {
+        if (done) return
+        const clash = clashesFor(timeFrom, timeTo)[0]
+        if (clash) {
+            setClashError(`Clashes with ${clash.clientName || 'another session'} (${clash.timeFrom}–${clash.timeTo || '?'}, ${clash.status}).`)
+            return
+        }
         onConfirm({ clientId, clientName: selectedClient.name, date, timeFrom, timeTo, notes })
         setDone(true)
         setTimeout(() => { reset(); onClose() }, 900)
@@ -214,13 +225,19 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
 
                         <FormGrid cols={2}>
                             <FormField label="From">
-                                <Select placeholder="Select time" value={timeFrom} onChange={e => { setTimeFrom(e.target.value); setTimeTo('') }}>
-                                    {TIME_SLOTS.map(t => <option key={t} value={t}>{fmt12(t)}</option>)}
+                                <Select placeholder="Select time" value={timeFrom} onChange={e => { setTimeFrom(e.target.value); setTimeTo(''); setClashError('') }}>
+                                    {TIME_SLOTS.map(t => {
+                                        const taken = clashesFor(t, nextSlot(t)).length > 0
+                                        return <option key={t} value={t} disabled={taken}>{fmt12(t)}{taken ? ' · booked' : ''}</option>
+                                    })}
                                 </Select>
                             </FormField>
                             <FormField label="To">
-                                <Select placeholder="Select time" value={timeTo} onChange={e => setTimeTo(e.target.value)} disabled={!timeFrom}>
-                                    {toSlots.map(t => <option key={t} value={t}>{fmt12(t)}</option>)}
+                                <Select placeholder="Select time" value={timeTo} onChange={e => { setTimeTo(e.target.value); setClashError('') }} disabled={!timeFrom}>
+                                    {toSlots.map(t => {
+                                        const taken = clashesFor(timeFrom, t).length > 0
+                                        return <option key={t} value={t} disabled={taken}>{fmt12(t)}{taken ? ' · booked' : ''}</option>
+                                    })}
                                 </Select>
                             </FormField>
                         </FormGrid>
@@ -248,11 +265,13 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                             </div>
                         )}
 
+                        {clashError && <span className="ui-form-error">{clashError}</span>}
+
                         <FormActions align="between">
                             <button className="btn btn-secondary btn-sm" onClick={() => setStep(2)}>← Back</button>
                             <button
                                 className={`btn btn-sm ${done ? 'btn-secondary' : 'btn-primary'}`}
-                                disabled={!timeFrom || !timeTo}
+                                disabled={!timeFrom || !timeTo || done}
                                 onClick={handleConfirm}
                                 style={{ minWidth: 148, opacity: timeFrom && timeTo ? 1 : 0.4 }}
                             >

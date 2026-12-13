@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, findSessionClashes } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
@@ -322,18 +322,23 @@ export default function TrainerDashboard() {
                     {pendingSessions.length > 0 && (
                         <Card title={`Session Requests (${pendingSessions.length})`}>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                                {pendingSessions.slice(0, 4).map(s => (
+                                {pendingSessions.slice(0, 4).map(s => {
+                                    // Confirming must not double-book against an already confirmed session
+                                    const clash = findSessionClashes(state.sessions, { ...s, excludeId: s.id }, ['Confirmed'])[0]
+                                    return (
                                     <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)' }}>
                                             <strong>{s.clientName}</strong>
                                             <span style={{ color: 'var(--text-muted)' }}>{s.date} · {s.timeFrom}</span>
                                         </div>
                                         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                                            <button className="btn btn-primary btn-sm" onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
+                                            <button className="btn btn-primary btn-sm" disabled={!!clash} style={{ opacity: clash ? 0.4 : 1 }} onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
                                             <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Decline</button>
                                         </div>
+                                        {clash && <span className="ui-form-error">Clashes with {clash.clientName} ({clash.timeFrom}–{clash.timeTo}). Decline it or cancel the other session first.</span>}
                                     </div>
-                                ))}
+                                    )
+                                })}
                             </div>
                         </Card>
                     )}
@@ -366,6 +371,8 @@ export default function TrainerDashboard() {
                 onClose={() => setSessionModal(false)}
                 ptClients={ptClients}
                 onConfirm={handleBookSession}
+                sessions={state.sessions}
+                trainerId={trainerData?.id}
             />
 
             <AttendanceModal

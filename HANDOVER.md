@@ -121,3 +121,25 @@ Branch: `forgev1.1_ui-polish`. Source: `Forge QA task list.xlsx`, row T1.
 - Several **member and owner pages still use the UTC date** (`toISOString().split('T')[0]`): member DietPlan "today" key, BookSessions default/min date, Messages timestamps, owner Members join/expiry dates, Trainers join date, Diet/Workout builder `createdAt`, progress photo date, CSV import defaults, and fallbacks in `supabaseService.js`. Switch them to `todayISO()`.
 - The owner's **Revenue export pop-up** (custom `rev-modal-overlay`, not `Modal`) doesn't close with Escape.
 - The **live database has no `profiles.deleted_at` column**: every page load sends a profiles query that fails with HTTP 400. Login still works. The current `supabase/schema.sql` has probably not been applied.
+
+---
+
+## 7. Trainer QA — T2 double-booking (2026-12-13)
+
+Branch: `trainer-t2-double-booking` (created from `forgev1.1_ui-polish`). Source: `Forge QA task list.xlsx`, row T2.
+
+### Done
+- **Shared clash check** in `helpers.js`: `timeToMinutes()` reads both stored time formats (trainer bookings `"07:00"`, member requests `"07:00 AM"`). `findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo, excludeId }, blockingStatuses)` returns the trainer's overlapping sessions that day. Cancelled never blocks; back-to-back is allowed; a session with no end time counts as 60 min.
+- **Book a Session pop-up** (`SessionBookingModal.jsx`): start/end times that overlap the trainer's **Pending or Confirmed** sessions are disabled and labelled "· booked". Confirm re-checks before saving ("Clashes with …") and can't fire twice.
+- **Session Requests** (`TrainerDashboard.jsx`): Confirm is disabled (dimmed) when the request overlaps an already **Confirmed** session, with a message to decline it or cancel the other session.
+
+### Verification
+- Assert script for time parsing and overlap rules.
+- Playwright against the live project as the trainer: greyed slots for pending and confirmed sessions, back-to-back booking, double-click (one row in DB), Confirm blocked/allowed/declined on requests, and a clashing request arriving over Realtime while the pop-up was open.
+- Test sessions on 2026-12-13/14 left in place; test requests have notes `QA-T2 test`.
+
+### Pending — check when working on those modules
+- **Member booking page (M3)** doesn't use `findSessionClashes` yet. The QA sheet says the T2 fix should cover M3.
+- **Owner Schedule** can still confirm a clashing pending request.
+- **Past time slots for today** can still be booked (T7).
+- **Client cards in step 1 of the booking pop-up** are clickable `div`s and can't be selected with the keyboard.
