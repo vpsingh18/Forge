@@ -12,8 +12,6 @@ import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
 import './TrainerDashboard.css'
 
-const CALENDAR_DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
-
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
 }
@@ -47,6 +45,9 @@ export default function TrainerDashboard() {
     ) ?? null
 
     const thisMonthPrefix = today.slice(0, 7)
+    const [calYear, calMonth] = today.split('-').map(Number)
+    const calBlanks = (new Date(calYear, calMonth - 1, 1).getDay() + 6) % 7 // Monday-first, as in MiniCalendar
+    const calDays = Array.from({ length: new Date(calYear, calMonth, 0).getDate() }, (_, i) => i + 1)
     const attendedDays = (state.trainerAttendance || [])
         .filter(r => r.trainerId === trainerData?.id && r.date.startsWith(thisMonthPrefix))
         .map(r => parseInt(r.date.split('-')[2]))
@@ -306,7 +307,8 @@ export default function TrainerDashboard() {
                     >
                         <div className="td-cal-grid">
                             {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i} className="td-cal-label">{d}</span>)}
-                            {CALENDAR_DAYS.map(d => (
+                            {Array.from({ length: calBlanks }, (_, i) => <span key={`b${i}`} />)}
+                            {calDays.map(d => (
                                 <div key={d} className={`td-cal-day ${attendedDays.includes(d) ? 'td-cal-attended' : ''}`}>{d}</div>
                             ))}
                         </div>
