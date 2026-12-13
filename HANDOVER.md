@@ -159,6 +159,19 @@ Branch: `trainer-t3-expired-checkin` (created from `trainer-t2-double-booking`).
 - Test attendance rows left for Surabhi and Arun on 2026-12-13.
 
 ### Pending — check when working on those modules
-- **Repeat scan** still shows "Attendance Marked ✓" with nothing new recorded (T4). The handler can return the outcome the same way T3 does.
+- ~~Repeat scan shows success~~ — fixed in T4 (section 9).
 - The block is client-side only; the DB/RLS still accepts attendance for an expired member.
 - New QR not yet tried with a physical phone camera.
+
+## 9. Trainer QA — T4 repeat scan shows "success" (2026-12-13)
+
+Branch: `trainer-t4-repeat-scan` (created from `trainer-t3-expired-checkin`). Source: `Forge QA task list.xlsx`, row T4.
+
+### Done
+- `handleMarkClientAttendance` (`TrainerDashboard.jsx`) returns the outcome: `{ blocked: 'already', time }` for a member already checked in today, `{ blocked: 'expired' }` (T3), `{ blocked: 'error' }` if the trainer record hasn't loaded (previously also showed a false success), and nothing on success.
+- Scan screen (`AttendanceModal.jsx`): amber "Already checked in today at <time>" for a repeat; red "Couldn't record attendance. Reload the page and try again." for the error case.
+
+### Verification
+- Fake-camera QR scans as the trainer on the live project: already-marked member scanned twice → "Already checked in today at 01:00 pm" both times; new member → "Attendance Marked ✓" then "Already checked in today at 02:19 pm"; one DB row per member for the day; list unchanged after reload; no errors. `npm run build` passes, lint clean on changed files.
+- Test attendance row left for Akki on 2026-12-13.
+- The `error` path was not exercised in the app (needs a trainer account with no trainer record).

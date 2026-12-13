@@ -89,11 +89,11 @@ export default function TrainerDashboard() {
     }
 
     function handleMarkClientAttendance(member) {
-        if (!trainerData) return
-        const alreadyMarked = (state.clientAttendance || []).some(
+        if (!trainerData) return { blocked: 'error' }
+        const existing = (state.clientAttendance || []).find(
             r => r.memberId === member.id && r.date === today
         )
-        if (alreadyMarked) return
+        if (existing) return { blocked: 'already', time: existing.time }
         if (computeMemberStatus(member.expiryDate, member.status) === 'expired') return { blocked: 'expired' }
         dispatch({
             type: 'ADD_CLIENT_ATTENDANCE',
