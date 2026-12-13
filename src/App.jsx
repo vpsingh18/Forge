@@ -39,6 +39,7 @@ import MyProgress from './pages/member/MyProgress'
 import Challenges from './pages/member/Challenges'
 import Profile from './pages/member/Profile'
 import UserProfile from './pages/UserProfile'
+import AccountSettings from './pages/AccountSettings'
 
 function AuthLoadingScreen() {
   return (
@@ -106,6 +107,7 @@ export default function App() {
       <Route path="/trainer/photos" element={<ProtectedRoute allowedRole="trainer"><ProgressPhotos /></ProtectedRoute>} />
       <Route path="/trainer/messages" element={<ProtectedRoute allowedRole="trainer"><TrainerMessages /></ProtectedRoute>} />
       <Route path="/trainer/profile" element={<ProtectedRoute allowedRole="trainer"><UserProfile /></ProtectedRoute>} />
+      <Route path="/trainer/settings" element={<ProtectedRoute allowedRole="trainer"><AccountSettings /></ProtectedRoute>} />
 
       {/* Member */}
       <Route path="/member" element={<ProtectedRoute allowedRole="member"><MemberDashboard /></ProtectedRoute>} />
@@ -119,6 +121,7 @@ export default function App() {
       <Route path="/member/progress" element={<ProtectedRoute allowedRole="member"><MyProgress /></ProtectedRoute>} />
       <Route path="/member/challenges" element={<ProtectedRoute allowedRole="member"><Challenges /></ProtectedRoute>} />
       <Route path="/member/profile" element={<ProtectedRoute allowedRole="member"><Profile /></ProtectedRoute>} />
+      <Route path="/member/settings" element={<ProtectedRoute allowedRole="member"><AccountSettings /></ProtectedRoute>} />
 
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -23,6 +23,12 @@ const initialState = {
     messages: [],
     settings: DEFAULT_GYM_SETTINGS,
     leaderboard: [],
+    payments: [],
+}
+
+// ADD_MEMBER / UPDATE_MEMBER may carry an optional action.payment (one new payment record)
+function withPayment(payments, payment) {
+    return payment ? [payment, ...payments] : payments
 }
 
 function recomputeTrainerClients(trainers, members) {
@@ -64,6 +70,7 @@ function appReducer(state, action) {
                 ...state,
                 members,
                 trainers: recomputeTrainerClients(state.trainers, members),
+                payments: withPayment(state.payments, action.payment),
             }
         }
 
@@ -75,6 +82,7 @@ function appReducer(state, action) {
                 ...state,
                 members,
                 trainers: recomputeTrainerClients(state.trainers, members),
+                payments: withPayment(state.payments, action.payment),
             }
         }
 
@@ -330,9 +338,14 @@ function isLatestProgressLog(logs, log) {
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
         case 'ADD_MEMBER':
-            return db.addMember(action.payload)
+            // payment row references the member, so insert it only after the member exists
+            return action.payment
+                ? db.addMember(action.payload).then(() => db.addPayment(action.payment, currentUser?.id))
+                : db.addMember(action.payload)
         case 'UPDATE_MEMBER':
-            return db.updateMember(action.payload)
+            return action.payment
+                ? Promise.all([db.updateMember(action.payload), db.addPayment(action.payment, currentUser?.id)])
+                : db.updateMember(action.payload)
         case 'DELETE_MEMBER': {
             const target = currentState.members.find(m => m.id === action.payload)
             return db.deleteMember(target || { id: action.payload })
@@ -438,9 +451,6 @@ export function AppProvider({ children }) {
             const data = await fetchAllData()
             if (data && pendingWritesRef.current === 0) {
                 rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
-                if (data.settings?.theme) {
-                    document.documentElement.setAttribute('data-theme', data.settings.theme)
-                }
             }
         } catch (err) {
             console.error('Failed to sync Supabase data:', err)
@@ -481,9 +491,6 @@ export function AppProvider({ children }) {
             .then(data => {
                 if (mounted && data) {
                     rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
-                    if (data.settings?.theme) {
-                        document.documentElement.setAttribute('data-theme', data.settings.theme)
-                    }
                 }
             })
             .catch(err => console.error('Failed to load Supabase data:', err))

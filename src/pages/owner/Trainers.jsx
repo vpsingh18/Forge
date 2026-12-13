@@ -70,11 +70,14 @@ export default function Trainers() {
     const isEmailOk = form.email.trim() !== '' && emailRegex.test(form.email)
     const isPhoneOk = form.phone.trim() === '' || phoneRegex.test(form.phone)
 
+    const isExperienceOk = String(form.experience ?? '') === '' || Number(form.experience) >= 0
+
     const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format' : ''
     const phoneError = form.phone && !phoneRegex.test(form.phone) ? 'Invalid phone format' : ''
+    const experienceError = isExperienceOk ? '' : 'Experience cannot be negative'
 
     const handleSave = () => {
-        if (!form.name.trim() || !isEmailOk || !isPhoneOk) return
+        if (!form.name.trim() || !isEmailOk || !isPhoneOk || !isExperienceOk) return
 
         if (editing) {
             dispatch({
@@ -229,8 +232,8 @@ export default function Trainers() {
                                 {SPECIALIZATIONS.map(s => <option key={s} value={s}>{s}</option>)}
                             </Select>
                         </FormField>
-                        <FormField label="Experience (years)">
-                            <input className="input" type="number" value={form.experience} onChange={e => handleField('experience', e.target.value)} placeholder="6" />
+                        <FormField label="Experience (years)" error={experienceError}>
+                            <input className="input" type="number" min="0" value={form.experience} onChange={e => handleField('experience', e.target.value)} placeholder="6" style={experienceError ? { borderColor: 'var(--danger)' } : undefined} />
                         </FormField>
                     </FormGrid>
                     <FormGrid cols={2}>
@@ -269,7 +272,7 @@ export default function Trainers() {
 
                     <FormActions>
                         <button className="btn btn-secondary btn-sm" onClick={() => setModalOpen(false)}>Cancel</button>
-                        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!form.name.trim() || !form.email.trim()}>
+                        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!form.name.trim() || !form.email.trim() || !isExperienceOk}>
                             {editing ? 'Save Changes' : 'Add Trainer'}
                         </button>
                     </FormActions>

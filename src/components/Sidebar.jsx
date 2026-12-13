@@ -47,6 +47,7 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/trainer/progress', icon: TrendingUp, label: 'Progress' },
             { path: '/trainer/photos', icon: Camera, label: 'Photos' },
             { path: '/trainer/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },
+            { path: '/trainer/settings', icon: Settings, label: 'Settings' },
             { path: '/trainer/profile', icon: UserCircle, label: 'Profile' },
         ],
         member: [
@@ -60,6 +61,7 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/member/leaderboard', icon: Trophy, label: 'Leaderboard', badgeText: 'LIVE', badgeType: 'danger' },
             { path: '/member/challenges', icon: Flame, label: 'Challenges' },
             { path: '/member/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },
+            { path: '/member/settings', icon: Settings, label: 'Settings' },
             { path: '/member/profile', icon: UserCircle, label: 'Profile' }
         ]
     }

@@ -3,9 +3,10 @@ import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
-import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
-import { Search, Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail } from 'lucide-react'
+import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
+import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
+import { ActionToolbar } from '../../components/ui'
 import './Members.css'
 
 /* ── Factory: always produces a fresh default with today's date ── */
@@ -26,6 +27,18 @@ function addDays(dateStr, days) {
     const d = new Date(dateStr)
     d.setDate(d.getDate() + days)
     return d.toISOString().split('T')[0]
+}
+
+/* ── Percent of plan price → discount amount string, rounded to 2 decimals ── */
+function pctToAmount(price, pct) {
+    if (pct === '' || !(Number(price) > 0)) return ''
+    return String(Math.round(Number(price) * Number(pct)) / 100)
+}
+console.assert(pctToAmount(1999, '10') === '199.9' && pctToAmount(1000, '') === '' && pctToAmount(undefined, '5') === '', 'pctToAmount')
+
+/* ── A payment is always stamped with the moment it is recorded, independent of joinDate ── */
+function makePayment(memberId, memberName, amount) {
+    return { id: generateUuid(), memberId, memberName, amount, paidAt: new Date().toISOString() }
 }
 
 /* ── Convert member record to form-friendly strings ── */
@@ -81,9 +94,15 @@ export default function Members() {
     const [provisioning, setProvisioning] = useState(false)
     const [accountCreatedInfo, setAccountCreatedInfo] = useState(null)
     const [copiedCreds, setCopiedCreds] = useState(false)
+    const [paymentTarget, setPaymentTarget] = useState(null)
+    const [paymentAmount, setPaymentAmount] = useState('')
+    // discount is always stored as an amount; percent is an input convenience converted against the plan price
+    const [discountMode, setDiscountMode] = useState('amount')
+    const [discountPct, setDiscountPct] = useState('')
 
     const availablePlans = getMembershipPlansFromSettings(state.settings)
     const currencySetting = state.settings?.currency
+    const selectedPlan = availablePlans.find(p => String(p.id) === String(form.planId)) || resolveMemberPlan(form, state.settings)
 
     const modalOpen = mode !== null
     const config = mode ? MODAL_CONFIG[mode] : null
@@ -102,7 +121,11 @@ export default function Members() {
     })
 
     // ── Openers ──
-    const closeModal = () => setMode(null)
+    const closeModal = () => {
+        setMode(null)
+        setDiscountMode('amount')
+        setDiscountPct('')
+    }
 
     const openAdd = () => {
         setMode('add')
@@ -162,6 +185,22 @@ export default function Members() {
         setAssignTarget(null)
     }
 
+    const openRecordPayment = (member) => {
+        setPaymentTarget(member)
+        setPaymentAmount('')
+    }
+
+    const handleRecordPayment = () => {
+        const amount = Number(paymentAmount)
+        if (!paymentTarget || !(amount > 0)) return
+        dispatch({
+            type: 'UPDATE_MEMBER',
+            payload: { id: paymentTarget.id, amountPaid: (paymentTarget.amountPaid || 0) + amount },
+            payment: makePayment(paymentTarget.id, paymentTarget.name, amount),
+        })
+        setPaymentTarget(null)
+    }
+
     // ── Field handlers ──
     const handleField = (key, value) => {
         setForm(prev => {
@@ -175,13 +214,16 @@ export default function Members() {
 
     const selectPlan = (plan) => {
         const expiry = form.joinDate ? addDays(form.joinDate, plan.duration) : ''
-        const disc = Number(form.discount) || 0
+        const discount = discountMode === 'percent' ? pctToAmount(plan.price, discountPct) : form.discount
+        const disc = Number(discount) || 0
         setForm(prev => ({
             ...prev,
+            discount,
             planId: plan.id,
             plan: plan.name,
             membershipType: plan.membershipType || prev.membershipType,
-            amountPaid: String(Math.max(0, plan.price - disc)),
+            // in edit, amountPaid is the read-only payment total; only add/renew set a new payment amount
+            amountPaid: mode === 'edit' ? prev.amountPaid : String(Math.max(0, plan.price - disc)),
             expiryDate: expiry,
             status: computeMemberStatus(expiry, prev.status),
         }))
@@ -193,8 +235,21 @@ export default function Members() {
         setForm(prev => ({
             ...prev,
             discount: val,
-            amountPaid: plan ? String(Math.max(0, plan.price - disc)) : prev.amountPaid
+            amountPaid: plan && mode !== 'edit' ? String(Math.max(0, plan.price - disc)) : prev.amountPaid
         }))
+    }
+
+    const handleDiscountPct = (val) => {
+        setDiscountPct(val)
+        handleDiscount(pctToAmount(selectedPlan?.price, val))
+    }
+
+    const handleDiscountMode = (nextMode) => {
+        setDiscountMode(nextMode)
+        const price = Number(selectedPlan?.price) || 0
+        if (nextMode === 'percent') {
+            setDiscountPct(form.discount !== '' && price > 0 ? String(Math.round((Number(form.discount) / price) * 10000) / 100) : '')
+        }
     }
 
     const handleJoinDateChange = (date) => {
@@ -218,8 +273,20 @@ export default function Members() {
     const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format' : ''
     const phoneError = form.phone && !phoneRegex.test(form.phone) ? 'Invalid phone format' : ''
 
-    const canProceedStep1 = form.name.trim() && isEmailOk && isPhoneOk
-    const canSavePlan = form.planId && form.joinDate
+    const isNonNegative = (v) => String(v ?? '') === '' || Number(v) >= 0
+    const today = new Date().toLocaleDateString('en-CA') // local YYYY-MM-DD
+    const ageError = isNonNegative(form.age) ? '' : 'Age cannot be negative'
+    const dobError = form.dob && form.dob > today ? 'Date of birth cannot be in the future' : ''
+    const planPrice = selectedPlan ? Number(selectedPlan.price) || 0 : null
+    const discountError = discountMode === 'percent'
+        ? (discountPct === '' || (Number(discountPct) >= 0 && Number(discountPct) <= 100) ? '' : 'Discount must be between 0% and 100%')
+        : (form.discount === '' || (Number(form.discount) >= 0 && (planPrice == null || Number(form.discount) <= planPrice))
+            ? ''
+            : planPrice == null ? 'Discount cannot be negative' : `Discount must be between 0 and ${formatCurrency(planPrice, currencySetting)}`)
+    const amountError = isNonNegative(form.amountPaid) ? '' : 'Amount cannot be negative'
+
+    const canProceedStep1 = form.name.trim() && isEmailOk && isPhoneOk && !ageError && !dobError
+    const canSavePlan = form.planId && form.joinDate && !discountError && !amountError
 
     // ── Save ──
     const handleSave = async () => {
@@ -235,10 +302,17 @@ export default function Members() {
             trainerId: form.trainerId || null
         }
 
+        const existing = state.members.find(m => m.id === form.id)
+
         if (mode === 'add') {
             if (!canProceedStep1 || !canSavePlan) return
             setProvisioning(true)
-            dispatch({ type: 'ADD_MEMBER', payload: { ...payload, id: generateUuid() } })
+            const id = generateUuid()
+            dispatch({
+                type: 'ADD_MEMBER',
+                payload: { ...payload, id },
+                payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid) : undefined,
+            })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({
                 email: payload.email,
@@ -255,11 +329,17 @@ export default function Members() {
             })
             return
         } else if (mode === 'edit') {
-            if (!canProceedStep1) return
-            dispatch({ type: 'UPDATE_MEMBER', payload })
+            if (!canProceedStep1 || discountError) return
+            // payments are only added via Add / Renew / Record Payment, never by editing the total
+            dispatch({ type: 'UPDATE_MEMBER', payload: { ...payload, amountPaid: existing?.amountPaid || 0 } })
         } else if (mode === 'renew') {
             if (!canSavePlan) return
-            dispatch({ type: 'UPDATE_MEMBER', payload })
+            const amount = payload.amountPaid
+            dispatch({
+                type: 'UPDATE_MEMBER',
+                payload: { ...payload, amountPaid: (existing?.amountPaid || 0) + amount },
+                payment: amount > 0 ? makePayment(payload.id, payload.name, amount) : undefined,
+            })
         }
         closeModal()
     }
@@ -268,8 +348,6 @@ export default function Members() {
         dispatch({ type: 'DELETE_MEMBER', payload: id })
         setDeleteConfirm(null)
     }
-
-    const selectedPlan = availablePlans.find(p => String(p.id) === String(form.planId)) || resolveMemberPlan(form, state.settings)
 
     return (
         <div className="animate-fade-in-up">
@@ -285,28 +363,16 @@ export default function Members() {
                 </div>
             </div>
 
-            <div className="members-toolbar card-flat" style={{ marginBottom: 'var(--space-6)' }}>
-                <div className="members-search">
-                    <Search size={16} />
-                    <input
-                        className="input"
-                        placeholder="Search by member, email, or trainer..."
-                        value={search}
-                        onChange={e => setSearch(e.target.value)}
-                        id="members-search"
-                    />
-                </div>
-                <div className="members-filters">
-                    {['all', 'active', 'expiring', 'expired'].map(f => (
-                        <button
-                            key={f}
-                            className={`btn btn-sm ${filter === f ? 'btn-primary' : 'btn-secondary'}`}
-                            onClick={() => setFilter(f)}
-                        >
-                            {f.charAt(0).toUpperCase() + f.slice(1)}
-                        </button>
-                    ))}
-                </div>
+            <div style={{ marginBottom: 'var(--space-6)' }}>
+                <ActionToolbar
+                    wrapped
+                    searchValue={search}
+                    onSearchChange={setSearch}
+                    searchPlaceholder="Search by member, email, or trainer..."
+                    filters={['all', 'active', 'expiring', 'expired'].map(f => ({ value: f, label: f.charAt(0).toUpperCase() + f.slice(1) }))}
+                    activeFilter={filter}
+                    onFilterChange={setFilter}
+                />
             </div>
 
             <div className="members-grid">
@@ -314,6 +380,7 @@ export default function Members() {
                     const days = daysUntil(member.expiryDate)
                     const effectiveStatus = computeMemberStatus(member.expiryDate, member.status)
                     const plan = resolveMemberPlan(member, state.settings)
+                    const pending = getMemberPendingAmount(member, state.payments, state.settings)
                     const assignedTrainer = member.trainerId
                         ? state.trainers.find(t => t.id === member.trainerId)
                         : null
@@ -349,6 +416,10 @@ export default function Members() {
                                     <span className="meta-label">Paid</span>
                                     <span className="meta-value font-mono">{formatCurrency(member.amountPaid || 0, currencySetting)}</span>
                                 </div>
+                                <div className="member-meta-item">
+                                    <span className="meta-label">Pending</span>
+                                    <span className={`meta-value font-mono ${pending > 0 ? 'text-danger' : ''}`}>{formatCurrency(pending, currencySetting)}</span>
+                                </div>
                             </div>
 
                             <div className="member-trainer-row">
@@ -381,6 +452,9 @@ export default function Members() {
                                         <RefreshCw size={14} /> Renew
                                     </button>
                                 )}
+                                <button className="btn btn-ghost btn-sm" onClick={() => openRecordPayment(member)} title="Record Payment">
+                                    <Wallet size={14} /> Record Payment
+                                </button>
                                 <button className="btn btn-ghost btn-sm" onClick={() => openEdit(member)} title="Edit">
                                     <Pencil size={14} /> Edit
                                 </button>
@@ -402,8 +476,8 @@ export default function Members() {
             }
 
             {/* ──── Modal ──── */}
-            <Modal isOpen={modalOpen} onClose={closeModal} title={config?.title(step)}>
-                <div className="crud-form">
+            <Modal isOpen={modalOpen} onClose={closeModal} title={config?.title(step)} className="member-form-modal">
+                <div className="ui-form">
                     {/* Step Indicator — for 'add' and 'edit' modes */}
                     {config?.showSteps && (
                         <div className="step-indicator">
@@ -435,40 +509,42 @@ export default function Members() {
                     {/* ─── Personal Details (add step 1, edit) ─── */}
                     {showStep1 && (
                         <>
-                            <div className="crud-row">
-                                <label className="crud-label">Full Name *</label>
+                            <div className="ui-form-field">
+                                <label className="ui-form-label">Full Name *</label>
                                 <input className="input" value={form.name} onChange={e => handleField('name', e.target.value)} placeholder="Arjun Mehta" />
                             </div>
-                            <div className="crud-row-2">
-                                <div className="crud-row" style={{ display: 'flex', flexDirection: 'column' }}>
-                                    <label className="crud-label">Email *</label>
+                            <div className="ui-form-grid ui-form-grid--2">
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Email *</label>
                                     <input className={`input ${emailError ? 'input-error' : ''}`} type="email" value={form.email} onChange={e => handleField('email', e.target.value)} placeholder="arjun@email.com" style={emailError ? { borderColor: 'var(--danger)' } : {}} />
-                                    {emailError && <span style={{ color: 'var(--danger)', fontSize: 11, marginTop: 4 }}>{emailError}</span>}
+                                    {emailError && <span className="ui-form-error">{emailError}</span>}
                                 </div>
-                                <div className="crud-row" style={{ display: 'flex', flexDirection: 'column' }}>
-                                    <label className="crud-label">Phone</label>
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Phone</label>
                                     <input className={`input ${phoneError ? 'input-error' : ''}`} value={form.phone} onChange={e => handleField('phone', e.target.value)} placeholder="+91 98765 43210" style={phoneError ? { borderColor: 'var(--danger)' } : {}} />
-                                    {phoneError && <span style={{ color: 'var(--danger)', fontSize: 11, marginTop: 4 }}>{phoneError}</span>}
+                                    {phoneError && <span className="ui-form-error">{phoneError}</span>}
                                 </div>
                             </div>
-                            <div className="crud-row-2">
-                                <div className="crud-row">
-                                    <label className="crud-label">Age</label>
-                                    <input className="input" type="number" value={form.age} onChange={e => handleField('age', e.target.value)} placeholder="28" />
+                            <div className="ui-form-grid ui-form-grid--2">
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Age</label>
+                                    <input className="input" type="number" min="0" value={form.age} onChange={e => handleField('age', e.target.value)} placeholder="28" style={ageError ? { borderColor: 'var(--danger)' } : {}} />
+                                    {ageError && <span className="ui-form-error">{ageError}</span>}
                                 </div>
-                                <div className="crud-row">
-                                    <label className="crud-label">Date of Birth</label>
-                                    <input className="input" type="date" value={form.dob} onChange={e => handleField('dob', e.target.value)} />
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Date of Birth</label>
+                                    <input className="input" type="date" max={today} value={form.dob} onChange={e => handleField('dob', e.target.value)} style={dobError ? { borderColor: 'var(--danger)' } : {}} />
+                                    {dobError && <span className="ui-form-error">{dobError}</span>}
                                 </div>
                             </div>
-                            <div className="crud-row">
-                                <label className="crud-label">Goal</label>
+                            <div className="ui-form-field">
+                                <label className="ui-form-label">Goal</label>
                                 <select className="input" value={form.goal} onChange={e => handleField('goal', e.target.value)}>
                                     {GOALS.map(g => <option key={g} value={g}>{g}</option>)}
                                 </select>
                             </div>
-                            <div className="crud-row">
-                                <label className="crud-label">Assign Trainer</label>
+                            <div className="ui-form-field">
+                                <label className="ui-form-label">Assign Trainer</label>
                                 <select className="input" value={form.trainerId || ''} onChange={e => handleField('trainerId', e.target.value || null)}>
                                     <option value="">— Unassigned —</option>
                                     {state.trainers.map(t => (
@@ -484,8 +560,8 @@ export default function Members() {
                     {/* ─── Plan Selection (add step 2, renew) ─── */}
                     {showStep2 && (
                         <>
-                            <div className="crud-row">
-                                <label className="crud-label">Select Plan Tier *</label>
+                            <div className="ui-form-field">
+                                <label className="ui-form-label">Select Plan Tier *</label>
                                 <div className="plan-grid">
                                     {availablePlans.map(plan => (
                                         <div
@@ -507,13 +583,13 @@ export default function Members() {
                                 </div>
                             </div>
 
-                            <div className="crud-row-2">
-                                <div className="crud-row">
-                                    <label className="crud-label">Joining Date *</label>
+                            <div className="ui-form-grid ui-form-grid--2">
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Joining Date *</label>
                                     <input className="input" type="date" value={form.joinDate} onChange={e => handleJoinDateChange(e.target.value)} />
                                 </div>
-                                <div className="crud-row">
-                                    <label className="crud-label">Expiry Date</label>
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Expiry Date</label>
                                     <input
                                         className="input"
                                         type="date"
@@ -525,17 +601,43 @@ export default function Members() {
                                 </div>
                             </div>
 
-                            <div className="crud-row-3">
-                                <div className="crud-row">
-                                    <label className="crud-label">Discount</label>
-                                    <input className="input" type="number" value={form.discount} onChange={e => handleDiscount(e.target.value)} placeholder="0" />
+                            <div className="ui-form-grid ui-form-grid--3">
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Discount</label>
+                                    <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+                                        <input
+                                            className="input"
+                                            type="number"
+                                            min="0"
+                                            max={discountMode === 'percent' ? 100 : planPrice ?? undefined}
+                                            value={discountMode === 'percent' ? discountPct : form.discount}
+                                            onChange={e => discountMode === 'percent' ? handleDiscountPct(e.target.value) : handleDiscount(e.target.value)}
+                                            disabled={discountMode === 'percent' && !planPrice}
+                                            placeholder="0"
+                                            style={{ flex: 1, minWidth: 0, ...(discountError ? { borderColor: 'var(--danger)' } : {}) }}
+                                        />
+                                        <select className="input" value={discountMode} onChange={e => handleDiscountMode(e.target.value)} style={{ width: 'auto' }} aria-label="Discount type">
+                                            <option value="amount">Amt</option>
+                                            <option value="percent">%</option>
+                                        </select>
+                                    </div>
+                                    {discountError && <span className="ui-form-error">{discountError}</span>}
                                 </div>
-                                <div className="crud-row">
-                                    <label className="crud-label">Amount Paid</label>
-                                    <input className="input" type="number" value={form.amountPaid} onChange={e => handleField('amountPaid', e.target.value)} />
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">{mode === 'edit' ? 'Total Paid' : 'Amount Paid'}</label>
+                                    <input
+                                        className="input"
+                                        type="number"
+                                        min="0"
+                                        value={form.amountPaid}
+                                        readOnly={mode === 'edit'}
+                                        onChange={e => mode !== 'edit' && handleField('amountPaid', e.target.value)}
+                                        style={mode === 'edit' ? { opacity: 0.7 } : amountError ? { borderColor: 'var(--danger)' } : undefined}
+                                    />
+                                    {amountError && <span className="ui-form-error">{amountError}</span>}
                                 </div>
-                                <div className="crud-row">
-                                    <label className="crud-label">Status (Auto)</label>
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Status (Auto)</label>
                                     <input
                                         className="input"
                                         value={computeMemberStatus(form.expiryDate, form.status)}
@@ -563,7 +665,7 @@ export default function Members() {
                                         </div>
                                     )}
                                     <div className="plan-summary-row" style={{ fontWeight: 800 }}>
-                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Number(form.amountPaid), currencySetting)}</strong>
+                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, (Number(selectedPlan.price) || 0) - (Number(form.discount) || 0)), currencySetting)}</strong>
                                     </div>
                                     {form.expiryDate && (
                                         <div className="plan-summary-row">
@@ -576,7 +678,7 @@ export default function Members() {
                     )}
 
                     {/* ─── Action Buttons ─── */}
-                    <div className="crud-actions">
+                    <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
                         {(mode === 'add' || mode === 'edit') && step === 2 && (
                             <button className="btn btn-ghost" onClick={() => setStep(1)}>← Back</button>
                         )}
@@ -594,7 +696,7 @@ export default function Members() {
                             </button>
                         )}
                         {mode === 'edit' && (
-                            <button className="btn btn-primary" onClick={handleSave} disabled={!canProceedStep1}>
+                            <button className="btn btn-primary" onClick={handleSave} disabled={!canProceedStep1 || !!discountError}>
                                 {config.saveLabel}
                             </button>
                         )}
@@ -613,7 +715,7 @@ export default function Members() {
                 onClose={() => setAssignTarget(null)}
                 title={assignTarget ? `Assign Trainer — ${assignTarget.name}` : 'Assign Trainer'}
             >
-                <div className="crud-form">
+                <div className="ui-form">
                     <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
                         Select a trainer to assign or modify for <strong style={{ color: 'var(--text-primary)' }}>{assignTarget?.name}</strong>.
                     </p>
@@ -665,10 +767,37 @@ export default function Members() {
                         )}
                     </div>
 
-                    <div className="crud-actions">
+                    <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
                         <button type="button" className="btn btn-secondary" onClick={() => setAssignTarget(null)}>Cancel</button>
                         <button type="button" className="btn btn-primary" onClick={handleSaveTrainerAssignment}>
                             Save Trainer
+                        </button>
+                    </div>
+                </div>
+            </Modal>
+
+            {/* Record Payment Modal */}
+            <Modal
+                isOpen={!!paymentTarget}
+                onClose={() => setPaymentTarget(null)}
+                title={paymentTarget ? `Record Payment — ${paymentTarget.name}` : 'Record Payment'}
+            >
+                <div className="ui-form">
+                    <div className="ui-form-field">
+                        <label className="ui-form-label">Amount *</label>
+                        <input
+                            className="input"
+                            type="number"
+                            min="1"
+                            value={paymentAmount}
+                            onChange={e => setPaymentAmount(e.target.value)}
+                            autoFocus
+                        />
+                    </div>
+                    <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
+                        <button type="button" className="btn btn-secondary" onClick={() => setPaymentTarget(null)}>Cancel</button>
+                        <button type="button" className="btn btn-primary" onClick={handleRecordPayment} disabled={!(Number(paymentAmount) > 0)}>
+                            Record Payment
                         </button>
                     </div>
                 </div>
@@ -686,7 +815,7 @@ export default function Members() {
                     const mailtoHref = `mailto:${encodeURIComponent(accountCreatedInfo.email)}?subject=${encodeURIComponent(`Your ${accountCreatedInfo.gymName} Forge Login Credentials`)}&body=${encodeURIComponent(credText)}`
 
                     return (
-                        <div className="crud-form">
+                        <div className="ui-form">
                             <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
                                 <strong style={{ color: 'var(--text-primary)' }}>{accountCreatedInfo.name}</strong> has been added and their Forge login account has been created with a temporary password.
                             </p>
@@ -716,7 +845,7 @@ export default function Members() {
                                 </div>
                             </div>
 
-                            <div className="crud-actions">
+                            <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
                                 <button
                                     type="button"
                                     className="btn btn-secondary btn-sm"
@@ -744,11 +873,11 @@ export default function Members() {
 
             {/* Delete Confirmation Modal */}
             <Modal isOpen={!!deleteConfirm} onClose={() => setDeleteConfirm(null)} title="Delete Member">
-                <div className="crud-form">
+                <div className="ui-form">
                     <p style={{ marginBottom: 'var(--space-4)', color: 'var(--text-secondary)' }}>
                         Are you sure you want to remove <strong style={{ color: 'var(--text-primary)' }}>{deleteConfirm?.name}</strong> from the members list? This action cannot be undone.
                     </p>
-                    <div className="crud-actions">
+                    <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
                         <button className="btn btn-secondary" onClick={() => setDeleteConfirm(null)}>Cancel</button>
                         <button className="btn btn-danger" onClick={() => handleDelete(deleteConfirm.id)}>Delete Member</button>
                     </div>

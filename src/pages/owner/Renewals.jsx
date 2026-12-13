@@ -138,7 +138,7 @@ export default function Renewals() {
                     onClick={() => setActiveTab('expiring')}
                     style={{ cursor: 'pointer', border: activeTab === 'expiring' ? '2px solid var(--warning)' : undefined }}
                 >
-                    <h3 style={{ color: 'var(--warning)', marginBottom: 'var(--space-2)' }}>Expiring Soon (30 days)</h3>
+                    <h3 style={{ color: 'var(--warning)', marginBottom: 'var(--space-2)' }}>Expiring Soon ({EXPIRING_WINDOW_DAYS} days)</h3>
                     <div className="font-mono" style={{ fontSize: 'var(--text-3xl)', fontWeight: 800 }}>{expiringSoon.length}</div>
                     <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{formatCurrency(totalExpiringAmount)} at risk</div>
                 </Card>

@@ -296,3 +296,23 @@
         grid-template-columns: 1fr;
     }
 }
+
+/* ─── Add / Edit / Renew modal: same size on every step; body scrolls, actions stay pinned ─── */
+.modal-content.member-form-modal {
+    max-width: 640px;
+    height: min(720px, 90vh);
+}
+
+.member-form-modal .ui-form {
+    min-height: 100%;
+}
+
+.member-form-modal .ui-form-actions {
+    position: sticky;
+    bottom: calc(-1 * var(--space-6));
+    margin-top: auto;
+    margin-bottom: calc(-1 * var(--space-6));
+    padding-bottom: var(--space-6);
+    background: var(--bg-card);
+    z-index: 1;
+}

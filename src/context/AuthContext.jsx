@@ -67,6 +67,7 @@ async function fetchProfileUser(authUser) {
         role: profile?.role || meta.role || 'member',
         gymName: profile?.gym_name || meta.gym_name || 'Forge Fitness Hub',
         avatar: profile?.avatar_url || null,
+        phone: meta.phone || '',
         mustResetPassword: Boolean(meta.must_reset_password),
         deletedAt: profile?.deleted_at || null,
         roleRecordCreated: profile?.role_record_created,
@@ -225,6 +226,11 @@ export function AuthProvider({ children }) {
             if (Object.keys(dbPatch).length > 0) {
                 const { error } = await supabase.from('profiles').update(dbPatch).eq('id', user.id)
                 if (error) console.error('Supabase updateProfile error:', error.message)
+            }
+            // phone has no profiles column; kept in the user's own auth metadata
+            if (patch.phone !== undefined) {
+                const { error } = await supabase.auth.updateUser({ data: { phone: patch.phone } })
+                if (error) console.error('Supabase update phone error:', error.message)
             }
         }
     }

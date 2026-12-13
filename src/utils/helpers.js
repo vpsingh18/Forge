@@ -318,3 +318,36 @@ export function resolveMemberPlan(member, settings) {
     }
     return null
 }
+
+/**
+ * Amount still owed for the member's current plan period: plan price − discount − payments in the period.
+ * A payment belongs to the period if made on/after joinDate, or up to EXPIRING_WINDOW_DAYS + 1 days before it
+ * (early renewals start the day after the old expiry but the payment is stamped on the renewal day).
+ */
+export function getMemberPendingAmount(member, payments, settings) {
+    const plan = resolveMemberPlan(member, settings)
+    if (!plan || !member.joinDate) return 0
+    const start = parseLocalDate(member.joinDate)
+    if (!start) return 0
+    start.setDate(start.getDate() - EXPIRING_WINDOW_DAYS - 1)
+    const paid = (payments || [])
+        .filter(p => p.memberId === member.id && p.paidAt && new Date(p.paidAt) >= start)
+        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
+    return Math.max(0, (Number(plan.price) || 0) - (Number(member.discount) || 0) - paid)
+}
+
+/* ── Per-user theme preference (trainer/member), stored in this browser only. '' = follow gym theme. ── */
+const themePrefKey = (userId) => `forge-theme-${userId}`
+
+export function getUserThemePref(userId) {
+    if (!userId) return ''
+    try { return localStorage.getItem(themePrefKey(userId)) || '' } catch { return '' }
+}
+
+export function setUserThemePref(userId, theme) {
+    if (!userId) return
+    try {
+        if (theme) localStorage.setItem(themePrefKey(userId), theme)
+        else localStorage.removeItem(themePrefKey(userId))
+    } catch { /* storage unavailable: preference just won't persist */ }
+}
