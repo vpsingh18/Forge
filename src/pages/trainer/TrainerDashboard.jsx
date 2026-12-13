@@ -94,6 +94,7 @@ export default function TrainerDashboard() {
             r => r.memberId === member.id && r.date === today
         )
         if (alreadyMarked) return
+        if (computeMemberStatus(member.expiryDate, member.status) === 'expired') return { blocked: 'expired' }
         dispatch({
             type: 'ADD_CLIENT_ATTENDANCE',
             payload: {

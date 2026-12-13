@@ -1,5 +1,5 @@
-// Lightweight pure-JS QR Code SVG generator (Version 2, 25x25, Error Correction Level L, Byte Mode)
-// Encodes up to 32 bytes (plenty for member IDs like "member-1") and is scannable by jsqr.
+// Lightweight pure-JS QR Code SVG generator (Version 3, 29x29, Error Correction Level L, Byte Mode)
+// Encodes up to 53 bytes (enough for 36-char member UUIDs) and is scannable by jsqr.
 
 const GF_EXP = new Uint8Array(512)
 const GF_LOG = new Uint8Array(256)
@@ -48,8 +48,8 @@ function rsEncode(data, ecCount) {
 }
 
 function encodeQR(text) {
-    const bytes = new TextEncoder().encode(text.slice(0, 32))
-    // Version 2-L: 34 data codewords, 10 EC codewords
+    const bytes = new TextEncoder().encode(text.slice(0, 53))
+    // Version 3-L: 55 data codewords, 15 EC codewords
     const bits = []
     const pushBits = (val, len) => {
         for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1)
@@ -57,27 +57,27 @@ function encodeQR(text) {
     pushBits(0b0100, 4) // Byte mode
     pushBits(bytes.length, 8)
     for (const b of bytes) pushBits(b, 8)
-    pushBits(0, Math.min(4, 34 * 8 - bits.length))
+    pushBits(0, Math.min(4, 55 * 8 - bits.length))
     while (bits.length % 8 !== 0) bits.push(0)
     const padBytes = [0xec, 0x11]
     let padIdx = 0
-    while (bits.length < 34 * 8) {
+    while (bits.length < 55 * 8) {
         pushBits(padBytes[padIdx % 2], 8)
         padIdx++
     }
 
-    const data = new Uint8Array(34)
-    for (let i = 0; i < 34; i++) {
+    const data = new Uint8Array(55)
+    for (let i = 0; i < 55; i++) {
         let byte = 0
         for (let b = 0; b < 8; b++) byte = (byte << 1) | bits[i * 8 + b]
         data[i] = byte
     }
-    const ec = rsEncode(data, 10)
-    const full = new Uint8Array(44)
+    const ec = rsEncode(data, 15)
+    const full = new Uint8Array(70)
     full.set(data)
-    full.set(ec, 34)
+    full.set(ec, 55)
 
-    const size = 25
+    const size = 29
     const grid = Array.from({ length: size }, () => new Array(size).fill(null))
     const reserved = Array.from({ length: size }, () => new Array(size).fill(false))
 
@@ -102,11 +102,11 @@ function encodeQR(text) {
     placeFinder(0, size - 7)
     placeFinder(size - 7, 0)
 
-    // Alignment pattern at (18, 18) for Version 2
+    // Alignment pattern at (22, 22) for Version 3
     for (let r = -2; r <= 2; r++) {
         for (let c = -2; c <= 2; c++) {
             const on = Math.abs(r) === 2 || Math.abs(c) === 2 || (r === 0 && c === 0)
-            setMod(18 + r, 18 + c, on)
+            setMod(22 + r, 22 + c, on)
         }
     }
 

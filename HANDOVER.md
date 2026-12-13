@@ -143,3 +143,22 @@ Branch: `trainer-t2-double-booking` (created from `forgev1.1_ui-polish`). Source
 - **Owner Schedule** can still confirm a clashing pending request.
 - **Past time slots for today** can still be booked (T7).
 - **Client cards in step 1 of the booking pop-up** are clickable `div`s and can't be selected with the keyboard.
+
+## 8. Trainer QA — T3 expired members can check in (2026-12-13)
+
+Branch: `trainer-t3-expired-checkin` (created from `trainer-t2-double-booking`). Source: `Forge QA task list.xlsx`, row T3.
+
+### Done
+- **Expired check-in blocked** (`TrainerDashboard.jsx` `handleMarkClientAttendance`): if `computeMemberStatus` says `expired`, nothing is recorded and the handler returns `{ blocked: 'expired' }`. "Expiring" members (0–7 days left, including expiry today) still check in.
+- **Reason shown on the scan screen** (`AttendanceModal.jsx`): "<name> — Membership expired on <date>. Not checked in. Ask them to renew at the front desk."
+- **Member QR fixed** (`QRCode.jsx`): it cut values to 32 characters, so 36-char member UUIDs never matched and every real scan showed "Unknown QR Code". The encoder now uses QR Version 3-L (29×29, up to 53 bytes).
+
+### Verification
+- QR encode → jsQR decode: all live member IDs, 200 random UUIDs, a 53-char value and the demo `member-1` round-trip exactly.
+- Playwright with Chrome's fake camera fed each member's QR, as the trainer on the live project: expired member blocked twice (0 rows in DB), expiry-today member checked in, active member checked in, unknown QR rejected, "Marked today" list persists after reload, no DB/page errors. Expiry dates used for the test were restored.
+- Test attendance rows left for Surabhi and Arun on 2026-12-13.
+
+### Pending — check when working on those modules
+- **Repeat scan** still shows "Attendance Marked ✓" with nothing new recorded (T4). The handler can return the outcome the same way T3 does.
+- The block is client-side only; the DB/RLS still accepts attendance for an expired member.
+- New QR not yet tried with a physical phone camera.

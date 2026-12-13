@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { Camera, CameraOff, Clock, CheckCircle2, PartyPopper } from 'lucide-react'
 import jsQR from 'jsqr'
 import Modal from '../../components/Modal'
-import { todayISO } from '../../utils/helpers'
+import { todayISO, formatDate } from '../../utils/helpers'
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
@@ -107,8 +107,10 @@ export default function AttendanceModal({
         const searchList = allMembers?.length ? allMembers : ptClients
         const member = searchList.find(c => c.id === data)
         if (member) {
-            onMarkClientAttendance(member)
-            setScanResult({ success: true, name: member.name })
+            const outcome = onMarkClientAttendance(member)
+            setScanResult(outcome?.blocked === 'expired'
+                ? { success: false, expired: true, name: member.name, expiryDate: member.expiryDate }
+                : { success: true, name: member.name })
         } else {
             setScanResult({ success: false, name: data })
         }
@@ -244,6 +246,14 @@ export default function AttendanceModal({
                                             <CheckCircle2 size={44} color="#22c55e" />
                                             <p style={{ fontWeight: 800, color: '#22c55e', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
                                             <p style={{ fontSize: 11, color: '#22c55e' }}>Attendance Marked ✓</p>
+                                        </>
+                                    ) : scanResult.expired ? (
+                                        <>
+                                            <CameraOff size={44} color="#ef4444" />
+                                            <p style={{ fontWeight: 800, color: '#ef4444', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
+                                            <p style={{ fontSize: 11, color: '#ef4444', textAlign: 'center', padding: '0 var(--space-4)' }}>
+                                                Membership expired on {formatDate(scanResult.expiryDate)}. Not checked in. Ask them to renew at the front desk.
+                                            </p>
                                         </>
                                     ) : (
                                         <>
