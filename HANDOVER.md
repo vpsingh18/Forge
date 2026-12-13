@@ -175,3 +175,18 @@ Branch: `trainer-t4-repeat-scan` (created from `trainer-t3-expired-checkin`). So
 - Fake-camera QR scans as the trainer on the live project: already-marked member scanned twice → "Already checked in today at 01:00 pm" both times; new member → "Attendance Marked ✓" then "Already checked in today at 02:19 pm"; one DB row per member for the day; list unchanged after reload; no errors. `npm run build` passes, lint clean on changed files.
 - Test attendance row left for Akki on 2026-12-13.
 - The `error` path was not exercised in the app (needs a trainer account with no trainer record).
+
+## 10. Trainer QA — T5 attendance calendar wrong (2026-12-13)
+
+Branch: `Trainer_enhancements` (created from `origin/main`; all trainer work now goes here). Source: `Forge QA task list.xlsx`, row T5.
+
+### Done
+- **My Attendance calendar** (`TrainerDashboard.jsx`): replaced the fixed 28-day grid with the current month's real day count and Monday-first leading blanks, matching `MiniCalendar` in `SessionBookingModal.jsx`.
+
+### Verification
+- Assert check of blanks/day count for Dec 2026, Feb 2026, Feb 2024 (leap) and Jun 2026. `npm run build` passes; lint clean apart from the existing `AppContext.jsx` error.
+- Demo-mode browser check: December 2026 shows one blank, then 1–31 with the 1st under Tuesday. Highlighting an attended day was not seen in the browser (the code for it is unchanged).
+
+### Pending
+- **QA sheet status**: `Forge QA task list.xlsx` still says "To do" for T5; update it by hand.
+- **M8 (member calendar)** needs the same fix in `src/pages/member/MemberDashboard.jsx`, switched to a Monday start to match the trainer calendar. Do it on a member branch, not `Trainer_enhancements`.
