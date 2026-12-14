@@ -71,8 +71,8 @@ export function timeToMinutes(time) {
     return h * 60 + Number(m[2])
 }
 
-// The trainer's sessions on that date whose time overlaps [timeFrom, timeTo); Cancelled never blocks
-export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo, excludeId }, blockingStatuses = ['Pending', 'Confirmed']) {
+// The trainer's sessions on that date whose time overlaps [timeFrom, timeTo); Cancelled and No-show never block
+export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo, excludeId }, blockingStatuses = ['Pending', 'Confirmed', 'Completed']) {
     const start = timeToMinutes(timeFrom)
     if (start == null) return []
     const end = timeToMinutes(timeTo) ?? start + 60 // shortcut: a session without an end time counts as 60 min

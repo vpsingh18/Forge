@@ -361,7 +361,7 @@ export default function TrainerDashboard() {
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                 {pendingSessions.slice(0, 4).map(s => {
                                     // Confirming must not double-book against an already confirmed session
-                                    const clash = findSessionClashes(state.sessions, { ...s, excludeId: s.id }, ['Confirmed'])[0]
+                                    const clash = findSessionClashes(state.sessions, { ...s, excludeId: s.id }, ['Confirmed', 'Completed'])[0]
                                     return (
                                     <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)' }}>

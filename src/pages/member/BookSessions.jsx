@@ -1,43 +1,19 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { findCurrentMember, generateUuid, todayISO, sessionDisplay, sortSessionsNewestFirst } from '../../utils/helpers'
+import { findCurrentMember, todayISO, sessionDisplay, sortSessionsNewestFirst } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
+import { PageHeader, Card, EmptyState } from '../../components/ui'
 import Modal from '../../components/Modal'
 import QRCode from '../../components/QRCode'
-import { CalendarDays, Clock, XCircle, Plus, QrCode } from 'lucide-react'
+import { CalendarDays, Clock, XCircle, QrCode } from 'lucide-react'
 
-const TIME_SLOTS = [
-    { from: '07:00 AM', to: '08:00 AM' },
-    { from: '08:30 AM', to: '09:30 AM' },
-    { from: '10:00 AM', to: '11:00 AM' },
-    { from: '05:00 PM', to: '06:00 PM' },
-    { from: '06:30 PM', to: '07:30 PM' },
-    { from: '08:00 PM', to: '09:00 PM' },
-]
-
-// "17:05" (time input) -> "05:05 PM", the format the fixed slots use
-function to12(t) {
-    const [h, m] = t.split(':').map(Number)
-    return `${String(h % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
-}
-
+// Members only view their sessions here; trainers book them (Trainer dashboard → Book Session)
 export default function BookSessions() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
     const memberData = findCurrentMember(state.members, user)
-    const defaultTrainer = state.trainers.find(t => t.id === memberData?.trainerId) || state.trainers[0]
-
-    const [isModalOpen, setIsModalOpen] = useState(false)
-    const [selectedTrainerId, setTrainerId] = useState('')
-    const trainerId = selectedTrainerId || defaultTrainer?.id || ''
-    const [date, setDate] = useState(() => new Date(Date.now() + 86400000).toISOString().split('T')[0])
-    const [slotIndex, setSlotIndex] = useState(0) // -1 = custom time
-    const [customFrom, setCustomFrom] = useState('')
-    const [customTo, setCustomTo] = useState('')
-    const customInvalid = slotIndex === -1 && (!customFrom || !customTo || customTo <= customFrom)
-    const [notes, setNotes] = useState('')
+    const myTrainer = state.trainers.find(t => t.id === memberData?.trainerId)
 
     const [tab, setTab] = useState('upcoming')
     const [qrSession, setQrSession] = useState(null)
@@ -55,30 +31,6 @@ export default function BookSessions() {
         return g
     }, [myBookings])
 
-    const handleBook = (e) => {
-        e.preventDefault()
-        if (!date || !trainerId || customInvalid) return
-        const slot = slotIndex === -1
-            ? { from: to12(customFrom), to: to12(customTo) }
-            : TIME_SLOTS[slotIndex] || TIME_SLOTS[0]
-        dispatch({
-            type: 'ADD_SESSION',
-            payload: {
-                id: generateUuid(),
-                trainerId,
-                memberId: memberData?.id,
-                clientName: memberData?.name || user?.name || 'Member',
-                date,
-                timeFrom: slot.from,
-                timeTo: slot.to,
-                notes: notes.trim() || '1-on-1 PT Session',
-                status: 'Pending',
-            }
-        })
-        setNotes('')
-        setIsModalOpen(false)
-    }
-
     const handleCancel = (id) => {
         dispatch({ type: 'CANCEL_SESSION', payload: id })
     }
@@ -88,12 +40,7 @@ export default function BookSessions() {
             <PageHeader
                 title="PT"
                 accentTitle="Sessions"
-                subtitle="Book 1-on-1 personal training and see your session history."
-                actions={
-                    <button className="btn btn-primary btn-sm" onClick={() => setIsModalOpen(true)}>
-                        <Plus size={15} /> Book Session
-                    </button>
-                }
+                subtitle="Your 1-on-1 personal training sessions, booked by your trainer."
             />
 
             {myBookings.length === 0 ? (
@@ -101,13 +48,10 @@ export default function BookSessions() {
                     <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--bg-input)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', marginBottom: 'var(--space-5)' }}>
                         <CalendarDays size={32} />
                     </div>
-                    <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>Request a Session</h3>
-                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', maxWidth: 320, marginBottom: 'var(--space-6)', lineHeight: 1.5 }}>
-                        Select a date and time to work on your fitness goals with {defaultTrainer?.name || 'a dedicated trainer'}.
+                    <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>No PT sessions yet</h3>
+                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', maxWidth: 320, lineHeight: 1.5 }}>
+                        {myTrainer ? `${myTrainer.name} will book your sessions. They'll show up here.` : 'Once a trainer is assigned to you, the sessions they book will show up here.'}
                     </p>
-                    <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
-                        Pick Date & Time
-                    </button>
                 </Card>
             ) : (
                 <>
@@ -173,79 +117,6 @@ export default function BookSessions() {
                 )}
             </Modal>
 
-            <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Book PT Session">
-                <form className="ui-form" onSubmit={handleBook}>
-                    <FormField label="Trainer">
-                        <Select value={trainerId} onChange={e => setTrainerId(e.target.value)}>
-                            {state.trainers.map(t => (
-                                <option key={t.id} value={t.id}>{t.name} · {t.specialization}</option>
-                            ))}
-                        </Select>
-                    </FormField>
-
-                    <FormField label="Date">
-                        <input
-                            className="input font-mono"
-                            type="date"
-                            value={date}
-                            min={new Date().toISOString().split('T')[0]}
-                            onChange={e => setDate(e.target.value)}
-                            required
-                        />
-                    </FormField>
-
-                    <FormField label="Time Slot">
-                        <FormGrid cols={2} style={{ gap: 'var(--space-2)' }}>
-                            {TIME_SLOTS.map((slot, idx) => (
-                                <button
-                                    key={slot.from}
-                                    type="button"
-                                    className={`btn btn-sm ${slotIndex === idx ? 'btn-primary' : 'btn-secondary'}`}
-                                    onClick={() => setSlotIndex(idx)}
-                                    style={{ justifyContent: 'center' }}
-                                >
-                                    {slot.from} - {slot.to}
-                                </button>
-                            ))}
-                            <button
-                                type="button"
-                                className={`btn btn-sm ${slotIndex === -1 ? 'btn-primary' : 'btn-secondary'}`}
-                                onClick={() => setSlotIndex(-1)}
-                                style={{ justifyContent: 'center', gridColumn: '1 / -1' }}
-                            >
-                                Custom time
-                            </button>
-                        </FormGrid>
-                        {slotIndex === -1 && (
-                            <FormGrid cols={2} style={{ marginTop: 'var(--space-2)' }}>
-                                <FormField label="From">
-                                    <input className="input font-mono" type="time" value={customFrom} onChange={e => setCustomFrom(e.target.value)} required />
-                                </FormField>
-                                <FormField label="To">
-                                    <input className="input font-mono" type="time" value={customTo} onChange={e => setCustomTo(e.target.value)} required />
-                                </FormField>
-                            </FormGrid>
-                        )}
-                        {slotIndex === -1 && customFrom && customTo && customTo <= customFrom && (
-                            <span className="ui-form-error">End time must be after the start time.</span>
-                        )}
-                    </FormField>
-
-                    <FormField label="Session Focus / Notes">
-                        <input
-                            className="input"
-                            placeholder="e.g. Upper body hypertrophy, form check..."
-                            value={notes}
-                            onChange={e => setNotes(e.target.value)}
-                        />
-                    </FormField>
-
-                    <FormActions>
-                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setIsModalOpen(false)}>Cancel</button>
-                        <button type="submit" className="btn btn-primary btn-sm" disabled={customInvalid} style={{ opacity: customInvalid ? 0.4 : 1 }}>Confirm Request</button>
-                    </FormActions>
-                </form>
-            </Modal>
         </PageContainer>
     )
 }
