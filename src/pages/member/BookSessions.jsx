@@ -1,11 +1,12 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { findCurrentMember, generateUuid } from '../../utils/helpers'
+import { findCurrentMember, generateUuid, todayISO, sessionDisplay, sortSessionsNewestFirst } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, FormField, FormGrid, FormActions, Select } from '../../components/ui'
+import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
-import { CalendarDays, Clock, XCircle, Plus } from 'lucide-react'
+import QRCode from '../../components/QRCode'
+import { CalendarDays, Clock, XCircle, Plus, QrCode } from 'lucide-react'
 
 const TIME_SLOTS = [
     { from: '07:00 AM', to: '08:00 AM' },
@@ -29,11 +30,21 @@ export default function BookSessions() {
     const [slotIndex, setSlotIndex] = useState(0)
     const [notes, setNotes] = useState('')
 
+    const [tab, setTab] = useState('upcoming')
+    const [qrSession, setQrSession] = useState(null)
+
     const myBookings = useMemo(() => {
         return (state.sessions || [])
-            .filter(s => s.status !== 'Cancelled' && (s.memberId === memberData?.id || s.clientName === memberData?.name))
-            .sort((a, b) => new Date(a.date) - new Date(b.date))
+            .filter(s => s.memberId === memberData?.id || s.clientName === memberData?.name)
     }, [state.sessions, memberData])
+
+    const groups = useMemo(() => {
+        const today = todayISO()
+        const g = { upcoming: [], history: [], cancelled: [] }
+        sortSessionsNewestFirst(myBookings).forEach(s => g[sessionDisplay(s, today).group].push(s))
+        g.upcoming.reverse() // soonest first
+        return g
+    }, [myBookings])
 
     const handleBook = (e) => {
         e.preventDefault()
@@ -62,11 +73,11 @@ export default function BookSessions() {
     }
 
     return (
-        <PageContainer>
+        <PageContainer variant="fullHeight">
             <PageHeader
-                title="Book"
-                accentTitle="PT Session"
-                subtitle="Reserve a 1-on-1 personal training session with your assigned trainer."
+                title="PT"
+                accentTitle="Sessions"
+                subtitle="Book 1-on-1 personal training and see your session history."
                 actions={
                     <button className="btn btn-primary btn-sm" onClick={() => setIsModalOpen(true)}>
                         <Plus size={15} /> Book Session
@@ -74,21 +85,45 @@ export default function BookSessions() {
                 }
             />
 
-            {myBookings.length > 0 && (
-                <div>
-                    <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, marginBottom: 'var(--space-3)', letterSpacing: '0.05em', color: 'var(--text-secondary)' }}>
-                        Your Upcoming Sessions ({myBookings.length})
-                    </h3>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                        {myBookings.map((b) => {
+            {myBookings.length === 0 ? (
+                <Card style={{ padding: 'var(--space-10)', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--bg-input)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', marginBottom: 'var(--space-5)' }}>
+                        <CalendarDays size={32} />
+                    </div>
+                    <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>Request a Session</h3>
+                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', maxWidth: 320, marginBottom: 'var(--space-6)', lineHeight: 1.5 }}>
+                        Select a date and time to work on your fitness goals with {defaultTrainer?.name || 'a dedicated trainer'}.
+                    </p>
+                    <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
+                        Pick Date & Time
+                    </button>
+                </Card>
+            ) : (
+                <>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0 }}>
+                        {[['upcoming', 'Upcoming'], ['history', 'History'], ['cancelled', 'Cancelled']].map(([key, label]) => (
+                            <button key={key} className={`btn btn-sm ${tab === key ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab(key)}>
+                                {label} ({groups[key].length})
+                            </button>
+                        ))}
+                    </div>
+
+                    <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', paddingRight: 4 }}>
+                        {groups[tab].length === 0 && (
+                            <EmptyState variant="plain" compact description={{ upcoming: 'No upcoming sessions.', history: 'No past sessions yet.', cancelled: 'No cancelled sessions.' }[tab]} />
+                        )}
+                        {groups[tab].map((b) => {
                             const trainer = state.trainers.find(t => t.id === b.trainerId)
+                            const display = sessionDisplay(b)
+                            const showQr = tab === 'upcoming' && b.status === 'Confirmed' && !b.checkIn
                             return (
                                 <Card
                                     key={b.id}
                                     padding="compact"
                                     accentPosition="left"
-                                    accentColor={b.status === 'Confirmed' ? 'var(--success)' : 'var(--warning)'}
-                                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}
+                                    accentColor={`var(--${{ 'tag-success': 'success', 'tag-warning': 'warning', 'tag-danger': 'danger' }[display.tag] || 'border'})`}
+                                    onClick={showQr ? () => setQrSession(b) : undefined}
+                                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)', flexShrink: 0, cursor: showQr ? 'pointer' : undefined }}
                                 >
                                     <div>
                                         <h4 style={{ fontWeight: 700, fontSize: 'var(--text-base)', marginBottom: 6 }}>Session with {trainer?.name || 'Trainer'}</h4>
@@ -97,32 +132,35 @@ export default function BookSessions() {
                                             <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Clock size={14} /> {b.timeFrom} - {b.timeTo}</span>
                                         </div>
                                         {b.notes && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 6 }}>{b.notes}</p>}
+                                        {b.checkIn && <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 6 }}>In {b.checkIn}{b.checkOut ? ` · Out ${b.checkOut}` : ''}</p>}
+                                        {showQr && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--accent)', marginTop: 6, display: 'flex', alignItems: 'center', gap: 4 }}><QrCode size={13} /> Tap to show check-in QR</p>}
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                        <span className={`tag ${b.status === 'Confirmed' ? 'tag-success' : 'tag-warning'}`}>{b.status}</span>
-                                        <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => handleCancel(b.id)} title="Cancel session">
-                                            <XCircle size={15} /> Cancel
-                                        </button>
+                                        <span className={`tag ${display.tag}`}>{display.label}</span>
+                                        {tab === 'upcoming' && !b.checkIn && (
+                                            <button className="btn btn-ghost btn-sm btn-danger-text" onClick={(e) => { e.stopPropagation(); handleCancel(b.id) }} title="Cancel session">
+                                                <XCircle size={15} /> Cancel
+                                            </button>
+                                        )}
                                     </div>
                                 </Card>
                             )
                         })}
                     </div>
-                </div>
+                </>
             )}
 
-            <Card style={{ padding: 'var(--space-10)', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--bg-input)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', marginBottom: 'var(--space-5)' }}>
-                    <CalendarDays size={32} />
-                </div>
-                <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>Request a Session</h3>
-                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', maxWidth: 320, marginBottom: 'var(--space-6)', lineHeight: 1.5 }}>
-                    Select a date and time to work on your fitness goals with {defaultTrainer?.name || 'a dedicated trainer'}.
-                </p>
-                <button className="btn btn-primary" onClick={() => setIsModalOpen(true)}>
-                    Pick Date & Time
-                </button>
-            </Card>
+            <Modal isOpen={!!qrSession} onClose={() => setQrSession(null)} title="Session Check-in">
+                {qrSession && (
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-3)', textAlign: 'center' }}>
+                        <QRCode value={`session:${qrSession.id}`} size={200} />
+                        <p style={{ fontWeight: 700 }}>{qrSession.date} · {qrSession.timeFrom} - {qrSession.timeTo}</p>
+                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', maxWidth: 280 }}>
+                            Show this to your trainer at the start of the session. One scan checks you in for the session and the gym.
+                        </p>
+                    </div>
+                )}
+            </Modal>
 
             <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title="Book PT Session">
                 <form className="ui-form" onSubmit={handleBook}>

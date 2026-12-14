@@ -315,9 +315,18 @@ create table if not exists public.sessions (
     time_from text not null,
     time_to text,
     notes text,
-    status text not null default 'Pending' check (status in ('Pending', 'Confirmed', 'Cancelled')),
+    status text not null default 'Pending' check (status in ('Pending', 'Confirmed', 'Cancelled', 'Completed', 'No-show')),
+    check_in text,
+    check_out text,
     created_at timestamptz not null default now()
 );
+
+-- Trainer T6: session attendance (Completed / No-show, check-in and check-out times)
+alter table public.sessions add column if not exists check_in text;
+alter table public.sessions add column if not exists check_out text;
+alter table public.sessions drop constraint if exists sessions_status_check;
+alter table public.sessions add constraint sessions_status_check
+    check (status in ('Pending', 'Confirmed', 'Cancelled', 'Completed', 'No-show'));
 
 create index if not exists idx_sessions_date on public.sessions(date);
 create index if not exists idx_sessions_member on public.sessions(member_id);

@@ -57,7 +57,7 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/member/diet', icon: UtensilsCrossed, label: 'Diet Plan' },
             { path: '/member/attendance', icon: CalendarCheck, label: 'Attendance' },
             { path: '/member/progress', icon: TrendingUp, label: 'Progress' },
-            { path: '/member/book', icon: CalendarDays, label: 'Book' },
+            { path: '/member/book', icon: CalendarDays, label: 'PT Sessions' },
             { path: '/member/leaderboard', icon: Trophy, label: 'Leaderboard', badgeText: 'LIVE', badgeType: 'danger' },
             { path: '/member/challenges', icon: Flame, label: 'Challenges' },
             { path: '/member/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },

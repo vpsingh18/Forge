@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, findSessionClashes } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, findSessionClashes, sessionDisplay } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
@@ -103,6 +103,28 @@ export default function TrainerDashboard() {
                 date: today, time: nowTime(), markedBy: trainerData.id,
             }
         })
+    }
+
+    // One check-in for a PT session: marks the session Attended and records the client's gym attendance
+    function handleSessionCheckIn(sessionId) {
+        const session = (state.sessions || []).find(s => s.id === sessionId)
+        if (!session || session.trainerId !== trainerData?.id) return { blocked: 'notMine' }
+        const name = session.clientName
+        if (session.date !== today) return { blocked: 'notToday', name, date: session.date }
+        if (session.checkIn) return { blocked: 'already', name, time: session.checkIn }
+        if (session.status !== 'Confirmed') return { blocked: 'notConfirmed', name, status: session.status }
+        const member = state.members.find(m => m.id === session.memberId)
+        if (member) {
+            const gym = handleMarkClientAttendance(member)
+            if (gym?.blocked === 'expired') return { blocked: 'expired', name, expiryDate: member.expiryDate }
+        }
+        dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: session.id, status: 'Completed', checkIn: nowTime() } })
+        return { name }
+    }
+
+    function handleSessionButtonCheckIn(sessionId) {
+        const r = handleSessionCheckIn(sessionId)
+        if (r.blocked === 'expired') window.alert(`${r.name}'s membership has expired. Session not checked in.`)
     }
 
     // PT clients first; sort is stable so existing order holds within each group
@@ -283,13 +305,29 @@ export default function TrainerDashboard() {
                         headerActions={<button className="btn btn-ghost btn-sm" onClick={() => setSessionModal(true)}>+ Book</button>}
                     >
                         {todaysSessions.length > 0 ? todaysSessions.map(s => (
-                            <div key={s.id} className="td-session-card" style={{ borderLeft: `3px solid ${s.status === 'Confirmed' ? 'var(--success)' : 'var(--warning)'}` }}>
+                            <div key={s.id} className="td-session-card" style={{ borderLeft: `3px solid ${s.status === 'Pending' ? 'var(--warning)' : s.status === 'No-show' ? 'var(--danger)' : 'var(--success)'}` }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent)' }}>TODAY · {fmt12(s.timeFrom)} – {fmt12(s.timeTo)}</span>
-                                    <span className={`tag ${s.status === 'Confirmed' ? 'tag-success' : 'tag-warning'}`} style={{ fontSize: 9 }}>■ {s.status}</span>
+                                    <span className={`tag ${sessionDisplay(s, today).tag}`} style={{ fontSize: 9 }}>■ {sessionDisplay(s, today).label}</span>
                                 </div>
                                 <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)', marginTop: 4 }}>{s.clientName}</p>
                                 {s.notes && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{s.notes}</p>}
+                                {s.checkIn && (
+                                    <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>
+                                        In {s.checkIn}{s.checkOut ? ` · Out ${s.checkOut}` : ''}
+                                    </p>
+                                )}
+                                {s.status === 'Confirmed' && !s.checkIn && (
+                                    <div className="td-session-actions">
+                                        <button className="btn btn-primary btn-sm" onClick={() => handleSessionButtonCheckIn(s.id)}>Check in</button>
+                                        <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
+                                    </div>
+                                )}
+                                {s.checkIn && !s.checkOut && (
+                                    <div className="td-session-actions">
+                                        <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, checkOut: nowTime() } })}>Check out</button>
+                                    </div>
+                                )}
                             </div>
                         )) : (
                             <EmptyState
@@ -387,6 +425,7 @@ export default function TrainerDashboard() {
                 onClockIn={handleClockIn}
                 onClockOut={handleClockOut}
                 onMarkClientAttendance={handleMarkClientAttendance}
+                onSessionCheckIn={handleSessionCheckIn}
                 clientAttendance={state.clientAttendance || []}
             />
         </PageContainer>

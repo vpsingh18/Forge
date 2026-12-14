@@ -85,6 +85,22 @@ export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo
     })
 }
 
+// How a PT session reads to people: tab group, label and tag colour
+export function sessionDisplay(session, today = todayISO()) {
+    const { status, date } = session
+    if (status === 'Cancelled') return { group: 'cancelled', label: 'Cancelled', tag: 'tag-danger' }
+    if (status === 'Completed') return { group: 'history', label: 'Attended', tag: 'tag-success' }
+    if (status === 'No-show') return { group: 'history', label: 'No-show', tag: 'tag-danger' }
+    if (date < today) return { group: 'history', label: status === 'Confirmed' ? 'Not marked' : 'Not confirmed', tag: 'tag-info' }
+    return { group: 'upcoming', label: status, tag: status === 'Confirmed' ? 'tag-success' : 'tag-warning' }
+}
+
+// Newest first: date, then start time
+export function sortSessionsNewestFirst(sessions) {
+    return [...sessions].sort((a, b) =>
+        b.date.localeCompare(a.date) || (timeToMinutes(b.timeFrom) ?? 0) - (timeToMinutes(a.timeFrom) ?? 0))
+}
+
 export function formatDate(dateString) {
     const d = parseLocalDate(dateString) || new Date(dateString)
     if (Number.isNaN(d.getTime())) return '—'

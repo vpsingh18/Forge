@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { useSearchParams, useNavigate } from 'react-router-dom'
-import { Save, Pencil, ChevronDown, ChevronUp, CheckCircle2, Calendar, MessageSquare } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Save, Pencil, ChevronDown, ChevronUp, CheckCircle2, Calendar, CalendarDays, Clock } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getStatusTag, findCurrentTrainer, computeMemberStatus } from '../../utils/helpers'
+import { getStatusTag, findCurrentTrainer, computeMemberStatus, sessionDisplay, sortSessionsNewestFirst } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions, ActionToolbar } from '../../components/ui'
 import Badge from '../../components/Badge'
@@ -12,7 +12,6 @@ import Modal from '../../components/Modal'
 export default function Clients() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
-    const navigate = useNavigate()
     const [searchParams, setSearchParams] = useSearchParams()
     const search = searchParams.get('q') || ''
     const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
@@ -40,6 +39,10 @@ export default function Clients() {
     const [selectedProgId, setSelectedProgId] = useState(null)
     const [expandedProgId, setExpandedProgId] = useState(null)
     const [assignSaved, setAssignSaved] = useState(false)
+    const [historyClient, setHistoryClient] = useState(null)
+    const clientSessions = historyClient
+        ? sortSessionsNewestFirst((state.sessions || []).filter(s => s.memberId === historyClient.id))
+        : []
 
     function openEdit(client) {
         setEditingClient(client)
@@ -220,18 +223,20 @@ export default function Clients() {
                                     {client.badges.map(b => <Badge key={b} badgeId={b} size="sm" />)}
                                 </div>
 
-                                <FormActions style={{ marginTop: 'auto', paddingTop: 'var(--space-3)', flexWrap: 'wrap' }}>
-                                    <button className="btn btn-ghost btn-sm" onClick={() => navigate(`/trainer/messages?clientId=${encodeURIComponent(client.id)}`)} title="Message client">
-                                        <MessageSquare size={13} /> Chat
-                                    </button>
-                                    <button className="btn btn-secondary btn-sm" onClick={() => openEdit(client)}>
+                                <div style={{ marginTop: 'auto', paddingTop: 'var(--space-3)', display: 'grid', gridTemplateColumns: `repeat(${client.membershipType === 'pt' ? 3 : 2}, 1fr)`, gap: 'var(--space-2)' }}>
+                                    {client.membershipType === 'pt' && (
+                                        <button className="btn btn-secondary btn-sm" style={{ justifyContent: 'center' }} onClick={() => setHistoryClient(client)}>
+                                            <CalendarDays size={13} /> Sessions
+                                        </button>
+                                    )}
+                                    <button className="btn btn-secondary btn-sm" style={{ justifyContent: 'center' }} onClick={() => openEdit(client)}>
                                         <Pencil size={13} /> Edit
                                     </button>
-                                    <button className="btn btn-primary btn-sm" onClick={() => openProgramModal(client)}>
+                                    <button className="btn btn-primary btn-sm" style={{ justifyContent: 'center', whiteSpace: 'nowrap' }} onClick={() => openProgramModal(client)}>
                                         <Calendar size={13} />
                                         {assignedProg ? 'Change Program' : 'Assign Program'}
                                     </button>
-                                </FormActions>
+                                </div>
                             </Card>
                         )
                     })}
@@ -241,6 +246,40 @@ export default function Clients() {
             )}
 
             {/* Body Composition Modal */}
+            <Modal isOpen={!!historyClient} onClose={() => setHistoryClient(null)} title={`PT Sessions — ${historyClient?.name}`}>
+                {clientSessions.length === 0 ? (
+                    <EmptyState variant="plain" compact description="No sessions booked yet." />
+                ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: '60vh', overflowY: 'auto', paddingRight: 4 }}>
+                        {clientSessions.map(s => {
+                            const display = sessionDisplay(s)
+                            const unmarked = display.label === 'Not marked'
+                            return (
+                                <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
+                                    <div style={{ minWidth: 0 }}>
+                                        <div className="font-mono" style={{ display: 'flex', gap: 'var(--space-3)', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><CalendarDays size={12} /> {s.date}</span>
+                                            <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Clock size={12} /> {s.timeFrom}{s.timeTo ? ` - ${s.timeTo}` : ''}</span>
+                                        </div>
+                                        {s.notes && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>{s.notes}</p>}
+                                        {s.checkIn && <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>In {s.checkIn}{s.checkOut ? ` · Out ${s.checkOut}` : ''}</p>}
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                                        {unmarked && (
+                                            <>
+                                                <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'Completed' } })}>Attended</button>
+                                                <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
+                                            </>
+                                        )}
+                                        <span className={`tag ${display.tag}`}>{display.label}</span>
+                                    </div>
+                                </div>
+                            )
+                        })}
+                    </div>
+                )}
+            </Modal>
+
             <Modal isOpen={!!editingClient} onClose={closeEdit} title={`Body Composition — ${editingClient?.name}`}>
                 <div className="ui-form">
                     <FormGrid cols={3}>

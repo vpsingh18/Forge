@@ -190,3 +190,28 @@ Branch: `Trainer_enhancements` (created from `origin/main`; all trainer work now
 ### Pending
 - **QA sheet status**: `Forge QA task list.xlsx` still says "To do" for T5; update it by hand.
 - **M8 (member calendar)** needs the same fix in `src/pages/member/MemberDashboard.jsx`, switched to a Monday start to match the trainer calendar. Do it on a member branch, not `Trainer_enhancements`.
+
+## 11. Trainer QA — T6 session attendance + PT Sessions pages (2026-12-14)
+
+Branch: `Trainer_enhancements` (member page changes included here at the user's request, since it is one T6 feature). Source: `Forge QA task list.xlsx`, row T6, plus the user's extra requests.
+
+### Done
+- **DB** (`supabase/schema.sql`, already run by the user on the live project): `sessions.check_in`, `sessions.check_out` (text), and the status check now allows `Completed` and `No-show`.
+- **Persistence**: new `UPDATE_SESSION_ATTENDANCE` action `{ id, status?, checkIn?, checkOut? }`, with a reducer case in `AppContext.jsx` and `db.updateSessionAttendance` in `supabaseService.js`. `fromDbSession` maps `checkIn`/`checkOut`.
+- **Status display** (`helpers.js`): `sessionDisplay()` puts each session in a tab group (upcoming / history / cancelled) and gives it a label (Completed shows as "Attended"; past Confirmed shows as "Not marked"). `sortSessionsNewestFirst()` sorts by date, then time.
+- **Session check-in**: the member taps a confirmed upcoming session (PT Sessions page) to show a QR code containing `session:<id>`. The trainer scans it once in Mark Attendance → Client Attendance. That one scan marks the session Completed with `check_in` set **and** records the client's gym attendance for the day. It is blocked if the session isn't the trainer's, isn't today, isn't Confirmed, is already checked in, or the membership has expired.
+- **Trainer dashboard, Today's Sessions**: buttons Check in / No-show on Confirmed sessions; Check out once checked in. Check in by button works the same way as a scan.
+- **Member PT Sessions** (`BookSessions.jsx`): nav label "Book" → "PT Sessions" (Sidebar + TopBar search); title "PT Sessions"; tabs Upcoming / History / Cancelled with counts. The header and tabs stay fixed and the list scrolls (`PageContainer variant="fullHeight"`). The "Request a Session" card shows only when the member has no sessions at all. Cancel appears only on upcoming sessions that aren't checked in.
+- **Trainer My Clients** (`Clients.jsx`): PT client cards have a "Sessions" button. It opens a scrollable popup listing all of that client's sessions, newest first, with status and in/out times, plus Attended / No-show buttons on past unmarked sessions. Chat button removed from all cards; the buttons now sit in an even grid.
+
+### Verification
+- Assert check of `sessionDisplay` grouping/labels and newest-first sort (including mixed "07:00" / "06:30 PM" time formats).
+- `npm run build` passes. Lint shows only the existing `AppContext.jsx` error.
+- Demo-mode browser check: member nav shows "PT Sessions", and the empty page shows the header and the Request card; no page errors.
+- **Not yet tested in the app with real data**, because demo mode has no trainers, clients or sessions: the session QR scan, the Check in/out/No-show buttons, the tabs with sessions in them, and the Sessions popup. These need checking in Supabase mode.
+
+### Pending
+- **Owner Schedule** (`src/pages/owner/Schedule.jsx`): Completed / No-show tags show in red (anything not Confirmed/Pending = danger). Add proper colours later (user asked not to change it now).
+- **Owner Analytics** counts only `Confirmed` sessions; decide whether `Completed` should count too.
+- **Member BookSessions** used to tag everything not Confirmed as warning; now handled by `sessionDisplay`. Check that the owner and member dashboards don't need the same change.
+- QA sheet status for T6: update by hand.

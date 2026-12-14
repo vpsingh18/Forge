@@ -254,6 +254,8 @@ export function fromDbSession(row) {
         timeTo: row.time_to || '',
         notes: row.notes || '',
         status: row.status,
+        checkIn: row.check_in || '',
+        checkOut: row.check_out || '',
     }
 }
 
@@ -769,6 +771,16 @@ export const db = {
         if (!isSupabaseConfigured || !supabase || !isUuid(id)) return
         const { error } = await supabase.from('sessions').update({ status }).eq('id', id)
         if (error) console.error('Supabase updateSessionStatus error:', error.message)
+    },
+
+    async updateSessionAttendance({ id, status, checkIn, checkOut }) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(id)) return
+        const patch = {}
+        if (status !== undefined) patch.status = status
+        if (checkIn !== undefined) patch.check_in = checkIn || null
+        if (checkOut !== undefined) patch.check_out = checkOut || null
+        const { error } = await supabase.from('sessions').update(patch).eq('id', id)
+        if (error) console.error('Supabase updateSessionAttendance error:', error.message)
     },
 
     async addClientAttendance(record) {

@@ -211,6 +211,15 @@ function appReducer(state, action) {
                 ),
             }
 
+        // payload: { id, status?, checkIn?, checkOut? }
+        case 'UPDATE_SESSION_ATTENDANCE': {
+            const { id, ...changes } = action.payload
+            return {
+                ...state,
+                sessions: state.sessions.map(s => s.id === id ? { ...s, ...changes } : s),
+            }
+        }
+
         // ── Trainer Attendance ───────────────────
         case 'ADD_TRAINER_ATTENDANCE':
             return {
@@ -403,6 +412,8 @@ function persistActionToDb(action, currentState, currentUser) {
             return db.updateSessionStatus(action.payload, 'Cancelled')
         case 'CONFIRM_SESSION':
             return db.updateSessionStatus(action.payload, 'Confirmed')
+        case 'UPDATE_SESSION_ATTENDANCE':
+            return db.updateSessionAttendance(action.payload)
         case 'ADD_CLIENT_ATTENDANCE':
             return db.addClientAttendance(action.payload)
         case 'ADD_TRAINER_ATTENDANCE':
