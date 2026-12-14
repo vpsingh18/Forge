@@ -844,7 +844,7 @@ export default function Members() {
                 {accountCreatedInfo && (() => {
                     const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : ''
                     const credText = `Welcome to ${accountCreatedInfo.gymName}!\nLogin URL: ${loginUrl}\nEmail: ${accountCreatedInfo.email}\nTemporary Password: ${accountCreatedInfo.tempPassword}\nNote: You will be asked to reset your password immediately after signing in.`
-                    const mailtoHref = `mailto:${encodeURIComponent(accountCreatedInfo.email)}?subject=${encodeURIComponent(`Your ${accountCreatedInfo.gymName} Forge Login Credentials`)}&body=${encodeURIComponent(credText)}`
+                    const mailtoHref = `mailto:${encodeURIComponent(accountCreatedInfo.email)}?subject=${encodeURIComponent(`${accountCreatedInfo.gymName} - ${accountCreatedInfo.name} - Forge Login Credentials`)}&body=${encodeURIComponent(credText)}`
 
                     return (
                         <div className="ui-form">
