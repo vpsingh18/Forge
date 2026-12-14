@@ -6,7 +6,8 @@ import { provisionMemberAccount } from '../../services/supabaseService'
 import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
-import { Select } from '../../components/ui'
+import { PageHeader, Select } from '../../components/ui'
+import PageContainer from '../../layouts/PageContainer'
 import './Members.css'
 
 /* ── Factory: always produces a fresh default with today's date ── */
@@ -366,13 +367,13 @@ export default function Members() {
     }
 
     return (
-        <div className="animate-fade-in-up">
-            <div className="page-header">
-                <div>
-                    <h1 className="members-title">MEMBERS</h1>
-                    <p className="od-sub">Manage memberships and member details</p>
-                </div>
-                <div className="page-header-actions">
+        <PageContainer>
+            <PageHeader
+                title="Members"
+                accentTitle="Directory"
+                subtitle="Manage memberships and member details"
+                actions={
+                    <>
                     <input
                         className="input input-sm"
                         style={{ width: 200 }}
@@ -386,8 +387,9 @@ export default function Members() {
                     <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-member-btn">
                         <Plus size={16} /> Add Member
                     </button>
-                </div>
-            </div>
+                    </>
+                }
+            />
 
             <div className="members-grid">
                 {filtered.map(member => {
@@ -911,6 +913,6 @@ export default function Members() {
                     </div>
                 </div>
             </Modal>
-        </div >
+        </PageContainer>
     )
 }
