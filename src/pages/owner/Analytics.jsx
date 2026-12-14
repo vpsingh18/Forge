@@ -4,47 +4,77 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Select } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { computeMemberStatus } from '../../utils/helpers'
+import { timeToMinutes } from '../../utils/helpers'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
 
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const HOURS = ['6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p']
 
-const TIMEFRAME_SCALE = {
-    'This Week': 1,
-    'Last Week': 0.9,
-    'This Month': 1.15,
+const toISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+// [start, end] local dates of the timeframe; This Week / This Month run up to today
+function getTimeframeRange(timeframe, now = new Date()) {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const monday = new Date(today)
+    monday.setDate(today.getDate() - ((today.getDay() + 6) % 7))
+    if (timeframe === 'Last Week') {
+        const start = new Date(monday); start.setDate(monday.getDate() - 7)
+        const end = new Date(monday); end.setDate(monday.getDate() - 1)
+        return [start, end]
+    }
+    if (timeframe === 'This Month') return [new Date(today.getFullYear(), today.getMonth(), 1), today]
+    return [monday, today]
+}
+
+// Check-ins per weekday (Mon-first) x hour slot (6a-8p) within the timeframe
+function computeCheckInHeatmap(attendance, timeframe, now = new Date()) {
+    const [start, end] = getTimeframeRange(timeframe, now).map(toISO)
+    const grid = DAYS.map(() => HOURS.map(() => 0))
+    attendance.forEach(r => {
+        if (!r.date || r.date < start || r.date > end) return
+        const minutes = timeToMinutes(r.time)
+        if (minutes == null) return
+        const hIdx = Math.floor(minutes / 60) - 6
+        if (hIdx < 0 || hIdx >= HOURS.length) return
+        const [y, m, d] = r.date.split('-').map(Number)
+        grid[(new Date(y, m - 1, d).getDay() + 6) % 7][hIdx]++
+    })
+    return grid
+}
+
+// Average distinct members checked in per day over the timeframe's elapsed days, Sundays excluded
+function computeAvgDailyFootfall(attendance, timeframe, now = new Date()) {
+    const [start, end] = getTimeframeRange(timeframe, now)
+    const membersByDay = {}
+    attendance.forEach(r => { (membersByDay[r.date] ||= new Set()).add(r.memberId) })
+    let days = 0, total = 0
+    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+        if (d.getDay() === 0) continue
+        days++
+        total += membersByDay[toISO(d)]?.size || 0
+    }
+    return days ? Math.round((total / days) * 10) / 10 : 0
 }
 
 export default function Analytics() {
     const { state } = useApp()
     const [timeframe, setTimeframe] = useState('This Week')
 
-    const activeMembers = state.members.filter(m => computeMemberStatus(m.expiryDate, m.status) === 'active').length
     const totalCheckIns = (state.clientAttendance || []).length
     const confirmedSessions = (state.sessions || []).filter(s => s.status === 'Confirmed').length
 
-    const scale = TIMEFRAME_SCALE[timeframe] || 1
+    const heatmapData = useMemo(
+        () => computeCheckInHeatmap(state.clientAttendance || [], timeframe),
+        [state.clientAttendance, timeframe]
+    )
+    // Colour is relative to the busiest slot in the timeframe (100%)
+    const heatmapMax = Math.max(1, ...heatmapData.flat())
 
-    const heatmapData = useMemo(() => {
-        const baseFactor = Math.max(1, Math.round(state.members.length / 4))
-        return DAYS.map((day, dIdx) => {
-            return HOURS.map((hour, hIdx) => {
-                const isMorningPeak = hIdx >= 0 && hIdx <= 3
-                const isEveningPeak = hIdx >= 11 && hIdx <= 14
-                let val = isEveningPeak ? 65 : isMorningPeak ? 52 : 22
-                val += ((dIdx * 7 + hIdx * 11) % 25) + baseFactor * 3
-                if (dIdx >= 5) val = Math.round(val * 0.65)
-                return Math.min(100, Math.round(val * scale))
-            })
-        })
-    }, [state.members.length, scale])
-
-    const avgDailyFootfall = useMemo(() => {
-        const base = Math.max(activeMembers * 2, totalCheckIns * 12)
-        return Math.round(base * scale)
-    }, [activeMembers, totalCheckIns, scale])
+    const avgDailyFootfall = useMemo(
+        () => computeAvgDailyFootfall(state.clientAttendance || [], timeframe),
+        [state.clientAttendance, timeframe]
+    )
 
     const getHeatColor = (value) => {
         if (value > 80) return '#EF4444'
@@ -79,9 +109,9 @@ export default function Analytics() {
 
             <StatGrid cols={3}>
                 <StatCard
-                    label="Est. Daily Footfall"
+                    label="Avg. Daily Footfall"
                     value={avgDailyFootfall}
-                    trend={`${activeMembers} active members`}
+                    trend="Unique check-ins/day, excl. Sundays"
                     trendDirection="up"
                     trendVariant="success"
                 />
@@ -116,11 +146,11 @@ export default function Analytics() {
                                         style={{
                                             flex: 1,
                                             height: 24,
-                                            background: getHeatColor(val),
+                                            background: getHeatColor(val ? (val / heatmapMax) * 100 : 0),
                                             borderRadius: 4,
                                             opacity: 0.85
                                         }}
-                                        title={`${day} ${HOURS[hIdx]}: ${val}% capacity`}
+                                        title={`${day} ${HOURS[hIdx]}: ${val} check-in${val === 1 ? '' : 's'}`}
                                     />
                                 ))}
                             </div>

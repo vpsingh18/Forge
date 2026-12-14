@@ -29,6 +29,7 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/owner/revenue', icon: TrendingUp, label: 'Revenue' },
             { path: '/owner/renewals', icon: Key, label: 'Renewals' },
             { path: '/owner/analytics', icon: ChartBar, label: 'Analytics' },
+            { path: '/owner/attendance', icon: CalendarCheck, label: 'Attendance' },
             { section: 'Management' },
             { path: '/owner/members', icon: Users, label: 'Members' },
             { path: '/owner/trainers', icon: Dumbbell, label: 'Trainers' },
