@@ -19,34 +19,6 @@ function generateTimeSlots() {
 // Ends run up to closing time; starts stop half an hour before it
 const TIME_SLOTS = generateTimeSlots()
 const START_SLOTS = TIME_SLOTS.slice(0, -1)
-const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1))
-const MINUTES_5 = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'))
-
-// Hour / minute / AM-PM picker that reports "HH:MM" (24h) once hour and AM/PM are chosen
-function TimePicker12({ value, onChange }) {
-    const [vh, vm] = value ? value.split(':').map(Number) : []
-    const [hour, setHour] = useState(value ? String(vh % 12 || 12) : '')
-    const [minute, setMinute] = useState(value ? String(vm).padStart(2, '0') : '00')
-    const [ampm, setAmpm] = useState(value ? (vh >= 12 ? 'PM' : 'AM') : '')
-    function update(h, m, ap) {
-        setHour(h); setMinute(m); setAmpm(ap)
-        if (h && ap) onChange(`${String((Number(h) % 12) + (ap === 'PM' ? 12 : 0)).padStart(2, '0')}:${m}`)
-    }
-    return (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
-            <Select size="sm" placeholder="Hr" value={hour} onChange={e => update(e.target.value, minute, ampm)}>
-                {HOURS_12.map(h => <option key={h} value={h}>{h}</option>)}
-            </Select>
-            <Select size="sm" placeholder="Min" value={minute} onChange={e => update(hour, e.target.value, ampm)}>
-                {MINUTES_5.map(m => <option key={m} value={m}>{m}</option>)}
-            </Select>
-            <Select size="sm" placeholder="AM/PM" value={ampm} onChange={e => update(hour, minute, e.target.value)}>
-                <option value="AM">AM</option>
-                <option value="PM">PM</option>
-            </Select>
-        </div>
-    )
-}
 
 // True if `time` ("HH:MM") on `date` is already in the past; read fresh each call so an open form can't go stale
 function startHasPassed(date, time) {
@@ -54,6 +26,33 @@ function startHasPassed(date, time) {
     if (date !== todayISO()) return date < todayISO()
     const d = new Date()
     return time < `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+// "7:15 pm", "7:15PM", "7 pm" -> "19:15"; null for anything else, including 24-hour times like "21:00"
+function parse12(text) {
+    const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m?\.?\s*$/i.exec(text || '')
+    if (!m) return null
+    const h = Number(m[1]), min = Number(m[2] || 0)
+    if (h < 1 || h > 12 || min > 59) return null
+    return `${String((h % 12) + (/p/i.test(m[3]) ? 12 : 0)).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+}
+
+// Typed 12-hour time box; reports "HH:MM" (24h) when valid, '' otherwise
+function TimeInput12({ value, onChange }) {
+    const [text, setText] = useState(value ? fmt12(value) : '')
+    const invalid = text.trim() !== '' && !parse12(text)
+    return (
+        <>
+            <input
+                className="input font-mono"
+                placeholder="e.g. 7:15 PM"
+                value={text}
+                onChange={e => { setText(e.target.value); onChange(parse12(e.target.value) || '') }}
+                onBlur={() => { const v = parse12(text); if (v) setText(fmt12(v)) }}
+            />
+            {invalid && <span className="ui-form-error">Enter a time like 7:15 PM (hours 1–12 with AM or PM).</span>}
+        </>
+    )
 }
 
 function fmt12(t) {
@@ -283,10 +282,10 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                         {customTime ? (
                             <FormGrid cols={2}>
                                 <FormField label="From">
-                                    <TimePicker12 value={timeFrom} onChange={v => { setTimeFrom(v); setClashError('') }} />
+                                    <TimeInput12 value={timeFrom} onChange={v => { setTimeFrom(v); setClashError('') }} />
                                 </FormField>
                                 <FormField label="To">
-                                    <TimePicker12 value={timeTo} onChange={v => { setTimeTo(v); setClashError('') }} />
+                                    <TimeInput12 value={timeTo} onChange={v => { setTimeTo(v); setClashError('') }} />
                                 </FormField>
                             </FormGrid>
                         ) : (
