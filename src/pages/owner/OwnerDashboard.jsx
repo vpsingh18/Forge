@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, buildPaymentHistory, downloadRevenueCsv } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -105,7 +105,7 @@ export default function OwnerDashboard() {
                     <p className="od-sub">{currentMonthLabel} · {gymName}</p>
                 </div>
                 <div className="page-header-actions">
-                    <button className="btn btn-secondary btn-sm" onClick={() => navigate('/owner/revenue')}>Export Report</button>
+                    <button className="btn btn-secondary btn-sm" onClick={() => downloadRevenueCsv(buildPaymentHistory(state.payments, state.members, state.settings))}>Export Report</button>
                     <button className="btn btn-primary btn-sm" onClick={() => navigate('/owner/notifications')}>Send Notification</button>
                 </div>
             </div>

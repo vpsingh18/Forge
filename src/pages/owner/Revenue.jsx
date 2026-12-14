@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, getInitials, formatDate, resolveMemberPlan } from '../../utils/helpers'
+import { formatCurrency, getInitials, formatDate, buildPaymentHistory, downloadRevenueCsv } from '../../utils/helpers'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts'
 import StatCard from '../../components/StatCard'
 import { Download } from 'lucide-react'
@@ -31,25 +31,7 @@ export default function Revenue() {
     })
 
     // Payment history from individual payment records (each stamped when it was recorded)
-    const paymentHistory = useMemo(() => {
-        return payments.map((p, i) => {
-            const m = members.find(mem => mem.id === p.memberId)
-            const planName = m ? (resolveMemberPlan(m, state.settings)?.name || m.plan || '') : ''
-            const receiptSuffix = String(p.id || i).replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase().padStart(4, '0')
-
-            return {
-                id: p.id || i,
-                member: m?.name || p.memberName || '—',
-                plan: planName,
-                type: m?.membershipType,
-                amount: p.amount || 0,
-                date: p.paidAt,
-                // older payments predate the method column; treat them as Cash
-                method: p.method || 'Cash',
-                receipt: `REC-${receiptSuffix}`
-            }
-        }).sort((a, b) => new Date(b.date) - new Date(a.date))
-    }, [payments, members, state.settings])
+    const paymentHistory = useMemo(() => buildPaymentHistory(payments, members, state.settings), [payments, members, state.settings])
 
     const now = new Date()
     const currentYear = now.getFullYear()
@@ -87,49 +69,7 @@ export default function Revenue() {
     }, [paymentHistory, search, planFilter, dateRange])
 
     const handleExport = () => {
-        const now = new Date()
-        const maxDays = {
-            'Weekly': 7,
-            'Monthly': 30,
-            'Quarterly': 90,
-            'Half Yearly': 180,
-            'Yearly': 365,
-            'All Time': Infinity,
-        }[exportRange] ?? Infinity
-
-        const rows = paymentHistory.filter(p => {
-            if (exportPlan === 'Premium / PT Only' && p.type !== 'pt') return false
-            if (exportPlan === 'Standard / Regular Only' && p.type === 'pt') return false
-            if (Number.isFinite(maxDays)) {
-                const diffDays = (now - new Date(p.date)) / (1000 * 60 * 60 * 24)
-                if (diffDays > maxDays) return false
-            }
-            return true
-        })
-
-        const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`
-        const headers = ['Receipt No', 'Date', 'Member Name', 'Plan', 'Payment Method', 'Amount (INR)']
-        const csvLines = [
-            headers.map(escapeCell).join(','),
-            ...rows.map(r => [
-                r.receipt,
-                formatDate(r.date),
-                r.member,
-                `${r.type === 'pt' ? 'Premium' : 'Standard'} ${r.plan}`.trim(),
-                r.method,
-                r.amount,
-            ].map(escapeCell).join(',')),
-        ]
-
-        const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' })
-        const url = URL.createObjectURL(blob)
-        const a = document.createElement('a')
-        a.href = url
-        a.download = `forge-revenue-${exportRange.toLowerCase().replace(/\s+/g, '-')}.csv`
-        document.body.appendChild(a)
-        a.click()
-        document.body.removeChild(a)
-        URL.revokeObjectURL(url)
+        downloadRevenueCsv(paymentHistory, exportRange, exportPlan)
         setExportModal(false)
     }
 
