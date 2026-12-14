@@ -141,7 +141,7 @@ Branch: `trainer-t2-double-booking` (created from `forgev1.1_ui-polish`). Source
 ### Pending — check when working on those modules
 - **Member booking page (M3)** doesn't use `findSessionClashes` yet. The QA sheet says the T2 fix should cover M3.
 - **Owner Schedule** can still confirm a clashing pending request.
-- **Past time slots for today** can still be booked (T7).
+- **Past time slots for today** can still be booked (T7). **Fixed in section 12.**
 - **Client cards in step 1 of the booking pop-up** are clickable `div`s and can't be selected with the keyboard.
 
 ## 8. Trainer QA — T3 expired members can check in (2026-12-13)
@@ -175,3 +175,153 @@ Branch: `trainer-t4-repeat-scan` (created from `trainer-t3-expired-checkin`). So
 - Fake-camera QR scans as the trainer on the live project: already-marked member scanned twice → "Already checked in today at 01:00 pm" both times; new member → "Attendance Marked ✓" then "Already checked in today at 02:19 pm"; one DB row per member for the day; list unchanged after reload; no errors. `npm run build` passes, lint clean on changed files.
 - Test attendance row left for Akki on 2026-12-13.
 - The `error` path was not exercised in the app (needs a trainer account with no trainer record).
+
+## 10. Trainer QA — T5 attendance calendar wrong (2026-12-13)
+
+Branch: `Trainer_enhancements` (created from `origin/main`; all trainer work now goes here). Source: `Forge QA task list.xlsx`, row T5.
+
+### Done
+- **My Attendance calendar** (`TrainerDashboard.jsx`): replaced the fixed 28-day grid with the current month's real day count and Monday-first leading blanks, matching `MiniCalendar` in `SessionBookingModal.jsx`.
+
+### Verification
+- Assert check of blanks/day count for Dec 2026, Feb 2026, Feb 2024 (leap) and Jun 2026. `npm run build` passes; lint clean apart from the existing `AppContext.jsx` error.
+- Demo-mode browser check: December 2026 shows one blank, then 1–31 with the 1st under Tuesday. Highlighting an attended day was not seen in the browser (the code for it is unchanged).
+
+### Pending
+- **QA sheet status**: `Forge QA task list.xlsx` still says "To do" for T5; update it by hand.
+- **M8 (member calendar)** needs the same fix in `src/pages/member/MemberDashboard.jsx`, switched to a Monday start to match the trainer calendar. Do it on a member branch, not `Trainer_enhancements`.
+
+## 11. Trainer QA — T6 session attendance + PT Sessions pages (2026-12-14)
+
+Branch: `Trainer_enhancements` (member page changes included here at the user's request, since it is one T6 feature). Source: `Forge QA task list.xlsx`, row T6, plus the user's extra requests.
+
+### Done
+- **DB** (`supabase/schema.sql`, already run by the user on the live project): `sessions.check_in`, `sessions.check_out` (text), and the status check now allows `Completed` and `No-show`.
+- **Persistence**: new `UPDATE_SESSION_ATTENDANCE` action `{ id, status?, checkIn?, checkOut? }`, with a reducer case in `AppContext.jsx` and `db.updateSessionAttendance` in `supabaseService.js`. `fromDbSession` maps `checkIn`/`checkOut`.
+- **Status display** (`helpers.js`): `sessionDisplay()` puts each session in a tab group (upcoming / history / cancelled) and gives it a label (Completed shows as "Attended"; past Confirmed shows as "Not marked"). `sortSessionsNewestFirst()` sorts by date, then time.
+- **Session check-in**: the member taps a confirmed upcoming session (PT Sessions page) to show a QR code containing `session:<id>`. The trainer scans it once in Mark Attendance → Client Attendance. That one scan marks the session Completed with `check_in` set **and** records the client's gym attendance for the day. It is blocked if the session isn't the trainer's, isn't today, isn't Confirmed, is already checked in, or the membership has expired.
+- **Trainer dashboard, Today's Sessions**: buttons Check in / No-show on Confirmed sessions; Check out once checked in. Check in by button works the same way as a scan.
+- **Member PT Sessions** (`BookSessions.jsx`): nav label "Book" → "PT Sessions" (Sidebar + TopBar search); title "PT Sessions"; tabs Upcoming / History / Cancelled with counts. The header and tabs stay fixed and the list scrolls (`PageContainer variant="fullHeight"`). The "Request a Session" card shows only when the member has no sessions at all. Cancel appears only on upcoming sessions that aren't checked in.
+- **Trainer My Clients** (`Clients.jsx`): PT client cards have a "Sessions" button. It opens a scrollable popup listing all of that client's sessions, newest first, with status and in/out times, plus Attended / No-show buttons on past unmarked sessions. Chat button removed from all cards; the buttons now sit in an even grid.
+
+### Verification
+- Assert check of `sessionDisplay` grouping/labels and newest-first sort (including mixed "07:00" / "06:30 PM" time formats).
+- `npm run build` passes. Lint shows only the existing `AppContext.jsx` error.
+- Demo-mode browser check: member nav shows "PT Sessions", and the empty page shows the header and the Request card; no page errors.
+- **Live test (Supabase mode, test trainer + member accounts, fake-camera scan):** the member's tabs showed Upcoming 4 / History 4 / Cancelled 2. Tapping Arun's 2026-12-14 06:00 session showed the `session:<id>` QR. The trainer's scan gave "PT session checked in ✓" and added Arun to "Marked today" (gym attendance). A second scan gave amber "Session already checked in at 07:00 pm". Check out recorded the out time. The member's History tab then showed the session as Attended with In/Out times. No-show on Akki's 08:00 session (dashboard) and Attended on Arun's 2026-12-13 07:00 session (popup) both persisted after a fresh login. No page errors.
+- Found during the live test and fixed: the Program button overflowed PT client cards, so Sessions | Edit are now on one row with the Program button full-width below.
+- Not exercised: "Check in" by button (same handler as the scan), and the expired-membership and not-today scan refusals.
+- **Test data left on the live project (2026-12-14):** Arun's 06:00 session is Completed (in/out 07:00 pm) and Arun has a gym attendance row for today; Akki's 08:00 session is No-show; Arun's 2026-12-13 07:00 "Upper Body" session is Completed.
+
+### Pending
+- **Owner Schedule** (`src/pages/owner/Schedule.jsx`): Completed / No-show tags show in red (anything not Confirmed/Pending = danger). Add proper colours later (user asked not to change it now).
+- **Owner Analytics** counts only `Confirmed` sessions; decide whether `Completed` should count too.
+- **Member BookSessions** used to tag everything not Confirmed as warning; now handled by `sessionDisplay`. Check that the owner and member dashboards don't need the same change.
+- QA sheet status for T6: update by hand.
+
+### Follow-up (2026-12-14, same section)
+- **Check in opens the scanner**: the Check in button on Today's Sessions no longer checks in directly. It opens Mark Attendance on the Client Attendance tab with the camera already on (`AttendanceModal` `autoScan` prop; the modal is remounted per open via `key`). The scan checks in whichever session's QR it reads. The Mark Attendance button still opens on My Attendance. A stale camera stream from React StrictMode's double effect is stopped.
+- **"11:NaN AM" fixed**: `fmt12` in `TrainerDashboard.jsx` reads both "07:00" and "07:00 AM" via `timeToMinutes`, and shows unreadable values as saved.
+- **Custom time slot**: trainer Book Session (step 3) has a "Custom time" / "Use time list" toggle with free From/To time inputs; the existing clash check still runs on confirm. Member Book PT Session has a "Custom time" option below the fixed slots, saved as "07:15 AM" like the fixed slots. Both block an end time that isn't after the start time.
+- **Live test**: member booked a custom 2026-12-15 07:15–08:00 request (Pending); the error and disabled button showed for 08:00→07:30. Trainer booked custom 21:15–21:45 and 21:50–22:20 sessions for Arun today (the error showed for 21:15→20:00). Today's Sessions showed no "NaN". Check in on the 9:15 PM card opened the scanner already scanning and checked the session in from the member's QR. Check in on the 9:50 PM card, scanning the same QR, showed "Session already checked in". No console errors after the camera fix.
+- **More test data on the live project**: the sessions above (9:15 PM is Attended with a check-in time; 9:50 PM is still Confirmed; the 15 Dec 07:15 request is Pending).
+- **Session history popup is read-only** (user decision): the Attended / No-show buttons on past unmarked sessions were removed from the My Clients → Sessions popup. Unmarked past sessions just show "Not marked". Trainers mark attendance only on the day, via the scanner (Check in / Mark Attendance), Check out, or No-show on Today's Sessions.
+- **No reschedule exists** for members, trainers or owners. A session can only be cancelled (member, owner), confirmed or declined (trainer, owner), and booked again.
+
+### Pending (later): reschedule PT sessions
+- User wants to look at adding a reschedule option later. Not started.
+- Decisions needed first: who can reschedule (member, trainer, or both), and whether a member's reschedule goes back to the trainer as Pending or is confirmed straight away.
+- Likely touch points: a new session action (reducer case + `persistActionToDb` mapping) updating `date`/`time_from`/`time_to`; the Upcoming tab in `src/pages/member/BookSessions.jsx`; Today's Sessions and pending requests in `src/pages/trainer/TrainerDashboard.jsx`; reuse the clash check (`findSessionClashes`) and the custom time inputs.
+
+### Remaining checks run (2026-12-14)
+- **Scan refusals** (fake camera via Mark Attendance → Client Attendance; QR codes rendered with the app's own `QRCode` component): Arun's Pending 11:30 AM session → "Session is Pending, not confirmed"; the 15 Dec session → "This session is on 15 Dec 2026, not today"; an unknown session id → "Not one of your sessions". Nothing saved, no console errors.
+- **Read-only history popup**: no Attended/No-show buttons on the page; the two unmarked 13 Dec sessions show the "Not marked" tag.
+- **Member Cancel**: cancelling the 15 Dec 07:15 AM request moved it to Cancelled (2 → 3) and it stayed there after a reload; no Cancel button in the Cancelled tab.
+- **Phone (390px) and light mode**: trainer dashboard Today's Sessions, My Clients cards, Sessions popup, and the member's PT Sessions tabs, History, QR window and custom-time booking form all lay out correctly.
+- **Expired membership**: the user set Akki's expiry to 2026-12-13 (original 2026-12-31). The trainer booked Akki a 22:30–23:00 session today; Check in → scan showed "Membership expired on 13 Dec 2026. Not checked in." The session stayed Confirmed with no check-in and no gym attendance row was added. The user restores the expiry and cancels the test session (`9cf83796-dbb6-4def-8ab3-3907ff1f38fc`) by SQL.
+- Test data change: Arun's 15 Dec 07:15 AM request is now Cancelled.
+
+### Only trainers book PT sessions (user decision, 2026-12-14)
+- Two-way booking (member requests + trainer bookings) made clashes hard to prevent: members can't see the trainer's other sessions under RLS. Decision: **only trainers book**.
+- **Member PT Sessions** (`BookSessions.jsx`): removed the Book Session button, the booking form (fixed slots and custom time) and the Request card. Kept: Upcoming / History / Cancelled tabs, tap-to-show session QR, and Cancel on upcoming sessions. Empty page now says the trainer will book sessions.
+- **Clash rules** (`findSessionClashes` in `helpers.js`): checked-in (`Completed`) sessions now block a time slot as well as Pending/Confirmed; Cancelled and No-show free it. The dashboard's Confirm-request check also counts `Completed`. Asserts cover the reported case (7–8 over 6:30–7:30 refused), back-to-back sessions allowed, mixed "07:00" / "07:00 AM" formats, and another trainer's sessions ignored.
+- **Live check**: member page has no booking controls; tabs, QR and Cancel still there. Trainer booking for Arun on 15 Dec: 6:30, 7:00 and 7:30 AM shown as "booked" (6:30–7:30 Confirmed + the member's 7:00–8:00 Pending request); custom 07:00–08:00 refused with "Clashes with Arun (06:30–07:30, Confirmed)".
+- **Not changed (backend)**: the `sessions` RLS still lets a member insert a session or change its status through the API directly. Restricting that is a later security task if wanted. No busy-slots RPC was added.
+- **All member-booking leftovers removed** (user: "whatever is related to PT clients booking sessions remove all of it"): the trainer dashboard's "Session Requests" card (Confirm/Decline of member requests, with its clash check) is gone, and the owner "PT Check-in" notification template now says "Ask your trainer to book a slot." instead of pointing to Book Sessions. The member custom-time option went with the booking form.
+- **Data cleanup for the user**: old member requests are still `Pending` in the database. Cancel them with `update public.sessions set status = 'Cancelled' where status = 'Pending';`. Until then they still block those times in the trainer's booking form. **Done by the user on 2026-12-14.**
+- **Kept on purpose**: the `CONFIRM_SESSION` action (owner Schedule still uses it), and the member's Cancel on upcoming sessions (cancelling isn't booking).
+
+## 12. Trainer QA — T7 past time slots bookable today (2026-12-14)
+
+**Done** (`src/pages/trainer/SessionBookingModal.jsx`, the only booking form now that only trainers book):
+- When the date is today, the **From** list hides slots that start before the current time. Other dates keep the full 6:00 AM–9:00 PM list.
+- **Custom time**: a start time already past today shows "Start time has already passed." and Confirm stays disabled.
+- **Confirm** checks the time again, so a form left open past the start time is refused with the same message.
+- If no slots are left today, the form says "No slots left today, pick another date."
+- No Supabase changes.
+
+**Verification**: lint (file) and build pass. Live, as the trainer, with the clock faked where needed: at 21:01 today's list was empty; 15 Dec showed all 31 slots; custom 20:00 today was refused and Confirm disabled, custom 23:00 was allowed; at 10:10 the list started at 10:30 AM; picking 10:30 and moving the clock to 10:40 before Confirm was refused; at 21:45 the "No slots left today" message showed. No page errors. Nothing was booked.
+
+**Follow-up (user request, same day):**
+- **Preset slots now follow gym hours 5:00 AM–10:00 PM**: From offers 5:00 AM–9:30 PM, To runs up to 10:00 PM (30-minute steps). The hours are two constants (`GYM_OPEN_HOUR`, `GYM_CLOSE_HOUR`) at the top of `SessionBookingModal.jsx`.
+- **Custom time: typed hour and minute plus an AM/PM dropdown** for each of From and To (user asked to type only hour and minute, not the colon or AM/PM). The boxes take digits only (max 2); the ":" is shown between them. After the hour is complete (two digits, or one digit 2–9) the cursor jumps to the minute box and selects it, so typing "730" gives 7:30; after a single "1" it waits for 10/11/12. Hour and minute always show two digits: a single 2–9 hour becomes "02"–"09" when the cursor jumps, and any single digit is padded when the trainer leaves the box ("1" → "01", "7" → "07"). Clicking a box selects its digits so typing replaces them. The "Custom time" / "Use time list" toggle is now a grey `btn-secondary` button (same as Back). Live check: hour "2" → "02" with the cursor in minutes; minute "5" → "05"; hour "1" + Tab → "01"; retyping "11" over "02" → "11"; no page errors. Hour must be 1–12 and minute 0–59 (blank minute = :00), otherwise "Hour must be 1–12 and minutes 0–59." shows and Confirm stays disabled; AM/PM must be picked. Any minute is allowed. This replaced the browser's time box, which showed 24-hour time on some devices.
+- Confirm now also looks dimmed when the times are invalid (it was already disabled, but looked active).
+- **Verification**: lint (file) and build pass. Live on 16 Dec: From list 34 slots (5:00 AM … 9:30 PM); after 9:30 PM the To list is just 10:00 PM. Converter self-check passes (7:15 PM → 19:15, 12:00 AM → 00:00, 12:30 PM → 12:30, blank minute → :00; hour 21 or 0, minute 60, missing AM/PM refused). Live: typing "7:a1" into the hour box leaves "71" (digits only, then flagged); hour 21 and minute 75 show the error and keep Confirm disabled; 7:15 PM–8 PM (blank minute) → "7:15 PM – 8:00 PM (45 min)"; 12:00 AM–1:30 AM → 90 min; 9 PM–8 PM refused; today ~21:00: 8 PM refused as past, 11:10 PM–11:50 PM allowed. Phone (390px): From and To stack and fit. No page errors; nothing booked.
+- **Planned (later)**: gym open/close time in owner Settings; the preset slots should then come from those settings instead of the constants.
+
+## 13. Trainer QA — T8 placeholder figures and labels (2026-12-15)
+
+**Done** (rule from the user: show real gym data, or "—" when there is none yet; never a default value):
+- **Trainer dashboard** (`TrainerDashboard.jsx`):
+  - Removed the "Today's Assignments" and "Diet Chart Builder" cards (with their "AI Suggested" / "AI Generated" badges and the fixed "2,500 kcal · High Protein" line). The user said they aren't needed.
+  - Removed the "On Track" and "Top Trainer" tags.
+  - Avg Client Rating shows "—" / "No ratings yet" (see Ratings below).
+  - Client Retention "Gym avg" is now real: share of all gym members whose membership hasn't expired; "—" with no members. Shared as `retentionPct()` in `helpers.js`. The trainer's own retention also shows "—" with no clients (was 0%).
+  - Roster **Attendance** = days the client checked in at the gym (`client_attendance`) in the last 30 days, shown as a bar and "N/30 days"; "—" if the client has never checked in. (Was `totalWorkouts / 2.5`.)
+  - Roster **Status** = "Active" if checked in during the last 7 days, "At Risk" if not (user-approved rule), "—" with no check-ins ever. "On Fire" (from the untracked streak field) was dropped.
+- **Rating 4.8**: `trainers.rating` only ever held the 4.8 database default, so the app no longer reads or writes it (`fromDbTrainer` → `rating: null`; removed from `toDbTrainer` and the trainer patch). It shows "—" in the trainer top bar, trainer dashboard, member dashboard trainer card, owner Trainers page, owner Members trainer picker and owner dashboard trainer list. Real ratings come from members (separate task below).
+- **Owner dashboard** trainer list: retention was `85 + rating × 2` (fake); it's now the real retention of that trainer's clients via `retentionPct()`; sort puts unrated trainers last.
+- No Supabase changes.
+
+**Verification**: lint (changed files) and build pass. Live as the trainer: pill "Rated —", rating card "—" / "No ratings yet", retention 100% / Gym avg 100%, roster Attendance 2/30, 1/30, 1/30 days and Status Active from real check-ins, no AI badges, no "On Track", no "4.8". Live as the member: trainer line "Muscle Training · ★ —". No page errors. Owner pages not checked live (no owner test login); build/lint only.
+
+**Side effects to note**: owner **Analytics** "trainer performance" score is `rating / 5 × 100`, so it's 0 for every trainer until ratings exist. CSV import still accepts a `rating` column but it's now ignored.
+
+## 14. Member ratings of trainers (2026-12-15, built on `trainer-ratings`, merged into `Trainer_enhancements`)
+
+Separate task requested after T8 (user: "keep T8 to showing '—' and build ratings as a separate task"). Built on branch `trainer-ratings`, created from `Trainer_enhancements` (it relies on T8 no longer reading `trainers.rating`).
+
+**How it works**
+- **Member** (member dashboard, "Your Trainer" card): shows the trainer's average and count ("★ 4.5 (3 ratings)"), the member's own rating ("Your rating: ★★★★☆") and a **Rate trainer** / **Edit rating** button. The popup has 1–5 stars and an optional comment (max 500 chars); Save is disabled until a star is picked. One rating per member per trainer; editing overwrites it.
+- **Who can rate**: only a member, only for their current trainer (enforced by RLS, not just the UI). A member who switches trainer keeps their old rating with the old trainer but can't edit it.
+- **Average**: plain average of all ratings, rounded to 1 decimal, with the count; "—" until there's at least one rating.
+- **Trainer**: sees only the average and count (dashboard "Avg Client Rating" card, "From N ratings"; top bar "Rated X"). No access to individual rows.
+- **Owner** (Trainers page): rating tile shows "4.5 (3)"; **View ratings** opens every member's stars, comment and date.
+
+**Code**
+- `supabase/schema.sql`: `trainer_ratings` table (unique trainer+member, rating 1–5 check), `get_trainer_ratings()` (security definer; average + count per trainer for any signed-in user), RLS (owner select all; member select own; member insert/update own only for their current trainer; no delete), realtime publication. **Run by the user on 2026-12-15.**
+- `supabaseService.js`: `fetchAllData` loads the averages (merged into `trainer.rating` / `trainer.ratingCount`) and the visible rows (`state.trainerRatings`); `upsertTrainerRating`; `trainer_ratings` added to realtime.
+- `AppContext.jsx`: `RATE_TRAINER` reducer (`applyTrainerRating` updates the member's row and the trainer's average/count optimistically) + `persistActionToDb` mapping. Demo mode: reducer only.
+- `MemberDashboard.jsx` (rate button + popup), `owner/Trainers.jsx` (rating tile + ratings popup).
+
+**Verification** (live, Supabase mode)
+- Average math self-check passes (first rating, second member, changed rating, rounding).
+- Member Arun → trainer Arjun: card "★ —, Not rated yet"; Save disabled with no stars; rated 4 + comment → "★ 4 (1 rating)", "Your rating: ★★★★☆", row in DB; survives reload; Edit opens with 4 stars and the comment; changed to 2 → "★ 2 (1 rating)", still one row; survives reload.
+- Refused through the API as the member: rating the other trainer (RLS), rating 6 (check constraint), moving own rating to another trainer (RLS), inserting/upserting as another member (RLS), deleting own rating (no grant).
+- Trainer: card "2 / From 1 rating", pill "Rated 2"; reading `trainer_ratings` returns 0 rows; `get_trainer_ratings()` returns the average; inserting a rating refused.
+- Phone (390px): card and popup fit. No page errors (console only shows the deliberately refused requests).
+- **Not checked live**: the owner's View ratings popup (no owner test login); build/lint only.
+
+**Test data left (kept on purpose, user decision)**: Arun's rating of Arjun (2 stars, "Good sessions, clear form cues.").
+
+**Limits**: other users' screens pick up a changed average on the next data refresh (focus/poll), not instantly for trainers (they have no row access, so no realtime events). Owner Analytics "trainer performance" score (`rating / 5 × 100`) now uses the real average.
+
+## 15. Trainer QA — T9 request list capped at 4 (2026-12-15)
+
+**No change needed.** T9 was about the trainer dashboard's "Session Requests" card showing only 4 pending member requests. That card was removed in T6 when the user decided only trainers book PT sessions (section 11), so there is no request list any more. Checked: no capped (`slice(0, 4)`) or request lists remain in `src/pages/trainer/`.
+
+## 16. Trainer QA — T10 blank booking pop-up with no clients (2026-12-15)
+
+**Done** (`SessionBookingModal.jsx`): with no PT clients, step 1 of "Book a Session" shows "No PT clients assigned yet." instead of an empty list. Next stays disabled as before.
+
+**Verification**: lint (file) and build pass. Live as the trainer with the members list blanked in the test browser only (no data changed): message shown, no client rows, Next disabled. With the real data: no message, 2 PT clients listed. No page errors.

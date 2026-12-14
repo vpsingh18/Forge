@@ -6,22 +6,28 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, findSessionClashes } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, retentionPct, todayISO, sessionDisplay, timeToMinutes } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
 import './TrainerDashboard.css'
 
-const CALENDAR_DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
-
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
 }
+// "07:00" (trainer bookings) or "07:00 AM" (member requests) -> "7:00 AM"; unreadable times shown as saved
 function fmt12(t) {
-    if (!t) return t
-    const [h, m] = t.split(':').map(Number)
-    const ampm = h >= 12 ? 'PM' : 'AM'
-    return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${ampm}`
+    const mins = timeToMinutes(t)
+    if (mins == null) return t
+    const h = Math.floor(mins / 60)
+    return `${h % 12 || 12}:${String(mins % 60).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
+}
+
+// Local YYYY-MM-DD for n days before today
+function isoDaysAgo(n) {
+    const d = new Date()
+    d.setDate(d.getDate() - n)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export default function TrainerDashboard() {
@@ -38,15 +44,15 @@ export default function TrainerDashboard() {
     const todaysSessions = (state.sessions || []).filter(
         s => s.trainerId === trainerData?.id && s.date === today && s.status !== 'Cancelled'
     )
-    const pendingSessions = (state.sessions || []).filter(
-        s => s.trainerId === trainerData?.id && s.status === 'Pending'
-    )
 
     const trainerRecord = (state.trainerAttendance || []).find(
         r => r.trainerId === trainerData?.id && r.date === today
     ) ?? null
 
     const thisMonthPrefix = today.slice(0, 7)
+    const [calYear, calMonth] = today.split('-').map(Number)
+    const calBlanks = (new Date(calYear, calMonth - 1, 1).getDay() + 6) % 7 // Monday-first, as in MiniCalendar
+    const calDays = Array.from({ length: new Date(calYear, calMonth, 0).getDate() }, (_, i) => i + 1)
     const attendedDays = (state.trainerAttendance || [])
         .filter(r => r.trainerId === trainerData?.id && r.date.startsWith(thisMonthPrefix))
         .map(r => parseInt(r.date.split('-')[2]))
@@ -104,6 +110,23 @@ export default function TrainerDashboard() {
         })
     }
 
+    // One check-in for a PT session: marks the session Attended and records the client's gym attendance
+    function handleSessionCheckIn(sessionId) {
+        const session = (state.sessions || []).find(s => s.id === sessionId)
+        if (!session || session.trainerId !== trainerData?.id) return { blocked: 'notMine' }
+        const name = session.clientName
+        if (session.date !== today) return { blocked: 'notToday', name, date: session.date }
+        if (session.checkIn) return { blocked: 'already', name, time: session.checkIn }
+        if (session.status !== 'Confirmed') return { blocked: 'notConfirmed', name, status: session.status }
+        const member = state.members.find(m => m.id === session.memberId)
+        if (member) {
+            const gym = handleMarkClientAttendance(member)
+            if (gym?.blocked === 'expired') return { blocked: 'expired', name, expiryDate: member.expiryDate }
+        }
+        dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: session.id, status: 'Completed', checkIn: nowTime() } })
+        return { name }
+    }
+
     // PT clients first; sort is stable so existing order holds within each group
     const clientRoster = [...myClients].sort((a, b) => (b.membershipType === 'pt') - (a.membershipType === 'pt')).map((m, idx) => {
         // Weight change between the last two check-ins, as on the Progress Tracker
@@ -117,9 +140,14 @@ export default function TrainerDashboard() {
         const progressColor = hasWeight && w.direction !== 'STABLE'
             ? { POSITIVE: 'var(--success)', NEGATIVE: 'var(--danger)' }[w.sentiment] ?? 'var(--text-muted)'
             : 'var(--text-muted)'
-        const attendanceRate = m.totalWorkouts > 0 ? Math.min(100, Math.round(m.totalWorkouts / 2.5)) : 0
-        const status = m.streak > 7 ? 'On Fire' : m.streak === 0 ? 'At Risk' : 'Active'
-        const statusColor = status === 'On Fire' ? 'var(--accent)' : status === 'At Risk' ? 'var(--danger)' : 'var(--success)'
+        // Real gym check-ins: days visited in the last 30 days; no check-ins ever -> "—"
+        const visitDates = new Set((state.clientAttendance || []).filter(r => r.memberId === m.id).map(r => r.date))
+        const hasVisits = visitDates.size > 0
+        const daysVisited = [...visitDates].filter(d => d >= isoDaysAgo(29) && d <= today).length
+        const attendanceRate = hasVisits ? Math.round(daysVisited / 30 * 100) : null
+        // At Risk = no visit in the last 7 days
+        const status = !hasVisits ? '—' : [...visitDates].some(d => d >= isoDaysAgo(6) && d <= today) ? 'Active' : 'At Risk'
+        const statusColor = status === 'At Risk' ? 'var(--danger)' : status === 'Active' ? 'var(--success)' : 'var(--text-muted)'
         const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#EF4444', '#F59E0B']
         return {
             id: m.id || idx,
@@ -128,6 +156,7 @@ export default function TrainerDashboard() {
             sub: `${m.goal} · ${m.totalWorkouts} workouts`,
             goal: m.goal,
             attendance: attendanceRate,
+            daysVisited,
             progress: progressValue,
             progressColor,
             status,
@@ -159,12 +188,12 @@ export default function TrainerDashboard() {
         {
             key: 'attendance',
             label: 'Attendance',
-            render: c => (
+            render: c => c.attendance == null ? <span style={{ color: 'var(--text-muted)' }}>—</span> : (
                 <div style={{ minWidth: 80 }}>
                     <div className="td-progress-bar">
                         <div style={{ width: `${c.attendance}%`, background: c.attendance > 60 ? 'var(--success)' : 'var(--danger)' }} />
                     </div>
-                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{c.attendance}%</span>
+                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{c.daysVisited}/30 days</span>
                 </div>
             ),
         },
@@ -181,7 +210,7 @@ export default function TrainerDashboard() {
             key: 'status',
             label: 'Status',
             render: c => (
-                <span className="tag" style={{ background: `${c.statusColor}22`, color: c.statusColor }}>{c.status}</span>
+                c.status === '—' ? <span style={{ color: 'var(--text-muted)' }}>—</span> : <span className="tag" style={{ background: `${c.statusColor}22`, color: c.statusColor }}>{c.status}</span>
             ),
         },
         {
@@ -218,9 +247,9 @@ export default function TrainerDashboard() {
                 <div className="td-main">
                     <StatGrid cols={4}>
                         <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} />
-                        <StatCard label="Today's Sessions" value={todaysSessions.length} trend="On track" trendVariant="success" trendDirection="none" sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} />
-                        <StatCard label="Avg Client Rating" value={trainerData?.rating || '—'} trend="Top trainer" trendVariant="success" trendDirection="none" sub={`From ${clientCount} clients`} />
-                        <StatCard label="Client Retention" value={`${clientCount > 0 ? Math.round(myClients.filter(m => computeMemberStatus(m.expiryDate, m.status) !== 'expired').length / clientCount * 100) : 0}%`} trend={`${clientCount} total`} trendDirection="none" sub="Gym avg: 80%" />
+                        <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} />
+                        <StatCard label="Avg Client Rating" value={trainerData?.rating ?? '—'} sub={trainerData?.ratingCount ? `From ${trainerData.ratingCount} rating${trainerData.ratingCount === 1 ? '' : 's'}` : 'No ratings yet'} />
+                        <StatCard label="Client Retention" value={retentionPct(myClients)} trend={`${clientCount} total`} trendDirection="none" sub={`Gym avg: ${retentionPct(state.members)}`} />
                     </StatGrid>
 
                     <Card
@@ -238,41 +267,6 @@ export default function TrainerDashboard() {
                             emptyText="No clients assigned to you yet."
                         />
                     </Card>
-
-                    <div className="grid-2">
-                        <Card
-                            title="Today's Assignments"
-                            headerActions={<span className="tag tag-success">★ AI Suggested</span>}
-                        >
-                            {myClients.length > 0 ? (
-                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                    <div>
-                                        <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{myClients[0].name} — {myClients[0].goal}</p>
-                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Assigned by you · {myClients[0].totalWorkouts} workouts done</p>
-                                    </div>
-                                    <button className="btn btn-primary btn-sm" onClick={() => navigate('/trainer/workout-builder')}>Edit</button>
-                                </div>
-                            ) : (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No assignments today.</p>
-                            )}
-                        </Card>
-                        <Card
-                            title="Diet Chart Builder"
-                            headerActions={<span className="tag tag-success">★ AI Generated</span>}
-                        >
-                            {ptClients.length > 0 ? (
-                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                    <div>
-                                        <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{ptClients[0].name} — {ptClients[0].goal} Plan</p>
-                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>2,500 kcal · High Protein</p>
-                                    </div>
-                                    <button className="btn btn-primary btn-sm" onClick={() => navigate('/trainer/diet-builder')}>Edit</button>
-                                </div>
-                            ) : (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No PT clients for diet charts.</p>
-                            )}
-                        </Card>
-                    </div>
                 </div>
 
                 {/* Right Sidebar */}
@@ -282,13 +276,29 @@ export default function TrainerDashboard() {
                         headerActions={<button className="btn btn-ghost btn-sm" onClick={() => setSessionModal(true)}>+ Book</button>}
                     >
                         {todaysSessions.length > 0 ? todaysSessions.map(s => (
-                            <div key={s.id} className="td-session-card" style={{ borderLeft: `3px solid ${s.status === 'Confirmed' ? 'var(--success)' : 'var(--warning)'}` }}>
+                            <div key={s.id} className="td-session-card" style={{ borderLeft: `3px solid ${s.status === 'Pending' ? 'var(--warning)' : s.status === 'No-show' ? 'var(--danger)' : 'var(--success)'}` }}>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent)' }}>TODAY · {fmt12(s.timeFrom)} – {fmt12(s.timeTo)}</span>
-                                    <span className={`tag ${s.status === 'Confirmed' ? 'tag-success' : 'tag-warning'}`} style={{ fontSize: 9 }}>■ {s.status}</span>
+                                    <span className={`tag ${sessionDisplay(s, today).tag}`} style={{ fontSize: 9 }}>■ {sessionDisplay(s, today).label}</span>
                                 </div>
                                 <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)', marginTop: 4 }}>{s.clientName}</p>
                                 {s.notes && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{s.notes}</p>}
+                                {s.checkIn && (
+                                    <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>
+                                        In {s.checkIn}{s.checkOut ? ` · Out ${s.checkOut}` : ''}
+                                    </p>
+                                )}
+                                {s.status === 'Confirmed' && !s.checkIn && (
+                                    <div className="td-session-actions">
+                                        <button className="btn btn-primary btn-sm" onClick={() => setAttendanceModal('scan')}>Check in</button>
+                                        <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
+                                    </div>
+                                )}
+                                {s.checkIn && !s.checkOut && (
+                                    <div className="td-session-actions">
+                                        <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, checkOut: nowTime() } })}>Check out</button>
+                                    </div>
+                                )}
                             </div>
                         )) : (
                             <EmptyState
@@ -306,7 +316,8 @@ export default function TrainerDashboard() {
                     >
                         <div className="td-cal-grid">
                             {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i} className="td-cal-label">{d}</span>)}
-                            {CALENDAR_DAYS.map(d => (
+                            {Array.from({ length: calBlanks }, (_, i) => <span key={`b${i}`} />)}
+                            {calDays.map(d => (
                                 <div key={d} className={`td-cal-day ${attendedDays.includes(d) ? 'td-cal-attended' : ''}`}>{d}</div>
                             ))}
                         </div>
@@ -319,30 +330,6 @@ export default function TrainerDashboard() {
                             Clients today: <span style={{ color: 'var(--success)', fontWeight: 700 }}>{clientsMarkedToday.length}</span> / {ptClients.length}
                         </div>
                     </Card>
-
-                    {pendingSessions.length > 0 && (
-                        <Card title={`Session Requests (${pendingSessions.length})`}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                                {pendingSessions.slice(0, 4).map(s => {
-                                    // Confirming must not double-book against an already confirmed session
-                                    const clash = findSessionClashes(state.sessions, { ...s, excludeId: s.id }, ['Confirmed'])[0]
-                                    return (
-                                    <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)' }}>
-                                            <strong>{s.clientName}</strong>
-                                            <span style={{ color: 'var(--text-muted)' }}>{s.date} · {s.timeFrom}</span>
-                                        </div>
-                                        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                                            <button className="btn btn-primary btn-sm" disabled={!!clash} style={{ opacity: clash ? 0.4 : 1 }} onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
-                                            <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Decline</button>
-                                        </div>
-                                        {clash && <span className="ui-form-error">Clashes with {clash.clientName} ({clash.timeFrom}–{clash.timeTo}). Decline it or cancel the other session first.</span>}
-                                    </div>
-                                    )
-                                })}
-                            </div>
-                        </Card>
-                    )}
 
                     <Card
                         title="Messages"
@@ -377,7 +364,9 @@ export default function TrainerDashboard() {
             />
 
             <AttendanceModal
-                isOpen={attendanceModal}
+                key={attendanceModal === 'scan' ? 'scan' : 'normal'} // fresh scanner per session Check in
+                autoScan={attendanceModal === 'scan'}
+                isOpen={!!attendanceModal}
                 onClose={() => setAttendanceModal(false)}
                 trainerRecord={trainerRecord}
                 ptClients={ptClients}
@@ -385,6 +374,7 @@ export default function TrainerDashboard() {
                 onClockIn={handleClockIn}
                 onClockOut={handleClockOut}
                 onMarkClientAttendance={handleMarkClientAttendance}
+                onSessionCheckIn={handleSessionCheckIn}
                 clientAttendance={state.clientAttendance || []}
             />
         </PageContainer>

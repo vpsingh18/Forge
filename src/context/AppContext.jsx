@@ -24,6 +24,25 @@ const initialState = {
     settings: DEFAULT_GYM_SETTINGS,
     leaderboard: [],
     payments: [],
+    trainerRatings: [],
+}
+
+// Member rates their trainer: replace their earlier rating and update that trainer's average and count
+function applyTrainerRating(state, { trainerId, memberId, rating, comment }) {
+    const previous = state.trainerRatings.find(r => r.trainerId === trainerId && r.memberId === memberId)
+    const trainers = state.trainers.map(t => {
+        if (t.id !== trainerId) return t
+        const count = t.ratingCount || 0
+        const total = (t.rating || 0) * count - (previous?.rating || 0) + rating
+        const newCount = previous ? count : count + 1
+        return { ...t, rating: Math.round(total / newCount * 10) / 10, ratingCount: newCount }
+    })
+    const entry = { ...previous, trainerId, memberId, rating, comment, updatedAt: new Date().toISOString() }
+    return {
+        ...state,
+        trainers,
+        trainerRatings: [entry, ...state.trainerRatings.filter(r => r !== previous)],
+    }
 }
 
 // ADD_MEMBER / UPDATE_MEMBER may carry an optional action.payment (one new payment record)
@@ -210,6 +229,18 @@ function appReducer(state, action) {
                     s.id === action.payload ? { ...s, status: 'Confirmed' } : s
                 ),
             }
+
+        // payload: { id, status?, checkIn?, checkOut? }
+        case 'RATE_TRAINER':
+            return applyTrainerRating(state, action.payload)
+
+        case 'UPDATE_SESSION_ATTENDANCE': {
+            const { id, ...changes } = action.payload
+            return {
+                ...state,
+                sessions: state.sessions.map(s => s.id === id ? { ...s, ...changes } : s),
+            }
+        }
 
         // ── Trainer Attendance ───────────────────
         case 'ADD_TRAINER_ATTENDANCE':
@@ -403,6 +434,10 @@ function persistActionToDb(action, currentState, currentUser) {
             return db.updateSessionStatus(action.payload, 'Cancelled')
         case 'CONFIRM_SESSION':
             return db.updateSessionStatus(action.payload, 'Confirmed')
+        case 'UPDATE_SESSION_ATTENDANCE':
+            return db.updateSessionAttendance(action.payload)
+        case 'RATE_TRAINER':
+            return db.upsertTrainerRating(action.payload)
         case 'ADD_CLIENT_ATTENDANCE':
             return db.addClientAttendance(action.payload)
         case 'ADD_TRAINER_ATTENDANCE':

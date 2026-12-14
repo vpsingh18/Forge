@@ -1,4 +1,7 @@
-import React from 'react'
+import React, { useState } from 'react'
+import { Star } from 'lucide-react'
+import Modal from '../../components/Modal'
+import { FormField, FormActions } from '../../components/ui'
 import { useNavigate, Link } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
@@ -9,7 +12,7 @@ import './MemberDashboard.css'
 const CALENDAR_DAYS = Array.from({ length: 28 }, (_, i) => i + 1)
 
 export default function MemberDashboard() {
-    const { state } = useApp()
+    const { state, dispatch } = useApp()
     const { user } = useAuth()
     const navigate = useNavigate()
 
@@ -30,6 +33,15 @@ export default function MemberDashboard() {
 
     // ── Get assigned trainer info ──
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
+    const myRating = myTrainer ? (state.trainerRatings || []).find(r => r.trainerId === myTrainer.id && r.memberId === memberData.id) : null
+    const [rateOpen, setRateOpen] = useState(false)
+    const [stars, setStars] = useState(0)
+    const [comment, setComment] = useState('')
+    function openRate() { setStars(myRating?.rating || 0); setComment(myRating?.comment || ''); setRateOpen(true) }
+    function saveRating() {
+        dispatch({ type: 'RATE_TRAINER', payload: { trainerId: myTrainer.id, memberId: memberData.id, rating: stars, comment: comment.trim() } })
+        setRateOpen(false)
+    }
 
     // ── Dynamic attendance days from clientAttendance ──
     const gymDays = (state.clientAttendance || [])
@@ -214,11 +226,40 @@ export default function MemberDashboard() {
                                 <div style={{ width: 36, height: 36, borderRadius: 'var(--radius-full)', background: 'var(--accent)', color: 'var(--bg-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800 }}>{getInitials(myTrainer.name)}</div>
                                 <div>
                                     <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{myTrainer.name}</p>
-                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{myTrainer.specialization} · ★ {myTrainer.rating}</p>
+                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                                        {myTrainer.specialization} · ★ {myTrainer.rating ?? '—'}{myTrainer.ratingCount ? ` (${myTrainer.ratingCount} rating${myTrainer.ratingCount === 1 ? '' : 's'})` : ''}
+                                    </p>
                                 </div>
+                            </div>
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)', marginTop: 'var(--space-3)' }}>
+                                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                                    {myRating ? `Your rating: ${'★'.repeat(myRating.rating)}${'☆'.repeat(5 - myRating.rating)}` : 'Not rated yet'}
+                                </span>
+                                <button className="btn btn-secondary btn-sm" onClick={openRate}>{myRating ? 'Edit rating' : 'Rate trainer'}</button>
                             </div>
                         </div>
                     )}
+
+                    <Modal isOpen={rateOpen} onClose={() => setRateOpen(false)} title={`Rate ${myTrainer?.name || 'your trainer'}`}>
+                        <div className="ui-form">
+                            <div style={{ display: 'flex', gap: 'var(--space-2)', justifyContent: 'center' }} role="radiogroup" aria-label="Rating">
+                                {[1, 2, 3, 4, 5].map(n => (
+                                    <button key={n} type="button" role="radio" aria-checked={stars === n} aria-label={`${n} star${n > 1 ? 's' : ''}`}
+                                        onClick={() => setStars(n)} style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4 }}>
+                                        <Star size={32} color="var(--accent)" fill={n <= stars ? 'var(--accent)' : 'none'} />
+                                    </button>
+                                ))}
+                            </div>
+                            <FormField label="Comment (optional)">
+                                <textarea className="input" rows={3} style={{ resize: 'none' }} maxLength={500}
+                                    placeholder="What do you like, or what could be better?" value={comment} onChange={e => setComment(e.target.value)} />
+                            </FormField>
+                            <FormActions>
+                                <button className="btn btn-secondary btn-sm" onClick={() => setRateOpen(false)}>Cancel</button>
+                                <button className="btn btn-primary btn-sm" disabled={!stars} style={{ opacity: stars ? 1 : 0.4 }} onClick={saveRating}>Save rating</button>
+                            </FormActions>
+                        </div>
+                    </Modal>
                 </div>
             </div>
         </div>

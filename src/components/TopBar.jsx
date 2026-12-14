@@ -43,7 +43,7 @@ const ROLE_PAGES = {
         { label: 'Diet Plan', keywords: 'meals nutrition protein carbs', path: '/member/diet', icon: UtensilsCrossed },
         { label: 'Attendance & QR', keywords: 'check-in pass qr code', path: '/member/attendance', icon: CalendarCheck },
         { label: 'My Progress', keywords: 'weight body fat muscle chart', path: '/member/progress', icon: TrendingUp },
-        { label: 'Book Sessions', keywords: 'pt trainer schedule appointment', path: '/member/book', icon: CalendarDays },
+        { label: 'PT Sessions', keywords: 'pt trainer schedule appointment', path: '/member/book', icon: CalendarDays },
         { label: 'Leaderboard', keywords: 'ranking points top members', path: '/member/leaderboard', icon: Trophy },
         { label: 'Challenges', keywords: 'streak goals badges points', path: '/member/challenges', icon: Flame },
         { label: 'Messages', keywords: 'chat trainer', path: '/member/messages', icon: MessageSquare },

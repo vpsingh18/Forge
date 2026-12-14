@@ -12,9 +12,9 @@ export default function AttendanceModal({
     isOpen, onClose,
     trainerRecord, ptClients, allMembers,
     onClockIn, onClockOut,
-    onMarkClientAttendance, clientAttendance
+    onMarkClientAttendance, onSessionCheckIn, clientAttendance, autoScan = false
 }) {
-    const [mode,            setMode]            = useState('self')
+    const [mode,            setMode]            = useState(autoScan ? 'client' : 'self')
     const [scanning,        setScanning]        = useState(false)
     const [cameraError,     setCameraError]     = useState(null)
     const [scanResult,      setScanResult]      = useState(null)   // { success, name }
@@ -90,8 +90,13 @@ export default function AttendanceModal({
     function startCamera() {
         setCameraError(null)
         setScanResult(null)
+        openStream()
+    }
+
+    function openStream(isCancelled = () => false) {
         navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
             .then(stream => {
+                if (isCancelled()) { stream.getTracks().forEach(t => t.stop()); return }
                 streamRef.current = stream
                 if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play() }
                 setScanning(true)
@@ -100,8 +105,33 @@ export default function AttendanceModal({
             .catch(() => setCameraError('Camera access was denied. Please allow camera permission and try again.'))
     }
 
+    // Opened from a session's Check in: start scanning straight away (component is remounted per open)
+    useEffect(() => {
+        if (!autoScan) return
+        let cancelled = false
+        openStream(() => cancelled)
+        return () => { cancelled = true }
+    }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
     function handleQRDecode(data) {
         stopCamera()
+        // PT session pass from the member's PT Sessions page: "session:<id>"
+        if (data.startsWith('session:')) {
+            const r = onSessionCheckIn(data.slice(8))
+            const msg = {
+                notMine: 'Not one of your sessions',
+                notToday: `This session is on ${formatDate(r.date)}, not today`,
+                already: `Session already checked in at ${r.time}`,
+                notConfirmed: `Session is ${r.status}, not confirmed`,
+                expired: `Membership expired on ${formatDate(r.expiryDate)}. Not checked in.`,
+            }[r.blocked]
+            setScanResult(!r.blocked
+                ? { success: true, name: r.name, message: 'PT session checked in ✓' }
+                : r.blocked === 'already'
+                ? { success: false, already: true, name: r.name, message: msg }
+                : { success: false, error: true, name: r.name || 'PT session', message: msg })
+            return
+        }
         // QR encodes the memberId string e.g. "member-1"
         // Look up in ALL members (not just PT) so any client's QR works
         const searchList = allMembers?.length ? allMembers : ptClients
@@ -249,19 +279,19 @@ export default function AttendanceModal({
                                         <>
                                             <CheckCircle2 size={44} color="#22c55e" />
                                             <p style={{ fontWeight: 800, color: '#22c55e', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
-                                            <p style={{ fontSize: 11, color: '#22c55e' }}>Attendance Marked ✓</p>
+                                            <p style={{ fontSize: 11, color: '#22c55e' }}>{scanResult.message || 'Attendance Marked ✓'}</p>
                                         </>
                                     ) : scanResult.already ? (
                                         <>
                                             <CheckCircle2 size={44} color="#f59e0b" />
                                             <p style={{ fontWeight: 800, color: '#f59e0b', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
-                                            <p style={{ fontSize: 11, color: '#f59e0b' }}>Already checked in today{scanResult.time ? ` at ${scanResult.time}` : ''}</p>
+                                            <p style={{ fontSize: 11, color: '#f59e0b' }}>{scanResult.message || `Already checked in today${scanResult.time ? ` at ${scanResult.time}` : ''}`}</p>
                                         </>
                                     ) : scanResult.error ? (
                                         <>
                                             <CameraOff size={44} color="#ef4444" />
                                             <p style={{ fontWeight: 800, color: '#ef4444', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
-                                            <p style={{ fontSize: 11, color: '#ef4444' }}>Couldn't record attendance. Reload the page and try again.</p>
+                                            <p style={{ fontSize: 11, color: '#ef4444', textAlign: 'center', padding: '0 var(--space-4)' }}>{scanResult.message || "Couldn't record attendance. Reload the page and try again."}</p>
                                         </>
                                     ) : scanResult.expired ? (
                                         <>

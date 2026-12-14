@@ -62,6 +62,12 @@ export function todayISO() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+// Share of members whose membership hasn't expired, as "85%"; "—" with no members
+export function retentionPct(members) {
+    if (!members.length) return '—'
+    return `${Math.round(members.filter(m => computeMemberStatus(m.expiryDate, m.status) !== 'expired').length / members.length * 100)}%`
+}
+
 // "07:00" (trainer bookings) or "07:00 AM" (member requests) -> minutes since midnight; null if unparseable
 export function timeToMinutes(time) {
     const m = /^\s*(\d{1,2}):(\d{2})\s*([AaPp][Mm])?\s*$/.exec(time || '')
@@ -105,8 +111,8 @@ export function computeCheckInHeatmap(attendance, start, end) {
     return grid
 }
 
-// The trainer's sessions on that date whose time overlaps [timeFrom, timeTo); Cancelled never blocks
-export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo, excludeId }, blockingStatuses = ['Pending', 'Confirmed']) {
+// The trainer's sessions on that date whose time overlaps [timeFrom, timeTo); Cancelled and No-show never block
+export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo, excludeId }, blockingStatuses = ['Pending', 'Confirmed', 'Completed']) {
     const start = timeToMinutes(timeFrom)
     if (start == null) return []
     const end = timeToMinutes(timeTo) ?? start + 60 // shortcut: a session without an end time counts as 60 min
@@ -117,6 +123,22 @@ export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo
         const sEnd = timeToMinutes(s.timeTo) ?? sStart + 60
         return sStart < end && start < sEnd
     })
+}
+
+// How a PT session reads to people: tab group, label and tag colour
+export function sessionDisplay(session, today = todayISO()) {
+    const { status, date } = session
+    if (status === 'Cancelled') return { group: 'cancelled', label: 'Cancelled', tag: 'tag-danger' }
+    if (status === 'Completed') return { group: 'history', label: 'Attended', tag: 'tag-success' }
+    if (status === 'No-show') return { group: 'history', label: 'No-show', tag: 'tag-danger' }
+    if (date < today) return { group: 'history', label: status === 'Confirmed' ? 'Not marked' : 'Not confirmed', tag: 'tag-info' }
+    return { group: 'upcoming', label: status, tag: status === 'Confirmed' ? 'tag-success' : 'tag-warning' }
+}
+
+// Newest first: date, then start time
+export function sortSessionsNewestFirst(sessions) {
+    return [...sessions].sort((a, b) =>
+        b.date.localeCompare(a.date) || (timeToMinutes(b.timeFrom) ?? 0) - (timeToMinutes(a.timeFrom) ?? 0))
 }
 
 export function formatDate(dateString) {

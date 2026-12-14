@@ -315,9 +315,18 @@ create table if not exists public.sessions (
     time_from text not null,
     time_to text,
     notes text,
-    status text not null default 'Pending' check (status in ('Pending', 'Confirmed', 'Cancelled')),
+    status text not null default 'Pending' check (status in ('Pending', 'Confirmed', 'Cancelled', 'Completed', 'No-show')),
+    check_in text,
+    check_out text,
     created_at timestamptz not null default now()
 );
+
+-- Trainer T6: session attendance (Completed / No-show, check-in and check-out times)
+alter table public.sessions add column if not exists check_in text;
+alter table public.sessions add column if not exists check_out text;
+alter table public.sessions drop constraint if exists sessions_status_check;
+alter table public.sessions add constraint sessions_status_check
+    check (status in ('Pending', 'Confirmed', 'Cancelled', 'Completed', 'No-show'));
 
 create index if not exists idx_sessions_date on public.sessions(date);
 create index if not exists idx_sessions_member on public.sessions(member_id);
@@ -431,12 +440,42 @@ create index if not exists idx_payments_paid_at on public.payments(paid_at);
 -- New tables are not auto-granted to API roles on this project; RLS below still restricts rows
 grant select, insert, update, delete on public.payments to authenticated;
 
+-- Member ratings of their trainer: one per member per trainer, editable; the latest value counts
+create table if not exists public.trainer_ratings (
+    id uuid primary key default gen_random_uuid(),
+    trainer_id uuid not null references public.trainers(id) on delete cascade,
+    member_id uuid not null references public.members(id) on delete cascade,
+    rating smallint not null check (rating between 1 and 5),
+    comment text,
+    updated_at timestamptz not null default now(),
+    unique (trainer_id, member_id)
+);
+
+create index if not exists idx_trainer_ratings_trainer on public.trainer_ratings(trainer_id);
+grant select, insert, update on public.trainer_ratings to authenticated;
+
+-- Average and count per trainer for everyone signed in; individual ratings stay private (owner + the member who rated)
+create or replace function public.get_trainer_ratings()
+returns table (trainer_id uuid, avg_rating numeric, rating_count integer)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select r.trainer_id, round(avg(r.rating), 1), count(*)::integer
+    from public.trainer_ratings r
+    where auth.role() = 'authenticated'
+    group by r.trainer_id;
+$$;
+grant execute on function public.get_trainer_ratings() to authenticated;
+
 -- =============================================================================
 -- 10. Row-Level Security (RLS)
 -- =============================================================================
 alter table public.profiles enable row level security;
 alter table public.trainers enable row level security;
 alter table public.members enable row level security;
+alter table public.trainer_ratings enable row level security;
 alter table public.programs enable row level security;
 alter table public.workouts enable row level security;
 alter table public.diets enable row level security;
@@ -626,6 +665,31 @@ create policy "trainer_own_attendance" on public.trainer_attendance
         trainer_id in (select id from public.trainers where profile_id = auth.uid())
     );
 
+-- Trainer ratings: owner reads all; a member reads and writes only their own rating, and only for their current trainer.
+-- Trainers get no row access (they see the average through get_trainer_ratings()).
+drop policy if exists "owner_read_trainer_ratings" on public.trainer_ratings;
+create policy "owner_read_trainer_ratings" on public.trainer_ratings
+    for select using (public.current_user_role() = 'owner');
+
+drop policy if exists "member_read_own_rating" on public.trainer_ratings;
+create policy "member_read_own_rating" on public.trainer_ratings
+    for select using (member_id in (select id from public.members where profile_id = auth.uid()));
+
+drop policy if exists "member_insert_own_rating" on public.trainer_ratings;
+create policy "member_insert_own_rating" on public.trainer_ratings
+    for insert with check (
+        exists (select 1 from public.members m
+                where m.id = trainer_ratings.member_id and m.profile_id = auth.uid() and m.trainer_id = trainer_ratings.trainer_id)
+    );
+
+drop policy if exists "member_update_own_rating" on public.trainer_ratings;
+create policy "member_update_own_rating" on public.trainer_ratings
+    for update using (member_id in (select id from public.members where profile_id = auth.uid()))
+    with check (
+        exists (select 1 from public.members m
+                where m.id = trainer_ratings.member_id and m.profile_id = auth.uid() and m.trainer_id = trainer_ratings.trainer_id)
+    );
+
 -- Messages: sender or receiver can read/insert
 drop policy if exists "messages_own" on public.messages;
 create policy "messages_own" on public.messages
@@ -701,7 +765,7 @@ declare
         'members', 'trainers', 'programs', 'workouts', 'diets',
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
-        'notifications', 'messages', 'gym_settings', 'payments'
+        'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings'
     ];
 begin
     foreach tbl in array tables loop
