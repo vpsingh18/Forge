@@ -208,10 +208,14 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 - Assert check of `sessionDisplay` grouping/labels and newest-first sort (including mixed "07:00" / "06:30 PM" time formats).
 - `npm run build` passes. Lint shows only the existing `AppContext.jsx` error.
 - Demo-mode browser check: member nav shows "PT Sessions", and the empty page shows the header and the Request card; no page errors.
-- **Not yet tested in the app with real data**, because demo mode has no trainers, clients or sessions: the session QR scan, the Check in/out/No-show buttons, the tabs with sessions in them, and the Sessions popup. These need checking in Supabase mode.
+- **Live test (Supabase mode, test trainer + member accounts, fake-camera scan):** the member's tabs showed Upcoming 4 / History 4 / Cancelled 2. Tapping Arun's 2026-12-14 06:00 session showed the `session:<id>` QR. The trainer's scan gave "PT session checked in ✓" and added Arun to "Marked today" (gym attendance). A second scan gave amber "Session already checked in at 07:00 pm". Check out recorded the out time. The member's History tab then showed the session as Attended with In/Out times. No-show on Akki's 08:00 session (dashboard) and Attended on Arun's 2026-12-13 07:00 session (popup) both persisted after a fresh login. No page errors.
+- Found during the live test and fixed: the Program button overflowed PT client cards, so Sessions | Edit are now on one row with the Program button full-width below.
+- Not exercised: "Check in" by button (same handler as the scan), and the expired-membership and not-today scan refusals.
+- **Test data left on the live project (2026-12-14):** Arun's 06:00 session is Completed (in/out 07:00 pm) and Arun has a gym attendance row for today; Akki's 08:00 session is No-show; Arun's 2026-12-13 07:00 "Upper Body" session is Completed.
 
 ### Pending
 - **Owner Schedule** (`src/pages/owner/Schedule.jsx`): Completed / No-show tags show in red (anything not Confirmed/Pending = danger). Add proper colours later (user asked not to change it now).
 - **Owner Analytics** counts only `Confirmed` sessions; decide whether `Completed` should count too.
 - **Member BookSessions** used to tag everything not Confirmed as warning; now handled by `sessionDisplay`. Check that the owner and member dashboards don't need the same change.
+- **Existing trainer bug (not T6, not fixed):** the trainer dashboard's `fmt12` shows "11:NaN AM" for member-requested times that are already in "11:30 AM" format. Fix it as its own trainer task (can reuse `timeToMinutes` in `helpers.js`).
 - QA sheet status for T6: update by hand.

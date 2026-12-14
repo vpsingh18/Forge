@@ -223,7 +223,7 @@ export default function Clients() {
                                     {client.badges.map(b => <Badge key={b} badgeId={b} size="sm" />)}
                                 </div>
 
-                                <div style={{ marginTop: 'auto', paddingTop: 'var(--space-3)', display: 'grid', gridTemplateColumns: `repeat(${client.membershipType === 'pt' ? 3 : 2}, 1fr)`, gap: 'var(--space-2)' }}>
+                                <div style={{ marginTop: 'auto', paddingTop: 'var(--space-3)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)' }}>
                                     {client.membershipType === 'pt' && (
                                         <button className="btn btn-secondary btn-sm" style={{ justifyContent: 'center' }} onClick={() => setHistoryClient(client)}>
                                             <CalendarDays size={13} /> Sessions
@@ -232,7 +232,7 @@ export default function Clients() {
                                     <button className="btn btn-secondary btn-sm" style={{ justifyContent: 'center' }} onClick={() => openEdit(client)}>
                                         <Pencil size={13} /> Edit
                                     </button>
-                                    <button className="btn btn-primary btn-sm" style={{ justifyContent: 'center', whiteSpace: 'nowrap' }} onClick={() => openProgramModal(client)}>
+                                    <button className="btn btn-primary btn-sm" style={{ justifyContent: 'center', gridColumn: client.membershipType === 'pt' ? '1 / -1' : undefined }} onClick={() => openProgramModal(client)}>
                                         <Calendar size={13} />
                                         {assignedProg ? 'Change Program' : 'Assign Program'}
                                     </button>
