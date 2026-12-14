@@ -84,7 +84,7 @@ export default function MemberDashboard() {
             <div className="md-layout">
                 <div className="md-main">
                     {/* KPI Cards — computed from member data */}
-                    <div className="md-stats" style={{ marginBottom: 'var(--space-6)' }}>
+                    <div className="grid-stats grid-stats--3" style={{ marginBottom: 'var(--space-6)' }}>
                         <StatCard
                             label="Total Workouts"
                             value={workoutsThisMonth}
