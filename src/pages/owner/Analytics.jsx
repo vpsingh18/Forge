@@ -4,7 +4,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Select } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { timeToMinutes } from '../../utils/helpers'
+import { timeToMinutes, todayISO, formatDate } from '../../utils/helpers'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
 
@@ -13,7 +13,7 @@ const HOURS = ['6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p', '2p', '3p', '4
 
 const toISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
-// [start, end] local dates of the timeframe; This Week / This Month run up to today
+// [start, end] YYYY-MM-DD of a preset timeframe; This Week / This Month run up to today
 function getTimeframeRange(timeframe, now = new Date()) {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     const monday = new Date(today)
@@ -21,15 +21,14 @@ function getTimeframeRange(timeframe, now = new Date()) {
     if (timeframe === 'Last Week') {
         const start = new Date(monday); start.setDate(monday.getDate() - 7)
         const end = new Date(monday); end.setDate(monday.getDate() - 1)
-        return [start, end]
+        return [toISO(start), toISO(end)]
     }
-    if (timeframe === 'This Month') return [new Date(today.getFullYear(), today.getMonth(), 1), today]
-    return [monday, today]
+    if (timeframe === 'This Month') return [toISO(new Date(today.getFullYear(), today.getMonth(), 1)), toISO(today)]
+    return [toISO(monday), toISO(today)]
 }
 
-// Check-ins per weekday (Mon-first) x hour slot (6a-8p) within the timeframe
-function computeCheckInHeatmap(attendance, timeframe, now = new Date()) {
-    const [start, end] = getTimeframeRange(timeframe, now).map(toISO)
+// Check-ins per weekday (Mon-first) x hour slot (6a-8p) within [start, end]
+function computeCheckInHeatmap(attendance, start, end) {
     const grid = DAYS.map(() => HOURS.map(() => 0))
     attendance.forEach(r => {
         if (!r.date || r.date < start || r.date > end) return
@@ -43,13 +42,14 @@ function computeCheckInHeatmap(attendance, timeframe, now = new Date()) {
     return grid
 }
 
-// Average distinct members checked in per day over the timeframe's elapsed days, Sundays excluded
-function computeAvgDailyFootfall(attendance, timeframe, now = new Date()) {
-    const [start, end] = getTimeframeRange(timeframe, now)
+// Average distinct members checked in per day over [start, end], Sundays excluded; empty days count as 0
+function computeAvgDailyFootfall(attendance, start, end) {
+    if (!start || !end) return 0
     const membersByDay = {}
     attendance.forEach(r => { (membersByDay[r.date] ||= new Set()).add(r.memberId) })
     let days = 0, total = 0
-    for (const d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+    const [y, m, day] = start.split('-').map(Number)
+    for (const d = new Date(y, m - 1, day); toISO(d) <= end; d.setDate(d.getDate() + 1)) {
         if (d.getDay() === 0) continue
         days++
         total += membersByDay[toISO(d)]?.size || 0
@@ -60,20 +60,26 @@ function computeAvgDailyFootfall(attendance, timeframe, now = new Date()) {
 export default function Analytics() {
     const { state } = useApp()
     const [timeframe, setTimeframe] = useState('This Week')
+    const today = todayISO()
+    const [customFrom, setCustomFrom] = useState(today.slice(0, 8) + '01')
+    const [customTo, setCustomTo] = useState(today)
+    const isCustom = timeframe === 'Custom'
+    const [rangeStart, rangeEnd] = isCustom ? [customFrom, customTo] : getTimeframeRange(timeframe)
+    const periodLabel = isCustom ? `${formatDate(customFrom)} – ${formatDate(customTo)}` : timeframe
 
     const totalCheckIns = (state.clientAttendance || []).length
     const confirmedSessions = (state.sessions || []).filter(s => s.status === 'Confirmed').length
 
     const heatmapData = useMemo(
-        () => computeCheckInHeatmap(state.clientAttendance || [], timeframe),
-        [state.clientAttendance, timeframe]
+        () => computeCheckInHeatmap(state.clientAttendance || [], rangeStart, rangeEnd),
+        [state.clientAttendance, rangeStart, rangeEnd]
     )
     // Colour is relative to the busiest slot in the timeframe (100%)
     const heatmapMax = Math.max(1, ...heatmapData.flat())
 
     const avgDailyFootfall = useMemo(
-        () => computeAvgDailyFootfall(state.clientAttendance || [], timeframe),
-        [state.clientAttendance, timeframe]
+        () => computeAvgDailyFootfall(state.clientAttendance || [], rangeStart, rangeEnd),
+        [state.clientAttendance, rangeStart, rangeEnd]
     )
 
     const getHeatColor = (value) => {
@@ -97,13 +103,22 @@ export default function Analytics() {
             <PageHeader
                 title="Gym"
                 accentTitle="Analytics"
-                subtitle={`Usage trends and performance metrics · ${timeframe}`}
+                subtitle={`Usage trends and performance metrics · ${periodLabel}`}
                 actions={
-                    <Select size="sm" style={{ width: 150 }} value={timeframe} onChange={e => setTimeframe(e.target.value)}>
-                        <option>This Week</option>
-                        <option>Last Week</option>
-                        <option>This Month</option>
-                    </Select>
+                    <>
+                        {isCustom && (
+                            <>
+                                <input className="input input-sm" type="date" aria-label="From date" value={customFrom} max={customTo || today} onChange={e => setCustomFrom(e.target.value)} />
+                                <input className="input input-sm" type="date" aria-label="To date" value={customTo} min={customFrom} max={today} onChange={e => setCustomTo(e.target.value)} />
+                            </>
+                        )}
+                        <Select size="sm" style={{ width: 150 }} value={timeframe} onChange={e => setTimeframe(e.target.value)}>
+                            <option>This Week</option>
+                            <option>Last Week</option>
+                            <option>This Month</option>
+                            <option>Custom</option>
+                        </Select>
+                    </>
                 }
             />
 
@@ -132,7 +147,7 @@ export default function Analytics() {
             </StatGrid>
 
             <div className="grid-2">
-                <Card title={`Peak Hour Usage (${timeframe})`}>
+                <Card title={`Peak Hour Usage (${periodLabel})`}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ display: 'flex', paddingLeft: 40, gap: 4 }}>
                             {HOURS.map(h => <div key={h} style={{ flex: 1, textAlign: 'center', fontSize: 10, color: 'var(--text-muted)' }}>{h}</div>)}
