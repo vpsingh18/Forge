@@ -232,3 +232,11 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 - User wants to look at adding a reschedule option later. Not started.
 - Decisions needed first: who can reschedule (member, trainer, or both), and whether a member's reschedule goes back to the trainer as Pending or is confirmed straight away.
 - Likely touch points: a new session action (reducer case + `persistActionToDb` mapping) updating `date`/`time_from`/`time_to`; the Upcoming tab in `src/pages/member/BookSessions.jsx`; Today's Sessions and pending requests in `src/pages/trainer/TrainerDashboard.jsx`; reuse the clash check (`findSessionClashes`) and the custom time inputs.
+
+### Remaining checks run (2026-12-14)
+- **Scan refusals** (fake camera via Mark Attendance → Client Attendance; QR codes rendered with the app's own `QRCode` component): Arun's Pending 11:30 AM session → "Session is Pending, not confirmed"; the 15 Dec session → "This session is on 15 Dec 2026, not today"; an unknown session id → "Not one of your sessions". Nothing saved, no console errors.
+- **Read-only history popup**: no Attended/No-show buttons on the page; the two unmarked 13 Dec sessions show the "Not marked" tag.
+- **Member Cancel**: cancelling the 15 Dec 07:15 AM request moved it to Cancelled (2 → 3) and it stayed there after a reload; no Cancel button in the Cancelled tab.
+- **Phone (390px) and light mode**: trainer dashboard Today's Sessions, My Clients cards, Sessions popup, and the member's PT Sessions tabs, History, QR window and custom-time booking form all lay out correctly.
+- **Not run**: the expired-membership refusal (needs a member's expiry date changed temporarily; waiting for the user's OK).
+- Test data change: Arun's 15 Dec 07:15 AM request is now Cancelled.
