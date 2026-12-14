@@ -486,7 +486,9 @@ export default function Members() {
             {
                 filtered.length === 0 && (
                     <div className="empty-state">
-                        <p>No members match your search.</p>
+                        <p>{state.members.length === 0 && !search
+                            ? 'No members yet. Add your first member.'
+                            : 'No members match your search.'}</p>
                     </div>
                 )
             }
