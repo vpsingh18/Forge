@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, findSessionClashes, sessionDisplay, timeToMinutes } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
@@ -36,9 +36,6 @@ export default function TrainerDashboard() {
     const today = todayISO()
     const todaysSessions = (state.sessions || []).filter(
         s => s.trainerId === trainerData?.id && s.date === today && s.status !== 'Cancelled'
-    )
-    const pendingSessions = (state.sessions || []).filter(
-        s => s.trainerId === trainerData?.id && s.status === 'Pending'
     )
 
     const trainerRecord = (state.trainerAttendance || []).find(
@@ -355,30 +352,6 @@ export default function TrainerDashboard() {
                             Clients today: <span style={{ color: 'var(--success)', fontWeight: 700 }}>{clientsMarkedToday.length}</span> / {ptClients.length}
                         </div>
                     </Card>
-
-                    {pendingSessions.length > 0 && (
-                        <Card title={`Session Requests (${pendingSessions.length})`}>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                                {pendingSessions.slice(0, 4).map(s => {
-                                    // Confirming must not double-book against an already confirmed session
-                                    const clash = findSessionClashes(state.sessions, { ...s, excludeId: s.id }, ['Confirmed', 'Completed'])[0]
-                                    return (
-                                    <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
-                                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)' }}>
-                                            <strong>{s.clientName}</strong>
-                                            <span style={{ color: 'var(--text-muted)' }}>{s.date} · {s.timeFrom}</span>
-                                        </div>
-                                        <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                                            <button className="btn btn-primary btn-sm" disabled={!!clash} style={{ opacity: clash ? 0.4 : 1 }} onClick={() => dispatch({ type: 'CONFIRM_SESSION', payload: s.id })}>Confirm</button>
-                                            <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Decline</button>
-                                        </div>
-                                        {clash && <span className="ui-form-error">Clashes with {clash.clientName} ({clash.timeFrom}–{clash.timeTo}). Decline it or cancel the other session first.</span>}
-                                    </div>
-                                    )
-                                })}
-                            </div>
-                        </Card>
-                    )}
 
                     <Card
                         title="Messages"

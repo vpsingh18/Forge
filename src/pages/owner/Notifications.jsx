@@ -23,7 +23,7 @@ const TEMPLATES = [
         label: 'PT Check-in',
         audience: 'pt',
         title: 'Book Your Weekly PT Assessment',
-        message: 'Your weekly body composition check-in is due. Reserve a slot with your trainer in Book Sessions.',
+        message: 'Your weekly body composition check-in is due. Ask your trainer to book a slot.',
     },
 ]
 
