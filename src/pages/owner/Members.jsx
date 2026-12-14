@@ -37,8 +37,9 @@ function pctToAmount(price, pct) {
 console.assert(pctToAmount(1999, '10') === '199.9' && pctToAmount(1000, '') === '' && pctToAmount(undefined, '5') === '', 'pctToAmount')
 
 /* ── A payment is always stamped with the moment it is recorded, independent of joinDate ── */
-function makePayment(memberId, memberName, amount) {
-    return { id: generateUuid(), memberId, memberName, amount, paidAt: new Date().toISOString() }
+const PAYMENT_METHODS = ['Cash', 'UPI', 'Card']
+function makePayment(memberId, memberName, amount, method) {
+    return { id: generateUuid(), memberId, memberName, amount, method, paidAt: new Date().toISOString() }
 }
 
 /* ── Whole years from a YYYY-MM-DD date of birth to today ── */
@@ -104,6 +105,7 @@ export default function Members() {
     const [copiedCreds, setCopiedCreds] = useState(false)
     const [paymentTarget, setPaymentTarget] = useState(null)
     const [paymentAmount, setPaymentAmount] = useState('')
+    const [paymentMethod, setPaymentMethod] = useState('Cash')
     // discount is always stored as an amount; percent is an input convenience converted against the plan price
     const [discountMode, setDiscountMode] = useState('amount')
     const [discountPct, setDiscountPct] = useState('')
@@ -138,6 +140,7 @@ export default function Members() {
     const openAdd = () => {
         setMode('add')
         setStep(1)
+        setPaymentMethod('Cash')
         setForm(freshMember())
     }
 
@@ -164,6 +167,7 @@ export default function Members() {
 
         setMode('renew')
         setStep(2)
+        setPaymentMethod('Cash')
         setForm({
             ...memberToForm(member),
             planId: prevPlan?.id || member.planId || '',
@@ -196,6 +200,7 @@ export default function Members() {
     const openRecordPayment = (member) => {
         setPaymentTarget(member)
         setPaymentAmount('')
+        setPaymentMethod('Cash')
     }
 
     const handleRecordPayment = () => {
@@ -204,7 +209,7 @@ export default function Members() {
         dispatch({
             type: 'UPDATE_MEMBER',
             payload: { id: paymentTarget.id, amountPaid: (paymentTarget.amountPaid || 0) + amount },
-            payment: makePayment(paymentTarget.id, paymentTarget.name, amount),
+            payment: makePayment(paymentTarget.id, paymentTarget.name, amount, paymentMethod),
         })
         setPaymentTarget(null)
     }
@@ -322,7 +327,7 @@ export default function Members() {
             dispatch({
                 type: 'ADD_MEMBER',
                 payload: { ...payload, id },
-                payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid) : undefined,
+                payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid, paymentMethod) : undefined,
             })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({
@@ -349,7 +354,7 @@ export default function Members() {
             dispatch({
                 type: 'UPDATE_MEMBER',
                 payload: { ...payload, amountPaid: (existing?.amountPaid || 0) + amount },
-                payment: amount > 0 ? makePayment(payload.id, payload.name, amount) : undefined,
+                payment: amount > 0 ? makePayment(payload.id, payload.name, amount, paymentMethod) : undefined,
             })
         }
         closeModal()
@@ -645,6 +650,14 @@ export default function Members() {
                                     />
                                     {amountError && <span className="ui-form-error">{amountError}</span>}
                                 </div>
+                                {mode !== 'edit' && (
+                                    <div className="ui-form-field">
+                                        <label className="ui-form-label">Payment Method</label>
+                                        <Select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
+                                            {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+                                        </Select>
+                                    </div>
+                                )}
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Status (Auto)</label>
                                     <input
@@ -802,6 +815,12 @@ export default function Members() {
                             onChange={e => setPaymentAmount(e.target.value)}
                             autoFocus
                         />
+                    </div>
+                    <div className="ui-form-field">
+                        <label className="ui-form-label">Payment Method</label>
+                        <Select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
+                            {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+                        </Select>
                     </div>
                     <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
                         <button type="button" className="btn btn-secondary" onClick={() => setPaymentTarget(null)}>Cancel</button>

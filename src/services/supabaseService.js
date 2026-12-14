@@ -312,6 +312,7 @@ export function fromDbPayment(row) {
         memberId: row.member_id,
         memberName: row.member_name || '',
         amount: Number(row.amount ?? 0),
+        method: row.method || '',
         paidAt: row.paid_at,
     }
 }
@@ -791,6 +792,7 @@ export const db = {
             member_id: payment.memberId,
             member_name: payment.memberName || null,
             amount: Number(payment.amount),
+            method: payment.method || null,
             paid_at: payment.paidAt,
             created_by: isUuid(createdBy) ? createdBy : null,
         })

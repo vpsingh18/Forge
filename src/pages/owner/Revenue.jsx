@@ -44,7 +44,8 @@ export default function Revenue() {
                 type: m?.membershipType,
                 amount: p.amount || 0,
                 date: p.paidAt,
-                method: i % 3 === 0 ? 'Card' : i % 2 === 0 ? 'UPI' : 'Cash',
+                // older payments predate the method column; treat them as Cash
+                method: p.method || 'Cash',
                 receipt: `REC-${receiptSuffix}`
             }
         }).sort((a, b) => new Date(b.date) - new Date(a.date))
