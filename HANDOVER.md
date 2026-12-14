@@ -261,3 +261,10 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 - No Supabase changes.
 
 **Verification**: lint (file) and build pass. Live, as the trainer, with the clock faked where needed: at 21:01 today's list was empty; 15 Dec showed all 31 slots; custom 20:00 today was refused and Confirm disabled, custom 23:00 was allowed; at 10:10 the list started at 10:30 AM; picking 10:30 and moving the clock to 10:40 before Confirm was refused; at 21:45 the "No slots left today" message showed. No page errors. Nothing was booked.
+
+**Follow-up (user request, same day):**
+- **Preset slots now follow gym hours 5:00 AM–10:00 PM**: From offers 5:00 AM–9:30 PM, To runs up to 10:00 PM (30-minute steps). The hours are two constants (`GYM_OPEN_HOUR`, `GYM_CLOSE_HOUR`) at the top of `SessionBookingModal.jsx`.
+- **Custom time uses Hour / Minute / AM-PM dropdowns** (minutes in 5-minute steps) instead of the browser's time box, which showed 24-hour time on some devices. It still saves "HH:MM" (24h), so nothing else changed. Custom time is deliberately **not** limited to gym hours (it's for exceptions).
+- Confirm now also looks dimmed when the times are invalid (it was already disabled, but looked active).
+- **Verification**: lint (file) and build pass. Live on 16 Dec: From list 34 slots (5:00 AM … 9:30 PM); after 9:30 PM the To list is just 10:00 PM. Custom 12:00 AM–1:30 AM → "90 min", 12:00 PM–1:15 PM → "75 min", 11:55 PM–1:15 PM refused; hour picked without AM/PM keeps Confirm disabled. Today at ~21:00: custom 8 PM refused as past, 11 PM–11:45 PM allowed. Phone (390px): From and To stack, three dropdowns fit. No page errors; nothing booked.
+- **Planned (later)**: gym open/close time in owner Settings; the preset slots should then come from those settings instead of the constants.

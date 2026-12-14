@@ -4,15 +4,49 @@ import Modal from '../../components/Modal'
 import { Avatar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { findSessionClashes, todayISO } from '../../utils/helpers'
 
+// shortcut: fixed gym hours (5 AM–10 PM); read them from gym Settings once open/close times are added there
+const GYM_OPEN_HOUR = 5
+const GYM_CLOSE_HOUR = 22
+
 function generateTimeSlots() {
     const slots = []
-    for (let h = 6; h <= 21; h++) {
+    for (let h = GYM_OPEN_HOUR; h <= GYM_CLOSE_HOUR; h++) {
         slots.push(`${String(h).padStart(2, '0')}:00`)
-        if (h < 21) slots.push(`${String(h).padStart(2, '0')}:30`)
+        if (h < GYM_CLOSE_HOUR) slots.push(`${String(h).padStart(2, '0')}:30`)
     }
     return slots
 }
+// Ends run up to closing time; starts stop half an hour before it
 const TIME_SLOTS = generateTimeSlots()
+const START_SLOTS = TIME_SLOTS.slice(0, -1)
+const HOURS_12 = Array.from({ length: 12 }, (_, i) => String(i + 1))
+const MINUTES_5 = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'))
+
+// Hour / minute / AM-PM picker that reports "HH:MM" (24h) once hour and AM/PM are chosen
+function TimePicker12({ value, onChange }) {
+    const [vh, vm] = value ? value.split(':').map(Number) : []
+    const [hour, setHour] = useState(value ? String(vh % 12 || 12) : '')
+    const [minute, setMinute] = useState(value ? String(vm).padStart(2, '0') : '00')
+    const [ampm, setAmpm] = useState(value ? (vh >= 12 ? 'PM' : 'AM') : '')
+    function update(h, m, ap) {
+        setHour(h); setMinute(m); setAmpm(ap)
+        if (h && ap) onChange(`${String((Number(h) % 12) + (ap === 'PM' ? 12 : 0)).padStart(2, '0')}:${m}`)
+    }
+    return (
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+            <Select size="sm" placeholder="Hr" value={hour} onChange={e => update(e.target.value, minute, ampm)}>
+                {HOURS_12.map(h => <option key={h} value={h}>{h}</option>)}
+            </Select>
+            <Select size="sm" placeholder="Min" value={minute} onChange={e => update(hour, e.target.value, ampm)}>
+                {MINUTES_5.map(m => <option key={m} value={m}>{m}</option>)}
+            </Select>
+            <Select size="sm" placeholder="AM/PM" value={ampm} onChange={e => update(hour, minute, e.target.value)}>
+                <option value="AM">AM</option>
+                <option value="PM">PM</option>
+            </Select>
+        </div>
+    )
+}
 
 // True if `time` ("HH:MM") on `date` is already in the past; read fresh each call so an open form can't go stale
 function startHasPassed(date, time) {
@@ -121,14 +155,14 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
     // "HH:MM" strings compare correctly as text
     const endBeforeStart = !!(timeFrom && timeTo && timeTo <= timeFrom)
     const startPassed = !!timeFrom && startHasPassed(date, timeFrom)
-    const fromSlots = TIME_SLOTS.filter(t => !startHasPassed(date, t))
+    const fromSlots = START_SLOTS.filter(t => !startHasPassed(date, t))
 
     const selectedClient = ptClients.find(c => c.id === clientId)
     const toSlots = useMemo(() => TIME_SLOTS.filter(t => t > timeFrom), [timeFrom])
     const [clashError, setClashError] = useState('')
     const clashesFor = (from, to) => findSessionClashes(sessions, { trainerId, date, timeFrom: from, timeTo: to })
     // A start time is taken if a session is running during its first half hour
-    const nextSlot = t => TIME_SLOTS[TIME_SLOTS.indexOf(t) + 1] || '22:00'
+    const nextSlot = t => TIME_SLOTS[TIME_SLOTS.indexOf(t) + 1]
 
     function reset() {
         setStep(1); setClientId(null); setDate(''); setTimeFrom(''); setTimeTo(''); setNotes(''); setDone(false); setClashError(''); setCustomTime(false)
@@ -249,10 +283,10 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                         {customTime ? (
                             <FormGrid cols={2}>
                                 <FormField label="From">
-                                    <input className="input font-mono" type="time" value={timeFrom} onChange={e => { setTimeFrom(e.target.value); setClashError('') }} />
+                                    <TimePicker12 value={timeFrom} onChange={v => { setTimeFrom(v); setClashError('') }} />
                                 </FormField>
                                 <FormField label="To">
-                                    <input className="input font-mono" type="time" value={timeTo} onChange={e => { setTimeTo(e.target.value); setClashError('') }} />
+                                    <TimePicker12 value={timeTo} onChange={v => { setTimeTo(v); setClashError('') }} />
                                 </FormField>
                             </FormGrid>
                         ) : (
@@ -310,7 +344,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                                 className={`btn btn-sm ${done ? 'btn-secondary' : 'btn-primary'}`}
                                 disabled={!timeFrom || !timeTo || endBeforeStart || startPassed || done}
                                 onClick={handleConfirm}
-                                style={{ minWidth: 148, opacity: timeFrom && timeTo ? 1 : 0.4 }}
+                                style={{ minWidth: 148, opacity: timeFrom && timeTo && !endBeforeStart && !startPassed ? 1 : 0.4 }}
                             >
                                 {done ? '✓ Session Booked!' : 'Confirm Session'}
                             </button>
