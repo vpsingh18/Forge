@@ -201,7 +201,8 @@ export function fromDbTrainer(row) {
         phone: row.phone || '',
         specialization: row.specialization || 'General Conditioning',
         experience: row.experience ?? 0,
-        rating: Number(row.rating ?? 4.8),
+        // trainers.rating is only a 4.8 default, not real data; "—" until members rate
+        rating: null,
         clientCount: 0,
         activeClients: [],
         certifications: row.certifications || [],
@@ -219,7 +220,6 @@ export function toDbTrainer(t) {
         phone: t.phone || null,
         specialization: t.specialization || 'General Conditioning',
         experience: Number(t.experience ?? 0),
-        rating: Number(t.rating ?? 4.8),
         certifications: t.certifications || [],
         status: t.status || 'active',
         join_date: t.joinDate || new Date().toISOString().split('T')[0],
@@ -616,7 +616,6 @@ export const db = {
         if (payload.phone !== undefined) patch.phone = payload.phone
         if (payload.specialization !== undefined) patch.specialization = payload.specialization
         if (payload.experience !== undefined) patch.experience = Number(payload.experience)
-        if (payload.rating !== undefined) patch.rating = Number(payload.rating)
         if (payload.certifications !== undefined) patch.certifications = payload.certifications
         if (payload.status !== undefined) patch.status = payload.status
         if (payload.sessionsThisMonth !== undefined) patch.sessions_this_month = Number(payload.sessionsThisMonth)

@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, retentionPct, todayISO, sessionDisplay, timeToMinutes } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
@@ -21,6 +21,13 @@ function fmt12(t) {
     if (mins == null) return t
     const h = Math.floor(mins / 60)
     return `${h % 12 || 12}:${String(mins % 60).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
+}
+
+// Local YYYY-MM-DD for n days before today
+function isoDaysAgo(n) {
+    const d = new Date()
+    d.setDate(d.getDate() - n)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export default function TrainerDashboard() {
@@ -133,9 +140,14 @@ export default function TrainerDashboard() {
         const progressColor = hasWeight && w.direction !== 'STABLE'
             ? { POSITIVE: 'var(--success)', NEGATIVE: 'var(--danger)' }[w.sentiment] ?? 'var(--text-muted)'
             : 'var(--text-muted)'
-        const attendanceRate = m.totalWorkouts > 0 ? Math.min(100, Math.round(m.totalWorkouts / 2.5)) : 0
-        const status = m.streak > 7 ? 'On Fire' : m.streak === 0 ? 'At Risk' : 'Active'
-        const statusColor = status === 'On Fire' ? 'var(--accent)' : status === 'At Risk' ? 'var(--danger)' : 'var(--success)'
+        // Real gym check-ins: days visited in the last 30 days; no check-ins ever -> "—"
+        const visitDates = new Set((state.clientAttendance || []).filter(r => r.memberId === m.id).map(r => r.date))
+        const hasVisits = visitDates.size > 0
+        const daysVisited = [...visitDates].filter(d => d >= isoDaysAgo(29) && d <= today).length
+        const attendanceRate = hasVisits ? Math.round(daysVisited / 30 * 100) : null
+        // At Risk = no visit in the last 7 days
+        const status = !hasVisits ? '—' : [...visitDates].some(d => d >= isoDaysAgo(6) && d <= today) ? 'Active' : 'At Risk'
+        const statusColor = status === 'At Risk' ? 'var(--danger)' : status === 'Active' ? 'var(--success)' : 'var(--text-muted)'
         const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#EF4444', '#F59E0B']
         return {
             id: m.id || idx,
@@ -144,6 +156,7 @@ export default function TrainerDashboard() {
             sub: `${m.goal} · ${m.totalWorkouts} workouts`,
             goal: m.goal,
             attendance: attendanceRate,
+            daysVisited,
             progress: progressValue,
             progressColor,
             status,
@@ -175,12 +188,12 @@ export default function TrainerDashboard() {
         {
             key: 'attendance',
             label: 'Attendance',
-            render: c => (
+            render: c => c.attendance == null ? <span style={{ color: 'var(--text-muted)' }}>—</span> : (
                 <div style={{ minWidth: 80 }}>
                     <div className="td-progress-bar">
                         <div style={{ width: `${c.attendance}%`, background: c.attendance > 60 ? 'var(--success)' : 'var(--danger)' }} />
                     </div>
-                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{c.attendance}%</span>
+                    <span style={{ fontSize: 10, color: 'var(--text-muted)' }}>{c.daysVisited}/30 days</span>
                 </div>
             ),
         },
@@ -197,7 +210,7 @@ export default function TrainerDashboard() {
             key: 'status',
             label: 'Status',
             render: c => (
-                <span className="tag" style={{ background: `${c.statusColor}22`, color: c.statusColor }}>{c.status}</span>
+                c.status === '—' ? <span style={{ color: 'var(--text-muted)' }}>—</span> : <span className="tag" style={{ background: `${c.statusColor}22`, color: c.statusColor }}>{c.status}</span>
             ),
         },
         {
@@ -234,9 +247,9 @@ export default function TrainerDashboard() {
                 <div className="td-main">
                     <StatGrid cols={4}>
                         <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} />
-                        <StatCard label="Today's Sessions" value={todaysSessions.length} trend="On track" trendVariant="success" trendDirection="none" sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} />
-                        <StatCard label="Avg Client Rating" value={trainerData?.rating || '—'} trend="Top trainer" trendVariant="success" trendDirection="none" sub={`From ${clientCount} clients`} />
-                        <StatCard label="Client Retention" value={`${clientCount > 0 ? Math.round(myClients.filter(m => computeMemberStatus(m.expiryDate, m.status) !== 'expired').length / clientCount * 100) : 0}%`} trend={`${clientCount} total`} trendDirection="none" sub="Gym avg: 80%" />
+                        <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} />
+                        <StatCard label="Avg Client Rating" value={trainerData?.rating ?? '—'} sub={trainerData?.ratingCount ? `From ${trainerData.ratingCount} rating${trainerData.ratingCount === 1 ? '' : 's'}` : 'No ratings yet'} />
+                        <StatCard label="Client Retention" value={retentionPct(myClients)} trend={`${clientCount} total`} trendDirection="none" sub={`Gym avg: ${retentionPct(state.members)}`} />
                     </StatGrid>
 
                     <Card
@@ -254,41 +267,6 @@ export default function TrainerDashboard() {
                             emptyText="No clients assigned to you yet."
                         />
                     </Card>
-
-                    <div className="grid-2">
-                        <Card
-                            title="Today's Assignments"
-                            headerActions={<span className="tag tag-success">★ AI Suggested</span>}
-                        >
-                            {myClients.length > 0 ? (
-                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                    <div>
-                                        <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{myClients[0].name} — {myClients[0].goal}</p>
-                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Assigned by you · {myClients[0].totalWorkouts} workouts done</p>
-                                    </div>
-                                    <button className="btn btn-primary btn-sm" onClick={() => navigate('/trainer/workout-builder')}>Edit</button>
-                                </div>
-                            ) : (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No assignments today.</p>
-                            )}
-                        </Card>
-                        <Card
-                            title="Diet Chart Builder"
-                            headerActions={<span className="tag tag-success">★ AI Generated</span>}
-                        >
-                            {ptClients.length > 0 ? (
-                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                    <div>
-                                        <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{ptClients[0].name} — {ptClients[0].goal} Plan</p>
-                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>2,500 kcal · High Protein</p>
-                                    </div>
-                                    <button className="btn btn-primary btn-sm" onClick={() => navigate('/trainer/diet-builder')}>Edit</button>
-                                </div>
-                            ) : (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No PT clients for diet charts.</p>
-                            )}
-                        </Card>
-                    </div>
                 </div>
 
                 {/* Right Sidebar */}

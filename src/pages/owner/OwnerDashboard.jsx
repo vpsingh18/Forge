@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, retentionPct } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -54,10 +54,10 @@ export default function OwnerDashboard() {
             name: t.name,
             initials: getInitials(t.name),
             clients: t.clientCount,
-            retention: `${Math.round(85 + t.rating * 2)}%`,
+            retention: retentionPct(state.members.filter(m => m.trainerId === t.id)),
             rating: t.rating
         }))
-        .sort((a, b) => b.rating - a.rating)
+        .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
 
     // Construct Action Feed
     const actionFeed = [
@@ -189,7 +189,7 @@ export default function OwnerDashboard() {
                                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{t.name}</p>
                                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{t.clients} clients · {t.retention} retention</p>
                                     </div>
-                                    <span style={{ fontSize: 'var(--text-sm)', color: 'var(--accent)', fontWeight: 700 }}>★ {t.rating}</span>
+                                    <span style={{ fontSize: 'var(--text-sm)', color: 'var(--accent)', fontWeight: 700 }}>★ {t.rating ?? '—'}</span>
                                 </div>
                             ))}
                             {trainerPerformance.length === 0 && (

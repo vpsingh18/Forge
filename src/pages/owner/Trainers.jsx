@@ -157,7 +157,7 @@ export default function Trainers() {
 
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
                                 {[
-                                    { icon: Star, label: 'Rating', value: trainer.rating, mono: true },
+                                    { icon: Star, label: 'Rating', value: trainer.rating ?? '—', mono: true },
                                     { icon: Users, label: 'Clients', value: trainer.clientCount, mono: true },
                                     { icon: Dumbbell, label: 'Sessions/Month', value: trainer.sessionsThisMonth, mono: true },
                                     { icon: Award, label: 'Experience', value: `${trainer.experience} yrs`, mono: false }

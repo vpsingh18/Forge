@@ -62,6 +62,12 @@ export function todayISO() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+// Share of members whose membership hasn't expired, as "85%"; "—" with no members
+export function retentionPct(members) {
+    if (!members.length) return '—'
+    return `${Math.round(members.filter(m => computeMemberStatus(m.expiryDate, m.status) !== 'expired').length / members.length * 100)}%`
+}
+
 // "07:00" (trainer bookings) or "07:00 AM" (member requests) -> minutes since midnight; null if unparseable
 export function timeToMinutes(time) {
     const m = /^\s*(\d{1,2}):(\d{2})\s*([AaPp][Mm])?\s*$/.exec(time || '')

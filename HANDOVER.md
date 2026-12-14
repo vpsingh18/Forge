@@ -268,3 +268,21 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 - Confirm now also looks dimmed when the times are invalid (it was already disabled, but looked active).
 - **Verification**: lint (file) and build pass. Live on 16 Dec: From list 34 slots (5:00 AM … 9:30 PM); after 9:30 PM the To list is just 10:00 PM. Converter self-check passes (7:15 PM → 19:15, 12:00 AM → 00:00, 12:30 PM → 12:30, blank minute → :00; hour 21 or 0, minute 60, missing AM/PM refused). Live: typing "7:a1" into the hour box leaves "71" (digits only, then flagged); hour 21 and minute 75 show the error and keep Confirm disabled; 7:15 PM–8 PM (blank minute) → "7:15 PM – 8:00 PM (45 min)"; 12:00 AM–1:30 AM → 90 min; 9 PM–8 PM refused; today ~21:00: 8 PM refused as past, 11:10 PM–11:50 PM allowed. Phone (390px): From and To stack and fit. No page errors; nothing booked.
 - **Planned (later)**: gym open/close time in owner Settings; the preset slots should then come from those settings instead of the constants.
+
+## 13. Trainer QA — T8 placeholder figures and labels (2026-12-15)
+
+**Done** (rule from the user: show real gym data, or "—" when there is none yet; never a default value):
+- **Trainer dashboard** (`TrainerDashboard.jsx`):
+  - Removed the "Today's Assignments" and "Diet Chart Builder" cards (with their "AI Suggested" / "AI Generated" badges and the fixed "2,500 kcal · High Protein" line). The user said they aren't needed.
+  - Removed the "On Track" and "Top Trainer" tags.
+  - Avg Client Rating shows "—" / "No ratings yet" (see Ratings below).
+  - Client Retention "Gym avg" is now real: share of all gym members whose membership hasn't expired; "—" with no members. Shared as `retentionPct()` in `helpers.js`. The trainer's own retention also shows "—" with no clients (was 0%).
+  - Roster **Attendance** = days the client checked in at the gym (`client_attendance`) in the last 30 days, shown as a bar and "N/30 days"; "—" if the client has never checked in. (Was `totalWorkouts / 2.5`.)
+  - Roster **Status** = "Active" if checked in during the last 7 days, "At Risk" if not (user-approved rule), "—" with no check-ins ever. "On Fire" (from the untracked streak field) was dropped.
+- **Rating 4.8**: `trainers.rating` only ever held the 4.8 database default, so the app no longer reads or writes it (`fromDbTrainer` → `rating: null`; removed from `toDbTrainer` and the trainer patch). It shows "—" in the trainer top bar, trainer dashboard, member dashboard trainer card, owner Trainers page, owner Members trainer picker and owner dashboard trainer list. Real ratings come from members (separate task below).
+- **Owner dashboard** trainer list: retention was `85 + rating × 2` (fake); it's now the real retention of that trainer's clients via `retentionPct()`; sort puts unrated trainers last.
+- No Supabase changes.
+
+**Verification**: lint (changed files) and build pass. Live as the trainer: pill "Rated —", rating card "—" / "No ratings yet", retention 100% / Gym avg 100%, roster Attendance 2/30, 1/30, 1/30 days and Status Active from real check-ins, no AI badges, no "On Track", no "4.8". Live as the member: trainer line "Muscle Training · ★ —". No page errors. Owner pages not checked live (no owner test login); build/lint only.
+
+**Side effects to note**: owner **Analytics** "trainer performance" score is `rating / 5 × 100`, so it's 0 for every trainer until ratings exist. CSV import still accepts a `rating` column but it's now ignored.

@@ -214,7 +214,7 @@ export default function MemberDashboard() {
                                 <div style={{ width: 36, height: 36, borderRadius: 'var(--radius-full)', background: 'var(--accent)', color: 'var(--bg-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 12, fontWeight: 800 }}>{getInitials(myTrainer.name)}</div>
                                 <div>
                                     <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{myTrainer.name}</p>
-                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{myTrainer.specialization} · ★ {myTrainer.rating}</p>
+                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{myTrainer.specialization} · ★ {myTrainer.rating ?? '—'}</p>
                                 </div>
                             </div>
                         </div>
