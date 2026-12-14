@@ -109,6 +109,9 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
     const [timeTo, setTimeTo] = useState('')
     const [notes, setNotes] = useState('')
     const [done, setDone] = useState(false)
+    const [customTime, setCustomTime] = useState(false)
+    // "HH:MM" strings compare correctly as text
+    const endBeforeStart = !!(timeFrom && timeTo && timeTo <= timeFrom)
 
     const selectedClient = ptClients.find(c => c.id === clientId)
     const toSlots = useMemo(() => TIME_SLOTS.filter(t => t > timeFrom), [timeFrom])
@@ -118,13 +121,13 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
     const nextSlot = t => TIME_SLOTS[TIME_SLOTS.indexOf(t) + 1] || '22:00'
 
     function reset() {
-        setStep(1); setClientId(null); setDate(''); setTimeFrom(''); setTimeTo(''); setNotes(''); setDone(false); setClashError('')
+        setStep(1); setClientId(null); setDate(''); setTimeFrom(''); setTimeTo(''); setNotes(''); setDone(false); setClashError(''); setCustomTime(false)
     }
 
     function handleClose() { reset(); onClose() }
 
     function handleConfirm() {
-        if (done) return
+        if (done || endBeforeStart) return
         const clash = clashesFor(timeFrom, timeTo)[0]
         if (clash) {
             setClashError(`Clashes with ${clash.clientName || 'another session'} (${clash.timeFrom}–${clash.timeTo || '?'}, ${clash.status}).`)
@@ -223,6 +226,25 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                             <strong>{selectedClient?.name}</strong> · {new Date(date + 'T00:00:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
                         </p>
 
+                        <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            style={{ alignSelf: 'flex-start' }}
+                            onClick={() => { setCustomTime(c => !c); setTimeFrom(''); setTimeTo(''); setClashError('') }}
+                        >
+                            {customTime ? 'Use time list' : 'Custom time'}
+                        </button>
+
+                        {customTime ? (
+                            <FormGrid cols={2}>
+                                <FormField label="From">
+                                    <input className="input font-mono" type="time" value={timeFrom} onChange={e => { setTimeFrom(e.target.value); setClashError('') }} />
+                                </FormField>
+                                <FormField label="To">
+                                    <input className="input font-mono" type="time" value={timeTo} onChange={e => { setTimeTo(e.target.value); setClashError('') }} />
+                                </FormField>
+                            </FormGrid>
+                        ) : (
                         <FormGrid cols={2}>
                             <FormField label="From">
                                 <Select placeholder="Select time" value={timeFrom} onChange={e => { setTimeFrom(e.target.value); setTimeTo(''); setClashError('') }}>
@@ -241,6 +263,8 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                                 </Select>
                             </FormField>
                         </FormGrid>
+                        )}
+                        {endBeforeStart && <span className="ui-form-error">End time must be after the start time.</span>}
 
                         <FormField label="Notes (optional)">
                             <textarea
@@ -253,7 +277,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                             />
                         </FormField>
 
-                        {timeFrom && timeTo && (
+                        {timeFrom && timeTo && !endBeforeStart && (
                             <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', fontSize: 'var(--text-sm)' }}>
                                 <span style={{ fontWeight: 700 }}>Session Summary:</span>{' '}
                                 <span style={{ color: 'var(--accent)' }}>{fmt12(timeFrom)} – {fmt12(timeTo)}</span>
@@ -271,7 +295,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                             <button className="btn btn-secondary btn-sm" onClick={() => setStep(2)}>← Back</button>
                             <button
                                 className={`btn btn-sm ${done ? 'btn-secondary' : 'btn-primary'}`}
-                                disabled={!timeFrom || !timeTo || done}
+                                disabled={!timeFrom || !timeTo || endBeforeStart || done}
                                 onClick={handleConfirm}
                                 style={{ minWidth: 148, opacity: timeFrom && timeTo ? 1 : 0.4 }}
                             >

@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, findSessionClashes, sessionDisplay } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, findSessionClashes, sessionDisplay, timeToMinutes } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
@@ -15,11 +15,12 @@ import './TrainerDashboard.css'
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
 }
+// "07:00" (trainer bookings) or "07:00 AM" (member requests) -> "7:00 AM"; unreadable times shown as saved
 function fmt12(t) {
-    if (!t) return t
-    const [h, m] = t.split(':').map(Number)
-    const ampm = h >= 12 ? 'PM' : 'AM'
-    return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${ampm}`
+    const mins = timeToMinutes(t)
+    if (mins == null) return t
+    const h = Math.floor(mins / 60)
+    return `${h % 12 || 12}:${String(mins % 60).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
 }
 
 export default function TrainerDashboard() {
@@ -120,11 +121,6 @@ export default function TrainerDashboard() {
         }
         dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: session.id, status: 'Completed', checkIn: nowTime() } })
         return { name }
-    }
-
-    function handleSessionButtonCheckIn(sessionId) {
-        const r = handleSessionCheckIn(sessionId)
-        if (r.blocked === 'expired') window.alert(`${r.name}'s membership has expired. Session not checked in.`)
     }
 
     // PT clients first; sort is stable so existing order holds within each group
@@ -319,7 +315,7 @@ export default function TrainerDashboard() {
                                 )}
                                 {s.status === 'Confirmed' && !s.checkIn && (
                                     <div className="td-session-actions">
-                                        <button className="btn btn-primary btn-sm" onClick={() => handleSessionButtonCheckIn(s.id)}>Check in</button>
+                                        <button className="btn btn-primary btn-sm" onClick={() => setAttendanceModal('scan')}>Check in</button>
                                         <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
                                     </div>
                                 )}
@@ -417,7 +413,9 @@ export default function TrainerDashboard() {
             />
 
             <AttendanceModal
-                isOpen={attendanceModal}
+                key={attendanceModal === 'scan' ? 'scan' : 'normal'} // fresh scanner per session Check in
+                autoScan={attendanceModal === 'scan'}
+                isOpen={!!attendanceModal}
                 onClose={() => setAttendanceModal(false)}
                 trainerRecord={trainerRecord}
                 ptClients={ptClients}

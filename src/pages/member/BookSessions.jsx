@@ -17,6 +17,12 @@ const TIME_SLOTS = [
     { from: '08:00 PM', to: '09:00 PM' },
 ]
 
+// "17:05" (time input) -> "05:05 PM", the format the fixed slots use
+function to12(t) {
+    const [h, m] = t.split(':').map(Number)
+    return `${String(h % 12 || 12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
+}
+
 export default function BookSessions() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
@@ -27,7 +33,10 @@ export default function BookSessions() {
     const [selectedTrainerId, setTrainerId] = useState('')
     const trainerId = selectedTrainerId || defaultTrainer?.id || ''
     const [date, setDate] = useState(() => new Date(Date.now() + 86400000).toISOString().split('T')[0])
-    const [slotIndex, setSlotIndex] = useState(0)
+    const [slotIndex, setSlotIndex] = useState(0) // -1 = custom time
+    const [customFrom, setCustomFrom] = useState('')
+    const [customTo, setCustomTo] = useState('')
+    const customInvalid = slotIndex === -1 && (!customFrom || !customTo || customTo <= customFrom)
     const [notes, setNotes] = useState('')
 
     const [tab, setTab] = useState('upcoming')
@@ -48,8 +57,10 @@ export default function BookSessions() {
 
     const handleBook = (e) => {
         e.preventDefault()
-        if (!date || !trainerId) return
-        const slot = TIME_SLOTS[slotIndex] || TIME_SLOTS[0]
+        if (!date || !trainerId || customInvalid) return
+        const slot = slotIndex === -1
+            ? { from: to12(customFrom), to: to12(customTo) }
+            : TIME_SLOTS[slotIndex] || TIME_SLOTS[0]
         dispatch({
             type: 'ADD_SESSION',
             payload: {
@@ -196,7 +207,28 @@ export default function BookSessions() {
                                     {slot.from} - {slot.to}
                                 </button>
                             ))}
+                            <button
+                                type="button"
+                                className={`btn btn-sm ${slotIndex === -1 ? 'btn-primary' : 'btn-secondary'}`}
+                                onClick={() => setSlotIndex(-1)}
+                                style={{ justifyContent: 'center', gridColumn: '1 / -1' }}
+                            >
+                                Custom time
+                            </button>
                         </FormGrid>
+                        {slotIndex === -1 && (
+                            <FormGrid cols={2} style={{ marginTop: 'var(--space-2)' }}>
+                                <FormField label="From">
+                                    <input className="input font-mono" type="time" value={customFrom} onChange={e => setCustomFrom(e.target.value)} required />
+                                </FormField>
+                                <FormField label="To">
+                                    <input className="input font-mono" type="time" value={customTo} onChange={e => setCustomTo(e.target.value)} required />
+                                </FormField>
+                            </FormGrid>
+                        )}
+                        {slotIndex === -1 && customFrom && customTo && customTo <= customFrom && (
+                            <span className="ui-form-error">End time must be after the start time.</span>
+                        )}
                     </FormField>
 
                     <FormField label="Session Focus / Notes">
@@ -210,7 +242,7 @@ export default function BookSessions() {
 
                     <FormActions>
                         <button type="button" className="btn btn-secondary btn-sm" onClick={() => setIsModalOpen(false)}>Cancel</button>
-                        <button type="submit" className="btn btn-primary btn-sm">Confirm Request</button>
+                        <button type="submit" className="btn btn-primary btn-sm" disabled={customInvalid} style={{ opacity: customInvalid ? 0.4 : 1 }}>Confirm Request</button>
                     </FormActions>
                 </form>
             </Modal>

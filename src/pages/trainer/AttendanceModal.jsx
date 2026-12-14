@@ -12,9 +12,9 @@ export default function AttendanceModal({
     isOpen, onClose,
     trainerRecord, ptClients, allMembers,
     onClockIn, onClockOut,
-    onMarkClientAttendance, onSessionCheckIn, clientAttendance
+    onMarkClientAttendance, onSessionCheckIn, clientAttendance, autoScan = false
 }) {
-    const [mode,            setMode]            = useState('self')
+    const [mode,            setMode]            = useState(autoScan ? 'client' : 'self')
     const [scanning,        setScanning]        = useState(false)
     const [cameraError,     setCameraError]     = useState(null)
     const [scanResult,      setScanResult]      = useState(null)   // { success, name }
@@ -90,8 +90,13 @@ export default function AttendanceModal({
     function startCamera() {
         setCameraError(null)
         setScanResult(null)
+        openStream()
+    }
+
+    function openStream(isCancelled = () => false) {
         navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } })
             .then(stream => {
+                if (isCancelled()) { stream.getTracks().forEach(t => t.stop()); return }
                 streamRef.current = stream
                 if (videoRef.current) { videoRef.current.srcObject = stream; videoRef.current.play() }
                 setScanning(true)
@@ -99,6 +104,14 @@ export default function AttendanceModal({
             })
             .catch(() => setCameraError('Camera access was denied. Please allow camera permission and try again.'))
     }
+
+    // Opened from a session's Check in: start scanning straight away (component is remounted per open)
+    useEffect(() => {
+        if (!autoScan) return
+        let cancelled = false
+        openStream(() => cancelled)
+        return () => { cancelled = true }
+    }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
     function handleQRDecode(data) {
         stopCamera()

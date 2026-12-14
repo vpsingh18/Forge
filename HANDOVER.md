@@ -217,5 +217,11 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 - **Owner Schedule** (`src/pages/owner/Schedule.jsx`): Completed / No-show tags show in red (anything not Confirmed/Pending = danger). Add proper colours later (user asked not to change it now).
 - **Owner Analytics** counts only `Confirmed` sessions; decide whether `Completed` should count too.
 - **Member BookSessions** used to tag everything not Confirmed as warning; now handled by `sessionDisplay`. Check that the owner and member dashboards don't need the same change.
-- **Existing trainer bug (not T6, not fixed):** the trainer dashboard's `fmt12` shows "11:NaN AM" for member-requested times that are already in "11:30 AM" format. Fix it as its own trainer task (can reuse `timeToMinutes` in `helpers.js`).
 - QA sheet status for T6: update by hand.
+
+### Follow-up (2026-12-14, same section)
+- **Check in opens the scanner**: the Check in button on Today's Sessions no longer checks in directly. It opens Mark Attendance on the Client Attendance tab with the camera already on (`AttendanceModal` `autoScan` prop; the modal is remounted per open via `key`). The scan checks in whichever session's QR it reads. The Mark Attendance button still opens on My Attendance. A stale camera stream from React StrictMode's double effect is stopped.
+- **"11:NaN AM" fixed**: `fmt12` in `TrainerDashboard.jsx` reads both "07:00" and "07:00 AM" via `timeToMinutes`, and shows unreadable values as saved.
+- **Custom time slot**: trainer Book Session (step 3) has a "Custom time" / "Use time list" toggle with free From/To time inputs; the existing clash check still runs on confirm. Member Book PT Session has a "Custom time" option below the fixed slots, saved as "07:15 AM" like the fixed slots. Both block an end time that isn't after the start time.
+- **Live test**: member booked a custom 2026-12-15 07:15–08:00 request (Pending); the error and disabled button showed for 08:00→07:30. Trainer booked custom 21:15–21:45 and 21:50–22:20 sessions for Arun today (the error showed for 21:15→20:00). Today's Sessions showed no "NaN". Check in on the 9:15 PM card opened the scanner already scanning and checked the session in from the member's QR. Check in on the 9:50 PM card, scanning the same QR, showed "Session already checked in". No console errors after the camera fix.
+- **More test data on the live project**: the sessions above (9:15 PM is Attended with a check-in time; 9:50 PM is still Confirmed; the 15 Dec 07:15 request is Pending).
