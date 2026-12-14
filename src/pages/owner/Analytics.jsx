@@ -2,8 +2,10 @@ import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, StatGrid, Select } from '../../components/ui'
+import { PageHeader, Card, StatGrid, Select, FormActions } from '../../components/ui'
 import StatCard from '../../components/StatCard'
+import Modal from '../../components/Modal'
+import MiniCalendar from '../../components/MiniCalendar'
 import { timeToMinutes, todayISO, formatDate } from '../../utils/helpers'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -64,6 +66,15 @@ export default function Analytics() {
     const [customFrom, setCustomFrom] = useState(today.slice(0, 8) + '01')
     const [customTo, setCustomTo] = useState(today)
     const isCustom = timeframe === 'Custom'
+    const [rangeDraft, setRangeDraft] = useState(null) // { from, to } while the custom-range popup is open
+
+    // 1st click sets the start, 2nd sets the end (earlier click becomes the start)
+    function pickRangeDate(iso) {
+        setRangeDraft(d => (!d.from || d.to) ? { from: iso, to: '' } : iso < d.from ? { from: iso, to: d.from } : { from: d.from, to: iso })
+    }
+    function applyCustomRange() {
+        setCustomFrom(rangeDraft.from); setCustomTo(rangeDraft.to); setTimeframe('Custom'); setRangeDraft(null)
+    }
     const [rangeStart, rangeEnd] = isCustom ? [customFrom, customTo] : getTimeframeRange(timeframe)
     const periodLabel = isCustom ? `${formatDate(customFrom)} – ${formatDate(customTo)}` : timeframe
 
@@ -107,12 +118,11 @@ export default function Analytics() {
                 actions={
                     <>
                         {isCustom && (
-                            <>
-                                <input className="input input-sm" type="date" aria-label="From date" value={customFrom} max={customTo || today} onChange={e => setCustomFrom(e.target.value)} />
-                                <input className="input input-sm" type="date" aria-label="To date" value={customTo} min={customFrom} max={today} onChange={e => setCustomTo(e.target.value)} />
-                            </>
+                            <button className="btn btn-secondary btn-sm" onClick={() => setRangeDraft({ from: customFrom, to: customTo })}>
+                                {periodLabel}
+                            </button>
                         )}
-                        <Select size="sm" style={{ width: 150 }} value={timeframe} onChange={e => setTimeframe(e.target.value)}>
+                        <Select size="sm" style={{ width: 150 }} value={timeframe} onChange={e => e.target.value === 'Custom' ? setRangeDraft({ from: customFrom, to: customTo }) : setTimeframe(e.target.value)}>
                             <option>This Week</option>
                             <option>Last Week</option>
                             <option>This Month</option>
@@ -196,6 +206,26 @@ export default function Analytics() {
                     </div>
                 </Card>
             </div>
+
+            {rangeDraft && (
+                <Modal isOpen onClose={() => setRangeDraft(null)} title="Custom Date Range">
+                    <div className="ui-form">
+                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Click a start date, then an end date</p>
+                        <MiniCalendar selected={rangeDraft.from} rangeEnd={rangeDraft.to} onChange={pickRangeDate} isDisabled={iso => iso > today} />
+                        {rangeDraft.from && (
+                            <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--accent)', textAlign: 'center' }}>
+                                Selected: {formatDate(rangeDraft.from)} – {rangeDraft.to ? formatDate(rangeDraft.to) : '…'}
+                            </div>
+                        )}
+                        <FormActions align="between" bordered={false}>
+                            <button className="btn btn-secondary btn-sm" onClick={() => setRangeDraft(null)}>Cancel</button>
+                            <button className="btn btn-primary btn-sm" disabled={!rangeDraft.to} onClick={applyCustomRange} style={{ opacity: rangeDraft.to ? 1 : 0.4 }}>
+                                Apply
+                            </button>
+                        </FormActions>
+                    </div>
+                </Modal>
+            )}
         </PageContainer>
     )
 }
