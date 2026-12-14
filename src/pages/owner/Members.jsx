@@ -6,7 +6,8 @@ import { provisionMemberAccount } from '../../services/supabaseService'
 import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
-import { ActionToolbar } from '../../components/ui'
+import { PageHeader, Select } from '../../components/ui'
+import PageContainer from '../../layouts/PageContainer'
 import './Members.css'
 
 /* ── Factory: always produces a fresh default with today's date ── */
@@ -37,15 +38,24 @@ function pctToAmount(price, pct) {
 console.assert(pctToAmount(1999, '10') === '199.9' && pctToAmount(1000, '') === '' && pctToAmount(undefined, '5') === '', 'pctToAmount')
 
 /* ── A payment is always stamped with the moment it is recorded, independent of joinDate ── */
-function makePayment(memberId, memberName, amount) {
-    return { id: generateUuid(), memberId, memberName, amount, paidAt: new Date().toISOString() }
+const PAYMENT_METHODS = ['Cash', 'UPI', 'Card']
+function makePayment(memberId, memberName, amount, method) {
+    return { id: generateUuid(), memberId, memberName, amount, method, paidAt: new Date().toISOString() }
+}
+
+/* ── Whole years from a YYYY-MM-DD date of birth to today ── */
+function ageFromDob(dob) {
+    const [y, m, d] = dob.split('-').map(Number)
+    const now = new Date()
+    const hadBirthday = now.getMonth() + 1 > m || (now.getMonth() + 1 === m && now.getDate() >= d)
+    return String(now.getFullYear() - y - (hadBirthday ? 0 : 1))
 }
 
 /* ── Convert member record to form-friendly strings ── */
 function memberToForm(member) {
     return {
         ...member,
-        age: String(member.age || ''),
+        age: member.dob ? ageFromDob(member.dob) : String(member.age || ''),
         weight: String(member.weight || ''),
         height: String(member.height || ''),
         amountPaid: member.amountPaid != null ? String(member.amountPaid) : '',
@@ -96,6 +106,7 @@ export default function Members() {
     const [copiedCreds, setCopiedCreds] = useState(false)
     const [paymentTarget, setPaymentTarget] = useState(null)
     const [paymentAmount, setPaymentAmount] = useState('')
+    const [paymentMethod, setPaymentMethod] = useState('Cash')
     // discount is always stored as an amount; percent is an input convenience converted against the plan price
     const [discountMode, setDiscountMode] = useState('amount')
     const [discountPct, setDiscountPct] = useState('')
@@ -130,6 +141,7 @@ export default function Members() {
     const openAdd = () => {
         setMode('add')
         setStep(1)
+        setPaymentMethod('Cash')
         setForm(freshMember())
     }
 
@@ -156,6 +168,7 @@ export default function Members() {
 
         setMode('renew')
         setStep(2)
+        setPaymentMethod('Cash')
         setForm({
             ...memberToForm(member),
             planId: prevPlan?.id || member.planId || '',
@@ -188,6 +201,7 @@ export default function Members() {
     const openRecordPayment = (member) => {
         setPaymentTarget(member)
         setPaymentAmount('')
+        setPaymentMethod('Cash')
     }
 
     const handleRecordPayment = () => {
@@ -196,7 +210,7 @@ export default function Members() {
         dispatch({
             type: 'UPDATE_MEMBER',
             payload: { id: paymentTarget.id, amountPaid: (paymentTarget.amountPaid || 0) + amount },
-            payment: makePayment(paymentTarget.id, paymentTarget.name, amount),
+            payment: makePayment(paymentTarget.id, paymentTarget.name, amount, paymentMethod),
         })
         setPaymentTarget(null)
     }
@@ -207,6 +221,9 @@ export default function Members() {
             const next = { ...prev, [key]: value }
             if (key === 'expiryDate') {
                 next.status = computeMemberStatus(value, prev.status)
+            }
+            if (key === 'dob' && value && value <= new Date().toLocaleDateString('en-CA')) {
+                next.age = ageFromDob(value)
             }
             return next
         })
@@ -311,7 +328,7 @@ export default function Members() {
             dispatch({
                 type: 'ADD_MEMBER',
                 payload: { ...payload, id },
-                payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid) : undefined,
+                payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid, paymentMethod) : undefined,
             })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({
@@ -338,7 +355,7 @@ export default function Members() {
             dispatch({
                 type: 'UPDATE_MEMBER',
                 payload: { ...payload, amountPaid: (existing?.amountPaid || 0) + amount },
-                payment: amount > 0 ? makePayment(payload.id, payload.name, amount) : undefined,
+                payment: amount > 0 ? makePayment(payload.id, payload.name, amount, paymentMethod) : undefined,
             })
         }
         closeModal()
@@ -350,30 +367,29 @@ export default function Members() {
     }
 
     return (
-        <div className="animate-fade-in-up">
-            <div className="page-header">
-                <div>
-                    <h1 className="members-title">MEMBERS</h1>
-                    <p className="od-sub">Manage memberships and member details</p>
-                </div>
-                <div className="page-header-actions">
+        <PageContainer>
+            <PageHeader
+                title="Members"
+                accentTitle="Directory"
+                subtitle="Manage memberships and member details"
+                actions={
+                    <>
+                    <input
+                        className="input input-sm"
+                        style={{ width: 200 }}
+                        placeholder="Search member, email, trainer..."
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                    />
+                    <Select size="sm" style={{ width: 150 }} value={filter} onChange={e => setFilter(e.target.value)}>
+                        {['all', 'active', 'expiring', 'expired'].map(f => <option key={f} value={f}>{f.charAt(0).toUpperCase() + f.slice(1)}</option>)}
+                    </Select>
                     <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-member-btn">
                         <Plus size={16} /> Add Member
                     </button>
-                </div>
-            </div>
-
-            <div style={{ marginBottom: 'var(--space-6)' }}>
-                <ActionToolbar
-                    wrapped
-                    searchValue={search}
-                    onSearchChange={setSearch}
-                    searchPlaceholder="Search by member, email, or trainer..."
-                    filters={['all', 'active', 'expiring', 'expired'].map(f => ({ value: f, label: f.charAt(0).toUpperCase() + f.slice(1) }))}
-                    activeFilter={filter}
-                    onFilterChange={setFilter}
-                />
-            </div>
+                    </>
+                }
+            />
 
             <div className="members-grid">
                 {filtered.map(member => {
@@ -470,7 +486,9 @@ export default function Members() {
             {
                 filtered.length === 0 && (
                     <div className="empty-state">
-                        <p>No members match your search.</p>
+                        <p>{state.members.length === 0 && !search
+                            ? 'No members yet. Add your first member.'
+                            : 'No members match your search.'}</p>
                     </div>
                 )
             }
@@ -528,7 +546,7 @@ export default function Members() {
                             <div className="ui-form-grid ui-form-grid--2">
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Age</label>
-                                    <input className="input" type="number" min="0" value={form.age} onChange={e => handleField('age', e.target.value)} placeholder="28" style={ageError ? { borderColor: 'var(--danger)' } : {}} />
+                                    <input className="input" type="number" min="0" value={form.age} onChange={e => handleField('age', e.target.value)} readOnly={!!form.dob} title={form.dob ? 'Calculated from date of birth' : undefined} placeholder="28" style={ageError ? { borderColor: 'var(--danger)' } : {}} />
                                     {ageError && <span className="ui-form-error">{ageError}</span>}
                                 </div>
                                 <div className="ui-form-field">
@@ -636,6 +654,14 @@ export default function Members() {
                                     />
                                     {amountError && <span className="ui-form-error">{amountError}</span>}
                                 </div>
+                                {mode !== 'edit' && (
+                                    <div className="ui-form-field">
+                                        <label className="ui-form-label">Payment Method</label>
+                                        <Select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
+                                            {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+                                        </Select>
+                                    </div>
+                                )}
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Status (Auto)</label>
                                     <input
@@ -659,13 +685,13 @@ export default function Members() {
                                     <div className="plan-summary-row">
                                         <span>Price</span><strong>{formatCurrency(selectedPlan.price, currencySetting)}</strong>
                                     </div>
-                                    {Number(form.discount) > 0 && (
+                                    {Number(form.discount) > 0 && !discountError && (
                                         <div className="plan-summary-row">
                                             <span>Discount</span><strong style={{ color: 'var(--success)' }}>−{formatCurrency(Number(form.discount), currencySetting)}</strong>
                                         </div>
                                     )}
                                     <div className="plan-summary-row" style={{ fontWeight: 800 }}>
-                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, (Number(selectedPlan.price) || 0) - (Number(form.discount) || 0)), currencySetting)}</strong>
+                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, (Number(selectedPlan.price) || 0) - (discountError ? 0 : Number(form.discount) || 0)), currencySetting)}</strong>
                                     </div>
                                     {form.expiryDate && (
                                         <div className="plan-summary-row">
@@ -794,6 +820,12 @@ export default function Members() {
                             autoFocus
                         />
                     </div>
+                    <div className="ui-form-field">
+                        <label className="ui-form-label">Payment Method</label>
+                        <Select value={paymentMethod} onChange={e => setPaymentMethod(e.target.value)}>
+                            {PAYMENT_METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+                        </Select>
+                    </div>
                     <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
                         <button type="button" className="btn btn-secondary" onClick={() => setPaymentTarget(null)}>Cancel</button>
                         <button type="button" className="btn btn-primary" onClick={handleRecordPayment} disabled={!(Number(paymentAmount) > 0)}>
@@ -812,7 +844,7 @@ export default function Members() {
                 {accountCreatedInfo && (() => {
                     const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : ''
                     const credText = `Welcome to ${accountCreatedInfo.gymName}!\nLogin URL: ${loginUrl}\nEmail: ${accountCreatedInfo.email}\nTemporary Password: ${accountCreatedInfo.tempPassword}\nNote: You will be asked to reset your password immediately after signing in.`
-                    const mailtoHref = `mailto:${encodeURIComponent(accountCreatedInfo.email)}?subject=${encodeURIComponent(`Your ${accountCreatedInfo.gymName} Forge Login Credentials`)}&body=${encodeURIComponent(credText)}`
+                    const mailtoHref = `mailto:${encodeURIComponent(accountCreatedInfo.email)}?subject=${encodeURIComponent(`${accountCreatedInfo.gymName} - ${accountCreatedInfo.name} - Forge Login Credentials`)}&body=${encodeURIComponent(credText)}`
 
                     return (
                         <div className="ui-form">
@@ -883,6 +915,6 @@ export default function Members() {
                     </div>
                 </div>
             </Modal>
-        </div >
+        </PageContainer>
     )
 }

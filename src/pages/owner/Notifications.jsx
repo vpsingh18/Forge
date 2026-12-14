@@ -144,8 +144,8 @@ export default function Notifications() {
                             <FormField label="Channel">
                                 <Select value={channel} onChange={e => setChannel(e.target.value)}>
                                     <option>Push Notification</option>
-                                    <option>WhatsApp + SMS</option>
-                                    <option>Email</option>
+                                    <option value="WhatsApp + SMS" disabled>WhatsApp + SMS (coming soon)</option>
+                                    <option value="Email" disabled>Email (coming soon)</option>
                                 </Select>
                             </FormField>
                         </FormGrid>

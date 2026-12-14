@@ -13,7 +13,7 @@ export default function Renewals() {
     const [activeTab, setActiveTab] = useState('expiring')
     const [search, setSearch] = useState('')
     const [notifyModal, setNotifyModal] = useState(null)
-    const [reminderChannel, setReminderChannel] = useState('WhatsApp + SMS')
+    const [reminderChannel, setReminderChannel] = useState('Push Notification')
     const [reminderMessage, setReminderMessage] = useState('')
     const [sentToast, setSentToast] = useState(false)
 
@@ -186,7 +186,7 @@ export default function Renewals() {
                     </p>
                     <FormField label="Channel">
                         <Select value={reminderChannel} onChange={e => setReminderChannel(e.target.value)}>
-                            <option>WhatsApp + SMS</option>
+                            <option value="WhatsApp + SMS" disabled>WhatsApp + SMS (coming soon)</option>
                             <option>Push Notification</option>
                         </Select>
                     </FormField>

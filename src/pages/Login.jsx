@@ -25,7 +25,6 @@ export default function Login() {
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [passVisible, setPassVisible] = useState(false)
-    const [remember, setRemember] = useState(true)
     const [error, setError] = useState('')
     const [info, setInfo] = useState('')
     const [loading, setLoading] = useState(false)
@@ -41,7 +40,8 @@ export default function Login() {
         setInfo('')
     }
 
-    const handleSubmit = async () => {
+    const handleSubmit = async (e) => {
+        e.preventDefault()
         setError('')
         setInfo('')
 
@@ -144,10 +144,6 @@ export default function Login() {
         }, 600)
     }
 
-    const handleKeyDown = (e) => {
-        if (e.key === 'Enter') handleSubmit()
-    }
-
     const handleForgotPassword = async (e) => {
         e.preventDefault()
         setError('')
@@ -176,7 +172,7 @@ export default function Login() {
     const meta = redirect ? ROLE_META[redirect.role] : null
 
     return (
-        <div className="login-page" onKeyDown={handleKeyDown}>
+        <div className="login-page">
 
             {/* Redirect overlay */}
             {redirect && (
@@ -215,20 +211,6 @@ export default function Login() {
                         <p className="login-brand-desc">
                             The all-in-one platform for gym owners, trainers, and athletes to manage workouts, nutrition, and performance.
                         </p>
-                        <div className="login-brand-stats">
-                            <div className="login-bstat">
-                                <div className="login-bstat-val">12K+</div>
-                                <div className="login-bstat-lbl">Athletes</div>
-                            </div>
-                            <div className="login-bstat">
-                                <div className="login-bstat-val">340+</div>
-                                <div className="login-bstat-lbl">Gyms</div>
-                            </div>
-                            <div className="login-bstat">
-                                <div className="login-bstat-val">98%</div>
-                                <div className="login-bstat-lbl">Retention</div>
-                            </div>
-                        </div>
                     </div>
 
                     <div className="login-brand-footer">© 2026 Forge Inc. — v2.4.1</div>
@@ -252,15 +234,15 @@ export default function Login() {
                             <div className="login-hint-text">
                                 <strong>DEMO ACCOUNTS — click to fill</strong>
                                 <div className="login-hint-creds">
-                                    <span className="login-hint-cred">
-                                        Member: <b onClick={() => fill('member@forge.io', 'member123')}>member@forge.io</b>
-                                    </span>
-                                    <span className="login-hint-cred">
-                                        Trainer: <b onClick={() => fill('trainer@forge.io', 'trainer123')}>trainer@forge.io</b>
-                                    </span>
-                                    <span className="login-hint-cred">
-                                        Owner: <b onClick={() => fill('owner@forge.io', 'owner123')}>owner@forge.io</b>
-                                    </span>
+                                    <button type="button" className="login-hint-cred" onClick={() => fill('member@forge.io', 'member123')}>
+                                        Member: <b>member@forge.io</b>
+                                    </button>
+                                    <button type="button" className="login-hint-cred" onClick={() => fill('trainer@forge.io', 'trainer123')}>
+                                        Trainer: <b>trainer@forge.io</b>
+                                    </button>
+                                    <button type="button" className="login-hint-cred" onClick={() => fill('owner@forge.io', 'owner123')}>
+                                        Owner: <b>owner@forge.io</b>
+                                    </button>
                                 </div>
                             </div>
                         </div>
@@ -278,6 +260,7 @@ export default function Login() {
                         </div>
                     )}
 
+                    <form onSubmit={handleSubmit} noValidate>
                     {/* Sign Up extra fields */}
                     {mode === 'signup' && (
                         <>
@@ -370,20 +353,14 @@ export default function Login() {
 
                     {mode === 'signin' && (
                         <div className="login-meta-row">
-                            <div className="login-remember" onClick={() => setRemember(!remember)}>
-                                <div className={`login-checkbox ${remember ? 'login-checkbox-on' : ''}`}>
-                                    {remember && '✓'}
-                                </div>
-                                <span>Remember me</span>
-                            </div>
                             <a className="login-forgot" href="#forgot" onClick={handleForgotPassword}>Forgot password?</a>
                         </div>
                     )}
 
                     {/* Submit */}
                     <button
+                        type="submit"
                         className="login-submit-btn"
-                        onClick={handleSubmit}
                         disabled={loading}
                         id="login-submit"
                     >
@@ -393,6 +370,7 @@ export default function Login() {
                             mode === 'signin' ? 'SIGN IN' : 'CREATE ACCOUNT'
                         )}
                     </button>
+                    </form>
 
                     <p className="login-signup-row" style={{ marginTop: 18 }}>
                         {mode === 'signin' ? (

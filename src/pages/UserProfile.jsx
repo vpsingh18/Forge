@@ -1,14 +1,12 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useApp } from '../context/AppContext'
 import { useAuth } from '../context/AuthContext'
 import { getInitials, findCurrentTrainer, DEFAULT_GYM_SETTINGS } from '../utils/helpers'
-import { Save, CheckCircle2, Settings, Star, Users, ShieldCheck } from 'lucide-react'
+import { Save, CheckCircle2, Star, Users, ShieldCheck } from 'lucide-react'
 
 export default function UserProfile() {
     const { state, dispatch } = useApp()
     const { user, updateUserProfile } = useAuth()
-    const navigate = useNavigate()
 
     const isTrainer = user?.role === 'trainer'
     const isOwner = user?.role === 'owner'
@@ -97,13 +95,6 @@ export default function UserProfile() {
                             : 'Manage your owner account details and gym identity'}
                     </p>
                 </div>
-                {isOwner && (
-                    <div className="page-header-actions">
-                        <button className="btn btn-secondary btn-sm" onClick={() => navigate('/owner/settings')}>
-                            <Settings size={15} /> System Settings
-                        </button>
-                    </div>
-                )}
             </div>
 
             {/* Identity Banner */}

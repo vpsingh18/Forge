@@ -70,13 +70,22 @@
     margin-top: 2px;
 }
 
-/* Trend tag in absolute top-right like the mockup */
-.stat-card .tag {
-    font-size: 10px;
-    font-weight: 600;
-    padding: 2px 7px;
-    border-radius: 5px;
-    font-family: var(--font-mono);
-    white-space: nowrap;
-    flex-shrink: 0;
+/* Full-width strips (trend + alert) bleeding to the card edges at the bottom */
+.stat-card-footer {
+    margin: var(--space-3) calc(-1 * var(--space-5)) 0;
 }
+
+.stat-card-strip {
+    padding: 8px 16px;
+    border-top: 1px solid var(--border);
+    font-size: 11px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.strip-success { background: var(--success-bg); color: var(--success); }
+.strip-danger  { background: var(--danger-bg);  color: var(--danger); }
+.strip-warning { background: var(--warning-bg); color: var(--warning); }
+.strip-info    { background: var(--info-bg);    color: var(--info); }

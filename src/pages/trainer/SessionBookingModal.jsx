@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
-import { ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react'
+import { CheckCircle2 } from 'lucide-react'
 import Modal from '../../components/Modal'
+import MiniCalendar from '../../components/MiniCalendar'
 import { Avatar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { findSessionClashes } from '../../utils/helpers'
 
@@ -27,78 +28,6 @@ const GOAL_META = {
     'Strength': { color: '#c084fc', bg: '#3b1d60' },
     'General Fitness': { color: '#a78bfa', bg: '#1c1c2e' },
     'Flexibility': { color: '#4ade80', bg: '#1a2e1a' },
-}
-
-function MiniCalendar({ selected, onChange }) {
-    const today = new Date()
-    const [view, setView] = useState({ year: today.getFullYear(), month: today.getMonth() })
-
-    const firstDay = new Date(view.year, view.month, 1).getDay()
-    const daysCount = new Date(view.year, view.month + 1, 0).getDate()
-    const blanks = (firstDay + 6) % 7
-
-    const monthLabel = new Date(view.year, view.month).toLocaleString('default', { month: 'long', year: 'numeric' })
-
-    function toISO(d) {
-        return `${view.year}-${String(view.month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`
-    }
-    const todayISO = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`
-
-    return (
-        <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-lg)', padding: 'var(--space-4)', userSelect: 'none' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-3)' }}>
-                <button
-                    onClick={() => setView(v => {
-                        const d = new Date(v.year, v.month - 1)
-                        return { year: d.getFullYear(), month: d.getMonth() }
-                    })}
-                    style={navBtn}
-                >
-                    <ChevronLeft size={14} />
-                </button>
-                <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{monthLabel}</span>
-                <button
-                    onClick={() => setView(v => {
-                        const d = new Date(v.year, v.month + 1)
-                        return { year: d.getFullYear(), month: d.getMonth() }
-                    })}
-                    style={navBtn}
-                >
-                    <ChevronRight size={14} />
-                </button>
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, marginBottom: 4 }}>
-                {['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(d => (
-                    <div key={d} style={{ textAlign: 'center', fontSize: 9, fontWeight: 700, color: 'var(--text-muted)', padding: '4px 0' }}>{d}</div>
-                ))}
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2 }}>
-                {Array.from({ length: blanks }).map((_, i) => <div key={`b${i}`} />)}
-                {Array.from({ length: daysCount }, (_, i) => i + 1).map(d => {
-                    const iso = toISO(d)
-                    const isSel = iso === selected
-                    const isToday = iso === todayISO
-                    const isPast = iso < todayISO
-                    return (
-                        <button
-                            key={d}
-                            disabled={isPast}
-                            onClick={() => onChange(iso)}
-                            style={{
-                                textAlign: 'center', fontSize: 12, fontWeight: isSel ? 800 : isToday ? 700 : 400,
-                                padding: '6px 0', borderRadius: 6, border: 'none', cursor: isPast ? 'default' : 'pointer',
-                                background: isSel ? 'var(--accent)' : isToday ? 'rgba(139,92,246,0.2)' : 'transparent',
-                                color: isSel ? '#fff' : isPast ? 'var(--text-muted)' : 'var(--text-primary)',
-                                opacity: isPast ? 0.35 : 1,
-                            }}
-                        >
-                            {d}
-                        </button>
-                    )
-                })}
-            </div>
-        </div>
-    )
 }
 
 export default function SessionBookingModal({ isOpen, onClose, ptClients, onConfirm, sessions = [], trainerId }) {
@@ -285,7 +214,3 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
     )
 }
 
-const navBtn = {
-    background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)',
-    padding: 4, borderRadius: 4, display: 'flex', alignItems: 'center',
-}
