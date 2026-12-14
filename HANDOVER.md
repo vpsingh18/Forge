@@ -238,5 +238,5 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 - **Read-only history popup**: no Attended/No-show buttons on the page; the two unmarked 13 Dec sessions show the "Not marked" tag.
 - **Member Cancel**: cancelling the 15 Dec 07:15 AM request moved it to Cancelled (2 → 3) and it stayed there after a reload; no Cancel button in the Cancelled tab.
 - **Phone (390px) and light mode**: trainer dashboard Today's Sessions, My Clients cards, Sessions popup, and the member's PT Sessions tabs, History, QR window and custom-time booking form all lay out correctly.
-- **Not run**: the expired-membership refusal (needs a member's expiry date changed temporarily; waiting for the user's OK).
+- **Expired membership**: the user set Akki's expiry to 2026-12-13 (original 2026-12-31). The trainer booked Akki a 22:30–23:00 session today; Check in → scan showed "Membership expired on 13 Dec 2026. Not checked in." The session stayed Confirmed with no check-in and no gym attendance row was added. The user restores the expiry and cancels the test session (`9cf83796-dbb6-4def-8ab3-3907ff1f38fc`) by SQL.
 - Test data change: Arun's 15 Dec 07:15 AM request is now Cancelled.
