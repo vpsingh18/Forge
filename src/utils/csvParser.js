@@ -164,6 +164,7 @@ export function mapTrainerRow(raw, index, existingTrainers = []) {
 
     const errors = []
     if (!name) errors.push('Missing name')
+    if (experience < 0) errors.push('Experience cannot be negative')
 
     return {
         rowIndex: index + 1,

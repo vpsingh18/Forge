@@ -77,6 +77,40 @@ export function timeToMinutes(time) {
     return h * 60 + Number(m[2])
 }
 
+export const HEATMAP_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+export const HEATMAP_HOURS = ['6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p']
+
+export const toISODate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
+// [start, end] YYYY-MM-DD of a preset timeframe; This Week / This Month run up to today
+export function getTimeframeRange(timeframe, now = new Date()) {
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+    const monday = new Date(today)
+    monday.setDate(today.getDate() - ((today.getDay() + 6) % 7))
+    if (timeframe === 'Last Week') {
+        const start = new Date(monday); start.setDate(monday.getDate() - 7)
+        const end = new Date(monday); end.setDate(monday.getDate() - 1)
+        return [toISODate(start), toISODate(end)]
+    }
+    if (timeframe === 'This Month') return [toISODate(new Date(today.getFullYear(), today.getMonth(), 1)), toISODate(today)]
+    return [toISODate(monday), toISODate(today)]
+}
+
+// Check-ins per weekday (Mon-first) x hour slot (6a-8p) within [start, end]
+export function computeCheckInHeatmap(attendance, start, end) {
+    const grid = HEATMAP_DAYS.map(() => HEATMAP_HOURS.map(() => 0))
+    attendance.forEach(r => {
+        if (!r.date || r.date < start || r.date > end) return
+        const minutes = timeToMinutes(r.time)
+        if (minutes == null) return
+        const hIdx = Math.floor(minutes / 60) - 6
+        if (hIdx < 0 || hIdx >= HEATMAP_HOURS.length) return
+        const [y, m, d] = r.date.split('-').map(Number)
+        grid[(new Date(y, m - 1, d).getDay() + 6) % 7][hIdx]++
+    })
+    return grid
+}
+
 // The trainer's sessions on that date whose time overlaps [timeFrom, timeTo); Cancelled and No-show never block
 export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo, excludeId }, blockingStatuses = ['Pending', 'Confirmed', 'Completed']) {
     const start = timeToMinutes(timeFrom)
@@ -372,4 +406,71 @@ export function setUserThemePref(userId, theme) {
         if (theme) localStorage.setItem(themePrefKey(userId), theme)
         else localStorage.removeItem(themePrefKey(userId))
     } catch { /* storage unavailable: preference just won't persist */ }
+}
+
+// Payment records joined with member/plan info, newest first (Revenue page + exports)
+export function buildPaymentHistory(payments, members, settings) {
+    return payments.map((p, i) => {
+        const m = members.find(mem => mem.id === p.memberId)
+        const planName = m ? (resolveMemberPlan(m, settings)?.name || m.plan || '') : ''
+        const receiptSuffix = String(p.id || i).replace(/[^a-zA-Z0-9]/g, '').slice(-4).toUpperCase().padStart(4, '0')
+
+        return {
+            id: p.id || i,
+            member: m?.name || p.memberName || '—',
+            plan: planName,
+            type: m?.membershipType,
+            amount: p.amount || 0,
+            date: p.paidAt,
+            // older payments predate the method column; treat them as Cash
+            method: p.method || 'Cash',
+            receipt: `REC-${receiptSuffix}`
+        }
+    }).sort((a, b) => new Date(b.date) - new Date(a.date))
+}
+
+export function downloadRevenueCsv(paymentHistory, exportRange = 'Monthly', exportPlan = 'All Plans') {
+    const now = new Date()
+    const maxDays = {
+        'Weekly': 7,
+        'Monthly': 30,
+        'Quarterly': 90,
+        'Half Yearly': 180,
+        'Yearly': 365,
+        'All Time': Infinity,
+    }[exportRange] ?? Infinity
+
+    const rows = paymentHistory.filter(p => {
+        if (exportPlan === 'Premium / PT Only' && p.type !== 'pt') return false
+        if (exportPlan === 'Standard / Regular Only' && p.type === 'pt') return false
+        if (Number.isFinite(maxDays)) {
+            const diffDays = (now - new Date(p.date)) / (1000 * 60 * 60 * 24)
+            if (diffDays > maxDays) return false
+        }
+        return true
+    })
+
+    const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`
+    const headers = ['Receipt No', 'Date', 'Member Name', 'Plan', 'Payment Method', 'Amount (INR)']
+    const csvLines = [
+        headers.map(escapeCell).join(','),
+        ...rows.map(r => [
+            r.receipt,
+            formatDate(r.date),
+            r.member,
+            r.plan || (r.type === 'pt' ? 'Premium' : 'Standard'),
+            r.method,
+            r.amount,
+        ].map(escapeCell).join(',')),
+    ]
+
+    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `forge-revenue-${exportRange.toLowerCase().replace(/\s+/g, '-')}.csv`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
 }

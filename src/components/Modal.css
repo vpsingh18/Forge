@@ -25,6 +25,10 @@
     overflow: hidden;
 }
 
+.modal-content:focus {
+    outline: none;
+}
+
 /* Wider variant for the workout-view modal */
 .modal-content--wide {
     max-width: 760px;

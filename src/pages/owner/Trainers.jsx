@@ -129,20 +129,22 @@ export default function Trainers() {
                 accentTitle="Roster"
                 subtitle="Manage trainers and team members"
                 actions={
-                    <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-trainer-btn">
-                        <Plus size={16} /> Add Trainer
-                    </button>
+                    <>
+                        <input
+                            className="input input-sm"
+                            style={{ width: 200 }}
+                            placeholder="Search trainer, specialization..."
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                        />
+                        <Select size="sm" style={{ width: 150 }} value={statusFilter} onChange={e => setStatusFilter(e.target.value)}>
+                            {['all', 'active', 'inactive'].map(f => <option key={f} value={f}>{f.charAt(0).toUpperCase() + f.slice(1)}</option>)}
+                        </Select>
+                        <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-trainer-btn">
+                            <Plus size={16} /> Add Trainer
+                        </button>
+                    </>
                 }
-            />
-
-            <ActionToolbar
-                wrapped
-                searchValue={search}
-                onSearchChange={setSearch}
-                searchPlaceholder="Search by trainer, specialization, or certification..."
-                filters={['all', 'active', 'inactive'].map(f => ({ value: f, label: f.charAt(0).toUpperCase() + f.slice(1) }))}
-                activeFilter={statusFilter}
-                onFilterChange={setStatusFilter}
             />
 
             {filteredTrainers.length > 0 ? (

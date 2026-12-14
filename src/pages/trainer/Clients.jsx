@@ -5,7 +5,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { getStatusTag, findCurrentTrainer, computeMemberStatus, sessionDisplay, sortSessionsNewestFirst } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions, ActionToolbar } from '../../components/ui'
+import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
 
@@ -139,26 +139,28 @@ export default function Clients() {
                 title="My"
                 accentTitle="Clients"
                 subtitle={`${myClients.length} client${myClients.length !== 1 ? 's' : ''} · ${myClients.filter(c => c.membershipType === 'pt').length} on Personal Training`}
+                actions={myClients.length > 0 ? (
+                    <>
+                        <input
+                            className="input input-sm"
+                            style={{ width: 200 }}
+                            placeholder="Search name, email, goal..."
+                            value={search}
+                            onChange={e => setSearch(e.target.value)}
+                        />
+                        <Select size="sm" style={{ width: 150 }} value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
+                            <option value="all">All</option>
+                            <option value="pt">PT</option>
+                            <option value="regular">Regular</option>
+                        </Select>
+                    </>
+                ) : null}
             />
 
             {myClients.length === 0 ? (
                 <EmptyState title="No clients assigned yet." />
             ) : (
                 <>
-                    <ActionToolbar
-                        wrapped
-                        searchValue={search}
-                        onSearchChange={setSearch}
-                        searchPlaceholder="Search clients by name, email, or goal..."
-                        filters={[
-                            { value: 'all', label: 'All' },
-                            { value: 'pt', label: 'PT' },
-                            { value: 'regular', label: 'Regular' },
-                        ]}
-                        activeFilter={typeFilter}
-                        onFilterChange={setTypeFilter}
-                    />
-
                     {filteredClients.length === 0 ? (
                         <EmptyState title="No clients match your search." />
                     ) : (

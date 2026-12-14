@@ -2,49 +2,62 @@ import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell } from 'recharts'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, StatGrid, Select } from '../../components/ui'
+import { PageHeader, Card, StatGrid, Select, FormActions } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { computeMemberStatus } from '../../utils/helpers'
+import Modal from '../../components/Modal'
+import MiniCalendar from '../../components/MiniCalendar'
+import { todayISO, formatDate, HEATMAP_DAYS as DAYS, HEATMAP_HOURS as HOURS, toISODate as toISO, getTimeframeRange, computeCheckInHeatmap } from '../../utils/helpers'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
 
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const HOURS = ['6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p']
-
-const TIMEFRAME_SCALE = {
-    'This Week': 1,
-    'Last Week': 0.9,
-    'This Month': 1.15,
+// Average distinct members checked in per day over [start, end], Sundays excluded; empty days count as 0
+function computeAvgDailyFootfall(attendance, start, end) {
+    if (!start || !end) return 0
+    const membersByDay = {}
+    attendance.forEach(r => { (membersByDay[r.date] ||= new Set()).add(r.memberId) })
+    let days = 0, total = 0
+    const [y, m, day] = start.split('-').map(Number)
+    for (const d = new Date(y, m - 1, day); toISO(d) <= end; d.setDate(d.getDate() + 1)) {
+        if (d.getDay() === 0) continue
+        days++
+        total += membersByDay[toISO(d)]?.size || 0
+    }
+    return days ? Math.round((total / days) * 10) / 10 : 0
 }
 
 export default function Analytics() {
     const { state } = useApp()
     const [timeframe, setTimeframe] = useState('This Week')
+    const today = todayISO()
+    const [customFrom, setCustomFrom] = useState(today.slice(0, 8) + '01')
+    const [customTo, setCustomTo] = useState(today)
+    const isCustom = timeframe === 'Custom'
+    const [rangeDraft, setRangeDraft] = useState(null) // { from, to } while the custom-range popup is open
 
-    const activeMembers = state.members.filter(m => computeMemberStatus(m.expiryDate, m.status) === 'active').length
+    // 1st click sets the start, 2nd sets the end (earlier click becomes the start)
+    function pickRangeDate(iso) {
+        setRangeDraft(d => (!d.from || d.to) ? { from: iso, to: '' } : iso < d.from ? { from: iso, to: d.from } : { from: d.from, to: iso })
+    }
+    function applyCustomRange() {
+        setCustomFrom(rangeDraft.from); setCustomTo(rangeDraft.to); setTimeframe('Custom'); setRangeDraft(null)
+    }
+    const [rangeStart, rangeEnd] = isCustom ? [customFrom, customTo] : getTimeframeRange(timeframe)
+    const periodLabel = isCustom ? `${formatDate(customFrom)} – ${formatDate(customTo)}` : timeframe
+
     const totalCheckIns = (state.clientAttendance || []).length
     const confirmedSessions = (state.sessions || []).filter(s => s.status === 'Confirmed').length
 
-    const scale = TIMEFRAME_SCALE[timeframe] || 1
+    const heatmapData = useMemo(
+        () => computeCheckInHeatmap(state.clientAttendance || [], rangeStart, rangeEnd),
+        [state.clientAttendance, rangeStart, rangeEnd]
+    )
+    // Colour is relative to the busiest slot in the timeframe (100%)
+    const heatmapMax = Math.max(1, ...heatmapData.flat())
 
-    const heatmapData = useMemo(() => {
-        const baseFactor = Math.max(1, Math.round(state.members.length / 4))
-        return DAYS.map((day, dIdx) => {
-            return HOURS.map((hour, hIdx) => {
-                const isMorningPeak = hIdx >= 0 && hIdx <= 3
-                const isEveningPeak = hIdx >= 11 && hIdx <= 14
-                let val = isEveningPeak ? 65 : isMorningPeak ? 52 : 22
-                val += ((dIdx * 7 + hIdx * 11) % 25) + baseFactor * 3
-                if (dIdx >= 5) val = Math.round(val * 0.65)
-                return Math.min(100, Math.round(val * scale))
-            })
-        })
-    }, [state.members.length, scale])
-
-    const avgDailyFootfall = useMemo(() => {
-        const base = Math.max(activeMembers * 2, totalCheckIns * 12)
-        return Math.round(base * scale)
-    }, [activeMembers, totalCheckIns, scale])
+    const avgDailyFootfall = useMemo(
+        () => computeAvgDailyFootfall(state.clientAttendance || [], rangeStart, rangeEnd),
+        [state.clientAttendance, rangeStart, rangeEnd]
+    )
 
     const getHeatColor = (value) => {
         if (value > 80) return '#EF4444'
@@ -67,21 +80,29 @@ export default function Analytics() {
             <PageHeader
                 title="Gym"
                 accentTitle="Analytics"
-                subtitle={`Usage trends and performance metrics · ${timeframe}`}
+                subtitle={`Usage trends and performance metrics · ${periodLabel}`}
                 actions={
-                    <Select size="sm" style={{ width: 150 }} value={timeframe} onChange={e => setTimeframe(e.target.value)}>
-                        <option>This Week</option>
-                        <option>Last Week</option>
-                        <option>This Month</option>
-                    </Select>
+                    <>
+                        {isCustom && (
+                            <button className="btn btn-secondary btn-sm" onClick={() => setRangeDraft({ from: customFrom, to: customTo })}>
+                                {periodLabel}
+                            </button>
+                        )}
+                        <Select size="sm" style={{ width: 150 }} value={timeframe} onChange={e => e.target.value === 'Custom' ? setRangeDraft({ from: customFrom, to: customTo }) : setTimeframe(e.target.value)}>
+                            <option>This Week</option>
+                            <option>Last Week</option>
+                            <option>This Month</option>
+                            <option>Custom</option>
+                        </Select>
+                    </>
                 }
             />
 
             <StatGrid cols={3}>
                 <StatCard
-                    label="Est. Daily Footfall"
+                    label="Avg. Daily Footfall"
                     value={avgDailyFootfall}
-                    trend={`${activeMembers} active members`}
+                    trend="Unique check-ins/day, excl. Sundays"
                     trendDirection="up"
                     trendVariant="success"
                 />
@@ -102,7 +123,7 @@ export default function Analytics() {
             </StatGrid>
 
             <div className="grid-2">
-                <Card title={`Peak Hour Usage (${timeframe})`}>
+                <Card title={`Peak Hour Usage (${periodLabel})`}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                         <div style={{ display: 'flex', paddingLeft: 40, gap: 4 }}>
                             {HOURS.map(h => <div key={h} style={{ flex: 1, textAlign: 'center', fontSize: 10, color: 'var(--text-muted)' }}>{h}</div>)}
@@ -116,11 +137,11 @@ export default function Analytics() {
                                         style={{
                                             flex: 1,
                                             height: 24,
-                                            background: getHeatColor(val),
+                                            background: getHeatColor(val ? (val / heatmapMax) * 100 : 0),
                                             borderRadius: 4,
                                             opacity: 0.85
                                         }}
-                                        title={`${day} ${HOURS[hIdx]}: ${val}% capacity`}
+                                        title={`${day} ${HOURS[hIdx]}: ${val} check-in${val === 1 ? '' : 's'}`}
                                     />
                                 ))}
                             </div>
@@ -151,6 +172,26 @@ export default function Analytics() {
                     </div>
                 </Card>
             </div>
+
+            {rangeDraft && (
+                <Modal isOpen onClose={() => setRangeDraft(null)} title="Custom Date Range">
+                    <div className="ui-form">
+                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Click a start date, then an end date</p>
+                        <MiniCalendar selected={rangeDraft.from} rangeEnd={rangeDraft.to} onChange={pickRangeDate} isDisabled={iso => iso > today} />
+                        {rangeDraft.from && (
+                            <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--accent)', textAlign: 'center' }}>
+                                Selected: {formatDate(rangeDraft.from)} – {rangeDraft.to ? formatDate(rangeDraft.to) : '…'}
+                            </div>
+                        )}
+                        <FormActions align="between" bordered={false}>
+                            <button className="btn btn-secondary btn-sm" onClick={() => setRangeDraft(null)}>Cancel</button>
+                            <button className="btn btn-primary btn-sm" disabled={!rangeDraft.to} onClick={applyCustomRange} style={{ opacity: rangeDraft.to ? 1 : 0.4 }}>
+                                Apply
+                            </button>
+                        </FormActions>
+                    </div>
+                </Modal>
+            )}
         </PageContainer>
     )
 }

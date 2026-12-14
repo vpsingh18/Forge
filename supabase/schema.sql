@@ -433,6 +433,8 @@ create table if not exists public.payments (
     created_at timestamptz not null default now()
 );
 
+alter table public.payments add column if not exists method text check (method in ('Cash', 'UPI', 'Card'));
+
 create index if not exists idx_payments_member on public.payments(member_id);
 create index if not exists idx_payments_paid_at on public.payments(paid_at);
 -- New tables are not auto-granted to API roles on this project; RLS below still restricts rows
