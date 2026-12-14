@@ -227,3 +227,8 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 - **More test data on the live project**: the sessions above (9:15 PM is Attended with a check-in time; 9:50 PM is still Confirmed; the 15 Dec 07:15 request is Pending).
 - **Session history popup is read-only** (user decision): the Attended / No-show buttons on past unmarked sessions were removed from the My Clients → Sessions popup. Unmarked past sessions just show "Not marked". Trainers mark attendance only on the day, via the scanner (Check in / Mark Attendance), Check out, or No-show on Today's Sessions.
 - **No reschedule exists** for members, trainers or owners. A session can only be cancelled (member, owner), confirmed or declined (trainer, owner), and booked again.
+
+### Pending (later): reschedule PT sessions
+- User wants to look at adding a reschedule option later. Not started.
+- Decisions needed first: who can reschedule (member, trainer, or both), and whether a member's reschedule goes back to the trainer as Pending or is confirmed straight away.
+- Likely touch points: a new session action (reducer case + `persistActionToDb` mapping) updating `date`/`time_from`/`time_to`; the Upcoming tab in `src/pages/member/BookSessions.jsx`; Today's Sessions and pending requests in `src/pages/trainer/TrainerDashboard.jsx`; reuse the clash check (`findSessionClashes`) and the custom time inputs.
