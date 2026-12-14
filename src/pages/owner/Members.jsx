@@ -6,7 +6,7 @@ import { provisionMemberAccount } from '../../services/supabaseService'
 import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
-import { ActionToolbar } from '../../components/ui'
+import { Select } from '../../components/ui'
 import './Members.css'
 
 /* ── Factory: always produces a fresh default with today's date ── */
@@ -357,22 +357,20 @@ export default function Members() {
                     <p className="od-sub">Manage memberships and member details</p>
                 </div>
                 <div className="page-header-actions">
+                    <input
+                        className="input input-sm"
+                        style={{ width: 200 }}
+                        placeholder="Search member, email, trainer..."
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                    />
+                    <Select size="sm" style={{ width: 150 }} value={filter} onChange={e => setFilter(e.target.value)}>
+                        {['all', 'active', 'expiring', 'expired'].map(f => <option key={f} value={f}>{f.charAt(0).toUpperCase() + f.slice(1)}</option>)}
+                    </Select>
                     <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-member-btn">
                         <Plus size={16} /> Add Member
                     </button>
                 </div>
-            </div>
-
-            <div style={{ marginBottom: 'var(--space-6)' }}>
-                <ActionToolbar
-                    wrapped
-                    searchValue={search}
-                    onSearchChange={setSearch}
-                    searchPlaceholder="Search by member, email, or trainer..."
-                    filters={['all', 'active', 'expiring', 'expired'].map(f => ({ value: f, label: f.charAt(0).toUpperCase() + f.slice(1) }))}
-                    activeFilter={filter}
-                    onFilterChange={setFilter}
-                />
             </div>
 
             <div className="members-grid">

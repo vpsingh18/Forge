@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { calculateCalories, findCurrentMember } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, EmptyState, ActionToolbar } from '../../components/ui'
+import { PageHeader, Card, EmptyState } from '../../components/ui'
 
 export default function WorkoutLog() {
     const { state, dispatch } = useApp()
@@ -51,18 +51,21 @@ export default function WorkoutLog() {
                 title="Workout"
                 accentTitle="Log"
                 subtitle="Track your exercises and mark them complete"
+                actions={workouts.length > 0 ? (
+                    <input
+                        className="input input-sm"
+                        style={{ width: 200 }}
+                        placeholder="Search workout, day, exercise..."
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                    />
+                ) : null}
             />
 
             {workouts.length === 0 ? (
                 <EmptyState title="No workout plans assigned yet. Ask your trainer!" />
             ) : (
                 <>
-                    <ActionToolbar
-                        wrapped
-                        searchValue={search}
-                        onSearchChange={setSearch}
-                        searchPlaceholder="Filter workouts by name, day, or exercise..."
-                    />
                     {filteredWorkouts.length === 0 ? (
                         <EmptyState title={<>No workouts match &ldquo;{search}&rdquo;.</>} />
                     ) : (

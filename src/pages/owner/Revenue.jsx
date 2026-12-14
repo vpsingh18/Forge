@@ -4,6 +4,7 @@ import { formatCurrency, getInitials, formatDate, resolveMemberPlan } from '../.
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts'
 import StatCard from '../../components/StatCard'
 import { Download } from 'lucide-react'
+import { Select } from '../../components/ui'
 import './Revenue.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -286,24 +287,24 @@ export default function Revenue() {
                     </div>
                     <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
                         <input
-                            className="input"
+                            className="input input-sm"
                             style={{ width: 200 }}
                             placeholder="Search member or receipt..."
                             value={search}
                             onChange={e => setSearch(e.target.value)}
                         />
-                        <select className="input" style={{ width: 130 }} value={planFilter} onChange={e => setPlanFilter(e.target.value)}>
+                        <Select size="sm" style={{ width: 150 }} value={planFilter} onChange={e => setPlanFilter(e.target.value)}>
                             <option>All Plans</option>
                             <option>Premium / PT</option>
                             <option>Standard / Regular</option>
-                        </select>
-                        <select className="input" style={{ width: 120 }} value={dateRange} onChange={e => setDateRange(e.target.value)}>
+                        </Select>
+                        <Select size="sm" style={{ width: 150 }} value={dateRange} onChange={e => setDateRange(e.target.value)}>
                             <option>All Time</option>
                             <option>1 Month</option>
                             <option>3 Months</option>
                             <option>6 Months</option>
                             <option>1 Year</option>
-                        </select>
+                        </Select>
                     </div>
                 </div>
 
