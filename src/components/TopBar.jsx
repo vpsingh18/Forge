@@ -551,18 +551,16 @@ export default function TopBar() {
                             <button type="button" className="topbar-dropdown-item" onClick={handleProfileActions}>
                                 <User size={16} /> Profile Actions
                             </button>
-                            {role === 'owner' && (
-                                <button
-                                    type="button"
-                                    className="topbar-dropdown-item"
-                                    onClick={() => {
-                                        setProfileOpenPath(null)
-                                        navigate('/owner/settings')
-                                    }}
-                                >
-                                    <Settings size={16} /> System Settings
-                                </button>
-                            )}
+                            <button
+                                type="button"
+                                className="topbar-dropdown-item"
+                                onClick={() => {
+                                    setProfileOpenPath(null)
+                                    navigate(`/${role}/settings`)
+                                }}
+                            >
+                                <Settings size={16} /> {role === 'owner' ? 'System Settings' : 'Settings'}
+                            </button>
                             <button type="button" className="topbar-dropdown-item topbar-logout-item" onClick={handleLogout}>
                                 <LogOut size={16} /> Logout
                             </button>

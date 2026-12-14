@@ -5,9 +5,9 @@ import { useApp } from '../context/AppContext'
 import { getInitials, findCurrentMember, findCurrentTrainer } from '../utils/helpers'
 import {
     LayoutDashboard, Users, Dumbbell, UtensilsCrossed,
-    TrendingUp, Bell, UserCircle, Trophy,
+    TrendingUp, Bell, Trophy,
     MessageSquare, CalendarCheck, Flame,
-    ChartBar, Camera, Activity, CalendarDays, Key, Database, Settings
+    ChartBar, Camera, Activity, CalendarDays, Key, Database
 } from 'lucide-react'
 import './Sidebar.css'
 
@@ -35,9 +35,6 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule' },
             { path: '/owner/notifications', icon: Bell, label: 'Notifications' },
             { path: '/owner/migration', icon: Database, label: 'Data Migration' },
-            { section: 'System' },
-            { path: '/owner/settings', icon: Settings, label: 'Settings' },
-            { path: '/owner/profile', icon: UserCircle, label: 'Profile' },
         ],
         trainer: [
             { path: '/trainer', icon: LayoutDashboard, label: 'Dashboard' },
@@ -47,8 +44,6 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/trainer/progress', icon: TrendingUp, label: 'Progress' },
             { path: '/trainer/photos', icon: Camera, label: 'Photos' },
             { path: '/trainer/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },
-            { path: '/trainer/settings', icon: Settings, label: 'Settings' },
-            { path: '/trainer/profile', icon: UserCircle, label: 'Profile' },
         ],
         member: [
             { path: '/member', icon: LayoutDashboard, label: 'Dashboard' },
@@ -61,8 +56,6 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/member/leaderboard', icon: Trophy, label: 'Leaderboard', badgeText: 'LIVE', badgeType: 'danger' },
             { path: '/member/challenges', icon: Flame, label: 'Challenges' },
             { path: '/member/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },
-            { path: '/member/settings', icon: Settings, label: 'Settings' },
-            { path: '/member/profile', icon: UserCircle, label: 'Profile' }
         ]
     }
 
