@@ -433,6 +433,11 @@ select.input.input-sm {
   color: var(--info);
 }
 
+.tag-neutral {
+  background: var(--bg-input);
+  color: var(--text-muted);
+}
+
 /* ---------- Animations ---------- */
 @keyframes fadeIn {
   from {

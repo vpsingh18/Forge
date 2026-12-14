@@ -402,7 +402,7 @@ export function downloadRevenueCsv(paymentHistory, exportRange = 'Monthly', expo
             r.receipt,
             formatDate(r.date),
             r.member,
-            `${r.type === 'pt' ? 'Premium' : 'Standard'} ${r.plan}`.trim(),
+            r.plan || (r.type === 'pt' ? 'Premium' : 'Standard'),
             r.method,
             r.amount,
         ].map(escapeCell).join(',')),

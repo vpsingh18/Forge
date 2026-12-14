@@ -43,7 +43,7 @@ export default function Revenue() {
         return d.getFullYear() === currentYear && d.getMonth() === now.getMonth()
     }))
     const prevMonthRevenue = analytics.revenue.lastMonth
-    const growthPct = prevMonthRevenue > 0 ? ((thisMonthRevenue - prevMonthRevenue) / prevMonthRevenue * 100).toFixed(1) : 0
+    const growthPct = prevMonthRevenue > 0 ? Number(((thisMonthRevenue - prevMonthRevenue) / prevMonthRevenue * 100).toFixed(1)) : 0
 
     // Filter payment history
     const filteredHistory = useMemo(() => {
@@ -107,7 +107,7 @@ export default function Revenue() {
     <thead><tr><th>Description</th><th>Payment Method</th><th>Amount</th></tr></thead>
     <tbody>
       <tr>
-        <td>${payment.type === 'pt' ? 'Premium (PT)' : 'Standard'} ${payment.plan || 'Membership'}</td>
+        <td>${payment.plan || (payment.type === 'pt' ? 'Premium (PT)' : 'Standard Membership')}</td>
         <td>${payment.method}</td>
         <td>${formatCurrency(payment.amount)}</td>
       </tr>
@@ -159,8 +159,8 @@ export default function Revenue() {
                     label="This Month"
                     value={formatCurrency(thisMonthRevenue)}
                     trend={`${Math.abs(growthPct)}% MoM`}
-                    trendDirection={growthPct >= 0 ? "up" : "down"}
-                    trendVariant={growthPct >= 0 ? "success" : "danger"}
+                    trendDirection={growthPct > 0 ? "up" : growthPct < 0 ? "down" : "none"}
+                    trendVariant={growthPct > 0 ? "success" : growthPct < 0 ? "danger" : "neutral"}
                 />
                 <StatCard
                     label="Avg. Revenue Per User"
@@ -275,7 +275,7 @@ export default function Revenue() {
                                             <span style={{ fontWeight: 600 }}>{p.member}</span>
                                         </div>
                                     </td>
-                                    <td style={{ color: 'var(--text-muted)' }}>{p.type === 'pt' ? 'Premium' : 'Standard'} {p.plan}</td>
+                                    <td style={{ color: 'var(--text-muted)' }}>{p.plan || (p.type === 'pt' ? 'Premium' : 'Standard')}</td>
                                     <td>
                                         <span className="tag" style={{ background: 'var(--bg-input)', color: 'var(--text-primary)' }}>{p.method}</span>
                                     </td>
