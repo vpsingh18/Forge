@@ -315,3 +315,7 @@ Separate task requested after T8 (user: "keep T8 to showing '—' and build rati
 **Test data left (kept on purpose, user decision)**: Arun's rating of Arjun (2 stars, "Good sessions, clear form cues.").
 
 **Limits**: other users' screens pick up a changed average on the next data refresh (focus/poll), not instantly for trainers (they have no row access, so no realtime events). Owner Analytics "trainer performance" score (`rating / 5 × 100`) now uses the real average.
+
+## 15. Trainer QA — T9 request list capped at 4 (2026-12-15)
+
+**No change needed.** T9 was about the trainer dashboard's "Session Requests" card showing only 4 pending member requests. That card was removed in T6 when the user decided only trainers book PT sessions (section 11), so there is no request list any more. Checked: no capped (`slice(0, 4)`) or request lists remain in `src/pages/trainer/`.
