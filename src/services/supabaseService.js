@@ -203,6 +203,7 @@ export function fromDbTrainer(row) {
         experience: row.experience ?? 0,
         // trainers.rating is only a 4.8 default, not real data; "—" until members rate
         rating: null,
+        ratingCount: 0,
         clientCount: 0,
         activeClients: [],
         certifications: row.certifications || [],
@@ -380,6 +381,8 @@ export async function fetchAllData() {
         settingsRes,
         leaderboardRes,
         paymentsRes,
+        ratingAvgRes,
+        ratingsRes,
     ] = await Promise.all([
         supabase.from('members').select('*').order('created_at', { ascending: true }),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
@@ -396,12 +399,19 @@ export async function fetchAllData() {
         supabase.from('gym_settings').select('*').limit(1),
         supabase.rpc('get_leaderboard').then(r => r, () => ({ data: null })),
         supabase.from('payments').select('*').order('paid_at', { ascending: false }),
+        supabase.rpc('get_trainer_ratings').then(r => r, () => ({ data: null })),
+        supabase.from('trainer_ratings').select('*').order('updated_at', { ascending: false }),
     ])
 
     const members = (membersRes.data || []).map(fromDbMember)
+    const ratingAvgs = new Map((ratingAvgRes.data || []).map(r => [r.trainer_id, r]))
     const trainers = (trainersRes.data || []).map(fromDbTrainer).map(t => {
         const assigned = members.filter(m => m.trainerId === t.id)
-        return { ...t, clientCount: assigned.length, activeClients: assigned.map(m => m.id) }
+        const avg = ratingAvgs.get(t.id)
+        return {
+            ...t, clientCount: assigned.length, activeClients: assigned.map(m => m.id),
+            ...(avg ? { rating: Number(avg.avg_rating), ratingCount: avg.rating_count } : {}),
+        }
     })
 
     // Group progress_logs by memberId to match AppContext shape
@@ -478,6 +488,19 @@ export async function fetchAllData() {
         settings: fromDbGymSettings(settingsRes.data?.[0]),
         leaderboard,
         payments: (paymentsRes.data || []).map(fromDbPayment),
+        // Owner gets every rating, a member only their own, a trainer none (RLS)
+        trainerRatings: (ratingsRes.data || []).map(fromDbTrainerRating),
+    }
+}
+
+export function fromDbTrainerRating(row) {
+    return {
+        id: row.id,
+        trainerId: row.trainer_id,
+        memberId: row.member_id,
+        rating: row.rating,
+        comment: row.comment || '',
+        updatedAt: row.updated_at,
     }
 }
 
@@ -490,7 +513,7 @@ export function subscribeToRealtimeChanges(onChange) {
         'members', 'trainers', 'programs', 'workouts', 'diets',
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
-        'notifications', 'messages', 'gym_settings', 'payments',
+        'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
     ]
 
     let channel = supabase.channel('forge-realtime-sync')
@@ -780,6 +803,16 @@ export const db = {
         if (checkOut !== undefined) patch.check_out = checkOut || null
         const { error } = await supabase.from('sessions').update(patch).eq('id', id)
         if (error) console.error('Supabase updateSessionAttendance error:', error.message)
+    },
+
+    // One rating per member per trainer: insert or overwrite
+    async upsertTrainerRating({ trainerId, memberId, rating, comment }) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(trainerId) || !isUuid(memberId)) return
+        const { error } = await supabase.from('trainer_ratings').upsert(
+            { trainer_id: trainerId, member_id: memberId, rating, comment: comment || null, updated_at: new Date().toISOString() },
+            { onConflict: 'trainer_id,member_id' },
+        )
+        if (error) console.error('Supabase upsertTrainerRating error:', error.message)
     },
 
     async addClientAttendance(record) {

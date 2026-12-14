@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, UserPlus, UserMinus } from 'lucide-react'
-import { generateUuid } from '../../utils/helpers'
+import { generateUuid, formatDate } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, ActionToolbar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -29,6 +29,8 @@ export default function Trainers() {
     const [statusFilter, setStatusFilter] = useState('all')
     const [modalOpen, setModalOpen] = useState(false)
     const [deleteConfirm, setDeleteConfirm] = useState(null)
+    const [ratingsTrainer, setRatingsTrainer] = useState(null)
+    const trainerRatingsList = ratingsTrainer ? (state.trainerRatings || []).filter(r => r.trainerId === ratingsTrainer.id) : []
     const [editing, setEditing] = useState(null)
     const [form, setForm] = useState(EMPTY_TRAINER)
     const [certInput, setCertInput] = useState('')
@@ -157,7 +159,7 @@ export default function Trainers() {
 
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
                                 {[
-                                    { icon: Star, label: 'Rating', value: trainer.rating ?? '—', mono: true },
+                                    { icon: Star, label: 'Rating', value: trainer.rating != null ? `${trainer.rating} (${trainer.ratingCount})` : '—', mono: true },
                                     { icon: Users, label: 'Clients', value: trainer.clientCount, mono: true },
                                     { icon: Dumbbell, label: 'Sessions/Month', value: trainer.sessionsThisMonth, mono: true },
                                     { icon: Award, label: 'Experience', value: `${trainer.experience} yrs`, mono: false }
@@ -174,6 +176,12 @@ export default function Trainers() {
                                     )
                                 })}
                             </div>
+
+                            {trainer.ratingCount > 0 && (
+                                <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start', marginTop: 'calc(-1 * var(--space-2))', marginBottom: 'var(--space-3)' }} onClick={() => setRatingsTrainer(trainer)}>
+                                    <Star size={14} /> View ratings ({trainer.ratingCount})
+                                </button>
+                            )}
 
                             <div style={{ marginBottom: 'var(--space-4)' }}>
                                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>Certifications</p>
@@ -211,6 +219,27 @@ export default function Trainers() {
             ) : (
                 <EmptyState title={state.trainers.length === 0 ? 'No trainers yet. Add your first trainer to get started.' : 'No trainers match your search.'} />
             )}
+
+            {/* Member ratings for one trainer (owner only; RLS limits rows) */}
+            <Modal isOpen={!!ratingsTrainer} onClose={() => setRatingsTrainer(null)} title={`Ratings — ${ratingsTrainer?.name || ''}`}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', maxHeight: 420, overflowY: 'auto' }}>
+                    {ratingsTrainer && (
+                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                            Average <strong style={{ color: 'var(--accent)' }}>★ {ratingsTrainer.rating ?? '—'}</strong> from {ratingsTrainer.ratingCount || 0} rating{ratingsTrainer.ratingCount === 1 ? '' : 's'}
+                        </p>
+                    )}
+                    {trainerRatingsList.map(r => (
+                        <div key={r.id || r.memberId} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: 'var(--space-2)' }}>
+                                <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{state.members.find(m => m.id === r.memberId)?.name || 'Former member'}</span>
+                                <span style={{ color: 'var(--accent)', fontSize: 'var(--text-sm)' }} aria-label={`${r.rating} of 5`}>{'★'.repeat(r.rating)}{'☆'.repeat(5 - r.rating)}</span>
+                            </div>
+                            {r.comment && <p style={{ fontSize: 'var(--text-sm)', marginTop: 'var(--space-1)' }}>{r.comment}</p>}
+                            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 'var(--space-1)' }}>{r.updatedAt ? formatDate(r.updatedAt) : ''}</p>
+                        </div>
+                    ))}
+                </div>
+            </Modal>
 
             {/* Add / Edit Modal */}
             <Modal isOpen={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'Edit Trainer' : 'Add New Trainer'}>

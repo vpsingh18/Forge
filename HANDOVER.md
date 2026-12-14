@@ -286,3 +286,32 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 **Verification**: lint (changed files) and build pass. Live as the trainer: pill "Rated —", rating card "—" / "No ratings yet", retention 100% / Gym avg 100%, roster Attendance 2/30, 1/30, 1/30 days and Status Active from real check-ins, no AI badges, no "On Track", no "4.8". Live as the member: trainer line "Muscle Training · ★ —". No page errors. Owner pages not checked live (no owner test login); build/lint only.
 
 **Side effects to note**: owner **Analytics** "trainer performance" score is `rating / 5 × 100`, so it's 0 for every trainer until ratings exist. CSV import still accepts a `rating` column but it's now ignored.
+
+## 14. Member ratings of trainers (2026-12-15, branch `trainer-ratings`)
+
+Separate task requested after T8 (user: "keep T8 to showing '—' and build ratings as a separate task"). Built on branch `trainer-ratings`, created from `Trainer_enhancements` (it relies on T8 no longer reading `trainers.rating`).
+
+**How it works**
+- **Member** (member dashboard, "Your Trainer" card): shows the trainer's average and count ("★ 4.5 (3 ratings)"), the member's own rating ("Your rating: ★★★★☆") and a **Rate trainer** / **Edit rating** button. The popup has 1–5 stars and an optional comment (max 500 chars); Save is disabled until a star is picked. One rating per member per trainer; editing overwrites it.
+- **Who can rate**: only a member, only for their current trainer (enforced by RLS, not just the UI). A member who switches trainer keeps their old rating with the old trainer but can't edit it.
+- **Average**: plain average of all ratings, rounded to 1 decimal, with the count; "—" until there's at least one rating.
+- **Trainer**: sees only the average and count (dashboard "Avg Client Rating" card, "From N ratings"; top bar "Rated X"). No access to individual rows.
+- **Owner** (Trainers page): rating tile shows "4.5 (3)"; **View ratings** opens every member's stars, comment and date.
+
+**Code**
+- `supabase/schema.sql`: `trainer_ratings` table (unique trainer+member, rating 1–5 check), `get_trainer_ratings()` (security definer; average + count per trainer for any signed-in user), RLS (owner select all; member select own; member insert/update own only for their current trainer; no delete), realtime publication. **Run by the user on 2026-12-15.**
+- `supabaseService.js`: `fetchAllData` loads the averages (merged into `trainer.rating` / `trainer.ratingCount`) and the visible rows (`state.trainerRatings`); `upsertTrainerRating`; `trainer_ratings` added to realtime.
+- `AppContext.jsx`: `RATE_TRAINER` reducer (`applyTrainerRating` updates the member's row and the trainer's average/count optimistically) + `persistActionToDb` mapping. Demo mode: reducer only.
+- `MemberDashboard.jsx` (rate button + popup), `owner/Trainers.jsx` (rating tile + ratings popup).
+
+**Verification** (live, Supabase mode)
+- Average math self-check passes (first rating, second member, changed rating, rounding).
+- Member Arun → trainer Arjun: card "★ —, Not rated yet"; Save disabled with no stars; rated 4 + comment → "★ 4 (1 rating)", "Your rating: ★★★★☆", row in DB; survives reload; Edit opens with 4 stars and the comment; changed to 2 → "★ 2 (1 rating)", still one row; survives reload.
+- Refused through the API as the member: rating the other trainer (RLS), rating 6 (check constraint), moving own rating to another trainer (RLS), inserting/upserting as another member (RLS), deleting own rating (no grant).
+- Trainer: card "2 / From 1 rating", pill "Rated 2"; reading `trainer_ratings` returns 0 rows; `get_trainer_ratings()` returns the average; inserting a rating refused.
+- Phone (390px): card and popup fit. No page errors (console only shows the deliberately refused requests).
+- **Not checked live**: the owner's View ratings popup (no owner test login); build/lint only.
+
+**Test data left**: Arun's rating of Arjun (2 stars, "Good sessions, clear form cues."). Remove with `delete from public.trainer_ratings;` if wanted.
+
+**Limits**: other users' screens pick up a changed average on the next data refresh (focus/poll), not instantly for trainers (they have no row access, so no realtime events). Owner Analytics "trainer performance" score (`rating / 5 × 100`) now uses the real average.
