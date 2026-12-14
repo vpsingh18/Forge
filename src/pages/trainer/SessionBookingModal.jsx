@@ -28,29 +28,42 @@ function startHasPassed(date, time) {
     return time < `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
-// "7:15 pm", "7:15PM", "7 pm" -> "19:15"; null for anything else, including 24-hour times like "21:00"
-function parse12(text) {
-    const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*([ap])\.?\s*m?\.?\s*$/i.exec(text || '')
-    if (!m) return null
-    const h = Number(m[1]), min = Number(m[2] || 0)
-    if (h < 1 || h > 12 || min > 59) return null
-    return `${String((h % 12) + (/p/i.test(m[3]) ? 12 : 0)).padStart(2, '0')}:${String(min).padStart(2, '0')}`
+// Hour (1-12) + minute (0-59, blank = 00) + AM/PM -> "HH:MM" (24h); null if incomplete or out of range
+function to24(hour, minute, ampm) {
+    const h = Number(hour), m = Number(minute || 0)
+    if (!hour || !ampm || h < 1 || h > 12 || m > 59) return null
+    return `${String((h % 12) + (ampm === 'PM' ? 12 : 0)).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-// Typed 12-hour time box; reports "HH:MM" (24h) when valid, '' otherwise
+// Typed hour and minute with an AM/PM dropdown; reports "HH:MM" (24h) when complete, '' otherwise
 function TimeInput12({ value, onChange }) {
-    const [text, setText] = useState(value ? fmt12(value) : '')
-    const invalid = text.trim() !== '' && !parse12(text)
+    const [vh, vm] = value ? value.split(':').map(Number) : []
+    const [hour, setHour] = useState(value ? String(vh % 12 || 12) : '')
+    const [minute, setMinute] = useState(value ? String(vm).padStart(2, '0') : '')
+    const [ampm, setAmpm] = useState(value ? (vh >= 12 ? 'PM' : 'AM') : '')
+    const digits = v => v.replace(/\D/g, '').slice(0, 2)
+    function update(h, m, ap) {
+        setHour(h); setMinute(m); setAmpm(ap)
+        onChange(to24(h, m, ap) || '')
+    }
+    const badHour = hour !== '' && (Number(hour) < 1 || Number(hour) > 12)
+    const badMinute = minute !== '' && Number(minute) > 59
     return (
         <>
-            <input
-                className="input font-mono"
-                placeholder="e.g. 7:15 PM"
-                value={text}
-                onChange={e => { setText(e.target.value); onChange(parse12(e.target.value) || '') }}
-                onBlur={() => { const v = parse12(text); if (v) setText(fmt12(v)) }}
-            />
-            {invalid && <span className="ui-form-error">Enter a time like 7:15 PM (hours 1–12 with AM or PM).</span>}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <input className="input font-mono" inputMode="numeric" placeholder="hh" aria-label="Hour" style={{ width: 56, textAlign: 'center' }}
+                    value={hour} onChange={e => update(digits(e.target.value), minute, ampm)} />
+                <span style={{ fontWeight: 700 }}>:</span>
+                <input className="input font-mono" inputMode="numeric" placeholder="mm" aria-label="Minute" style={{ width: 56, textAlign: 'center' }}
+                    value={minute} onChange={e => update(hour, digits(e.target.value), ampm)} />
+                <div style={{ flex: 1, minWidth: 84 }}>
+                    <Select placeholder="AM/PM" value={ampm} onChange={e => update(hour, minute, e.target.value)}>
+                        <option value="AM">AM</option>
+                        <option value="PM">PM</option>
+                    </Select>
+                </div>
+            </div>
+            {(badHour || badMinute) && <span className="ui-form-error">Hour must be 1–12 and minutes 0–59.</span>}
         </>
     )
 }
