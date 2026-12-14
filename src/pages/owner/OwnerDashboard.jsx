@@ -177,13 +177,13 @@ export default function OwnerDashboard() {
                         <div className="od-split-divider" style={{ bottom: renewalsList.length > 0 ? 'calc(-1 * var(--space-6))' : 0 }} />
                     )}
                     <div className="grid-2" style={{ marginBottom: 0 }}>
-                        <div className="card-flat" style={{ display: 'flex', flexDirection: 'column' }}>
+                        <div className="card-flat" style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
                                 <h3 style={{ fontWeight: 700 }}>Revenue Trend</h3>
                                 <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Last 7 months</span>
                             </div>
                             {/* Increased Chart height taking advantage of removed banners */}
-                            <ResponsiveContainer width="100%" height={260}>
+                            <ResponsiveContainer width="100%" height={260} minHeight={260}>
                                 <LineChart data={analytics.revenue.breakdown}>
                                     <XAxis dataKey="month" tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} />
                                     <YAxis tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={v => `₹${v / 1000}k`} />
