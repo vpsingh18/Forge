@@ -38,17 +38,20 @@ function to24(hour, minute, ampm) {
 // Typed hour and minute with an AM/PM dropdown; reports "HH:MM" (24h) when complete, '' otherwise
 function TimeInput12({ value, onChange }) {
     const [vh, vm] = value ? value.split(':').map(Number) : []
-    const [hour, setHour] = useState(value ? String(vh % 12 || 12) : '')
+    const [hour, setHour] = useState(value ? String(vh % 12 || 12).padStart(2, '0') : '')
     const [minute, setMinute] = useState(value ? String(vm).padStart(2, '0') : '')
     const [ampm, setAmpm] = useState(value ? (vh >= 12 ? 'PM' : 'AM') : '')
     const digits = v => v.replace(/\D/g, '').slice(0, 2)
     const minuteRef = useRef(null)
     // Hour is complete at 2 digits, or at one digit 2-9 (no valid hour starts with those)
     function typeHour(v) {
-        const h = digits(v)
+        let h = digits(v)
+        if (/^[2-9]$/.test(h)) h = '0' + h
         update(h, minute, ampm)
-        if (h.length === 2 || /^[2-9]$/.test(h)) minuteRef.current?.select()
+        if (h.length === 2) minuteRef.current?.select()
     }
+    // Show both parts as two digits once the trainer leaves a box ("2" -> "02"); reads the box itself because state may not have updated yet when focus jumps
+    const pad = v => (v.length === 1 ? '0' + v : v)
     function update(h, m, ap) {
         setHour(h); setMinute(m); setAmpm(ap)
         onChange(to24(h, m, ap) || '')
@@ -58,11 +61,11 @@ function TimeInput12({ value, onChange }) {
     return (
         <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <input className="input font-mono" inputMode="numeric" placeholder="hh" aria-label="Hour" style={{ width: 56, textAlign: 'center' }}
-                    value={hour} onChange={e => typeHour(e.target.value)} />
+                <input className="input font-mono" inputMode="numeric" placeholder="hh" aria-label="Hour" onFocus={e => e.target.select()} style={{ width: 56, textAlign: 'center' }}
+                    value={hour} onChange={e => typeHour(e.target.value)} onBlur={e => update(pad(digits(e.target.value)), minute, ampm)} />
                 <span style={{ fontWeight: 700 }}>:</span>
-                <input ref={minuteRef} className="input font-mono" inputMode="numeric" placeholder="mm" aria-label="Minute" style={{ width: 56, textAlign: 'center' }}
-                    value={minute} onChange={e => update(hour, digits(e.target.value), ampm)} />
+                <input ref={minuteRef} className="input font-mono" inputMode="numeric" placeholder="mm" aria-label="Minute" onFocus={e => e.target.select()} style={{ width: 56, textAlign: 'center' }}
+                    value={minute} onChange={e => update(hour, digits(e.target.value), ampm)} onBlur={e => update(hour, pad(digits(e.target.value)), ampm)} />
                 <div style={{ flex: 1, minWidth: 84 }}>
                     <Select placeholder="AM/PM" value={ampm} onChange={e => update(hour, minute, e.target.value)}>
                         <option value="AM">AM</option>
@@ -292,7 +295,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
 
                         <button
                             type="button"
-                            className="btn btn-ghost btn-sm"
+                            className="btn btn-secondary btn-sm"
                             style={{ alignSelf: 'flex-start' }}
                             onClick={() => { setCustomTime(c => !c); setTimeFrom(''); setTimeTo(''); setClashError('') }}
                         >
