@@ -253,7 +253,6 @@ export default function Clients() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: '60vh', overflowY: 'auto', paddingRight: 4 }}>
                         {clientSessions.map(s => {
                             const display = sessionDisplay(s)
-                            const unmarked = display.label === 'Not marked'
                             return (
                                 <div key={s.id} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
                                     <div style={{ minWidth: 0 }}>
@@ -264,15 +263,7 @@ export default function Clients() {
                                         {s.notes && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>{s.notes}</p>}
                                         {s.checkIn && <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>In {s.checkIn}{s.checkOut ? ` · Out ${s.checkOut}` : ''}</p>}
                                     </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                                        {unmarked && (
-                                            <>
-                                                <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'Completed' } })}>Attended</button>
-                                                <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
-                                            </>
-                                        )}
-                                        <span className={`tag ${display.tag}`}>{display.label}</span>
-                                    </div>
+                                    <span className={`tag ${display.tag}`}>{display.label}</span>
                                 </div>
                             )
                         })}
