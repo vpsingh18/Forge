@@ -41,11 +41,19 @@ function makePayment(memberId, memberName, amount) {
     return { id: generateUuid(), memberId, memberName, amount, paidAt: new Date().toISOString() }
 }
 
+/* ── Whole years from a YYYY-MM-DD date of birth to today ── */
+function ageFromDob(dob) {
+    const [y, m, d] = dob.split('-').map(Number)
+    const now = new Date()
+    const hadBirthday = now.getMonth() + 1 > m || (now.getMonth() + 1 === m && now.getDate() >= d)
+    return String(now.getFullYear() - y - (hadBirthday ? 0 : 1))
+}
+
 /* ── Convert member record to form-friendly strings ── */
 function memberToForm(member) {
     return {
         ...member,
-        age: String(member.age || ''),
+        age: member.dob ? ageFromDob(member.dob) : String(member.age || ''),
         weight: String(member.weight || ''),
         height: String(member.height || ''),
         amountPaid: member.amountPaid != null ? String(member.amountPaid) : '',
@@ -207,6 +215,9 @@ export default function Members() {
             const next = { ...prev, [key]: value }
             if (key === 'expiryDate') {
                 next.status = computeMemberStatus(value, prev.status)
+            }
+            if (key === 'dob' && value && value <= new Date().toLocaleDateString('en-CA')) {
+                next.age = ageFromDob(value)
             }
             return next
         })
@@ -526,7 +537,7 @@ export default function Members() {
                             <div className="ui-form-grid ui-form-grid--2">
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Age</label>
-                                    <input className="input" type="number" min="0" value={form.age} onChange={e => handleField('age', e.target.value)} placeholder="28" style={ageError ? { borderColor: 'var(--danger)' } : {}} />
+                                    <input className="input" type="number" min="0" value={form.age} onChange={e => handleField('age', e.target.value)} readOnly={!!form.dob} title={form.dob ? 'Calculated from date of birth' : undefined} placeholder="28" style={ageError ? { borderColor: 'var(--danger)' } : {}} />
                                     {ageError && <span className="ui-form-error">{ageError}</span>}
                                 </div>
                                 <div className="ui-form-field">
@@ -657,13 +668,13 @@ export default function Members() {
                                     <div className="plan-summary-row">
                                         <span>Price</span><strong>{formatCurrency(selectedPlan.price, currencySetting)}</strong>
                                     </div>
-                                    {Number(form.discount) > 0 && (
+                                    {Number(form.discount) > 0 && !discountError && (
                                         <div className="plan-summary-row">
                                             <span>Discount</span><strong style={{ color: 'var(--success)' }}>−{formatCurrency(Number(form.discount), currencySetting)}</strong>
                                         </div>
                                     )}
                                     <div className="plan-summary-row" style={{ fontWeight: 800 }}>
-                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, (Number(selectedPlan.price) || 0) - (Number(form.discount) || 0)), currencySetting)}</strong>
+                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, (Number(selectedPlan.price) || 0) - (discountError ? 0 : Number(form.discount) || 0)), currencySetting)}</strong>
                                     </div>
                                     {form.expiryDate && (
                                         <div className="plan-summary-row">
