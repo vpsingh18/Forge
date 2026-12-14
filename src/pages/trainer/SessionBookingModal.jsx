@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useRef } from 'react'
 import { ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react'
 import Modal from '../../components/Modal'
 import { Avatar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
@@ -42,6 +42,13 @@ function TimeInput12({ value, onChange }) {
     const [minute, setMinute] = useState(value ? String(vm).padStart(2, '0') : '')
     const [ampm, setAmpm] = useState(value ? (vh >= 12 ? 'PM' : 'AM') : '')
     const digits = v => v.replace(/\D/g, '').slice(0, 2)
+    const minuteRef = useRef(null)
+    // Hour is complete at 2 digits, or at one digit 2-9 (no valid hour starts with those)
+    function typeHour(v) {
+        const h = digits(v)
+        update(h, minute, ampm)
+        if (h.length === 2 || /^[2-9]$/.test(h)) minuteRef.current?.select()
+    }
     function update(h, m, ap) {
         setHour(h); setMinute(m); setAmpm(ap)
         onChange(to24(h, m, ap) || '')
@@ -52,9 +59,9 @@ function TimeInput12({ value, onChange }) {
         <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <input className="input font-mono" inputMode="numeric" placeholder="hh" aria-label="Hour" style={{ width: 56, textAlign: 'center' }}
-                    value={hour} onChange={e => update(digits(e.target.value), minute, ampm)} />
+                    value={hour} onChange={e => typeHour(e.target.value)} />
                 <span style={{ fontWeight: 700 }}>:</span>
-                <input className="input font-mono" inputMode="numeric" placeholder="mm" aria-label="Minute" style={{ width: 56, textAlign: 'center' }}
+                <input ref={minuteRef} className="input font-mono" inputMode="numeric" placeholder="mm" aria-label="Minute" style={{ width: 56, textAlign: 'center' }}
                     value={minute} onChange={e => update(hour, digits(e.target.value), ampm)} />
                 <div style={{ flex: 1, minWidth: 84 }}>
                     <Select placeholder="AM/PM" value={ampm} onChange={e => update(hour, minute, e.target.value)}>
