@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, buildPaymentHistory, downloadRevenueCsv } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, buildPaymentHistory, downloadRevenueCsv, getTimeframeRange, computeCheckInHeatmap, toISODate, HEATMAP_DAYS, HEATMAP_HOURS } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -34,6 +34,23 @@ export default function OwnerDashboard() {
     const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
     const ptMembers = state.members.filter(m => m.membershipType === 'pt').length
     const trainerCount = state.trainers.length
+
+    // Slot utilization this week: avg check-ins per used slot vs the busiest slot (no capacity is stored)
+    const checkIns = state.clientAttendance || []
+    const [weekStart, weekEnd] = getTimeframeRange('This Week')
+    const slotGrid = computeCheckInHeatmap(checkIns, weekStart, weekEnd)
+    const usedSlots = slotGrid.flat().filter(c => c > 0)
+    const slotPeak = usedSlots.length ? Math.max(...usedSlots) : 0
+    const slotUtilization = slotPeak ? Math.round(usedSlots.reduce((s, c) => s + c, 0) / usedSlots.length / slotPeak * 100) : 0
+    const peakDay = slotGrid.findIndex(row => row.includes(slotPeak))
+    const slotPeakLabel = slotPeak ? `${HEATMAP_DAYS[peakDay]} ${HEATMAP_HOURS[slotGrid[peakDay].indexOf(slotPeak)]}` : ''
+    // Week-over-week check-ins, comparing the same number of days into each week
+    const sameDayLastWeek = new Date(); sameDayLastWeek.setDate(sameDayLastWeek.getDate() - 7)
+    const [lastWeekStart] = getTimeframeRange('Last Week')
+    const countBetween = (start, end) => checkIns.filter(r => r.date && r.date >= start && r.date <= end).length
+    const thisWeekCheckIns = countBetween(weekStart, weekEnd)
+    const lastWeekCheckIns = countBetween(lastWeekStart, toISODate(sameDayLastWeek))
+    const slotTrendPct = lastWeekCheckIns ? Math.round((thisWeekCheckIns - lastWeekCheckIns) / lastWeekCheckIns * 100) : null
 
     // Renewals due (expiring members with their details)
     const renewalsList = [...expiringMembersList, ...overdueMembersList]
@@ -138,12 +155,13 @@ export default function OwnerDashboard() {
                 />
                 <StatCard
                     label="Slot Utilization"
-                    value={`${analytics.attendance.slotUtilization}%`}
-                    trend={analytics.attendance.slotTrend}
-                    trendDirection="up"
-                    sub={`Peak: 94% (${analytics.attendance.slotPeak})`}
+                    value={`${slotUtilization}%`}
+                    trend={slotTrendPct == null ? null : `${Math.abs(slotTrendPct)}%`}
+                    trendDirection={slotTrendPct > 0 ? 'up' : slotTrendPct < 0 ? 'down' : 'none'}
+                    trendVariant={slotTrendPct === 0 ? 'info' : undefined}
+                    sub={slotPeak ? `Peak: ${slotPeak} check-in${slotPeak === 1 ? '' : 's'} (${slotPeakLabel})` : 'No check-ins yet'}
                     alert={
-                        parseInt(analytics.attendance.slotUtilization) > 80
+                        slotUtilization > 80
                             ? { type: 'info', icon: '⚡', text: 'Approaching peak capacity' }
                             : null
                     }

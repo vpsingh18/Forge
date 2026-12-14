@@ -6,43 +6,9 @@ import { PageHeader, Card, StatGrid, Select, FormActions } from '../../component
 import StatCard from '../../components/StatCard'
 import Modal from '../../components/Modal'
 import MiniCalendar from '../../components/MiniCalendar'
-import { timeToMinutes, todayISO, formatDate } from '../../utils/helpers'
+import { todayISO, formatDate, HEATMAP_DAYS as DAYS, HEATMAP_HOURS as HOURS, toISODate as toISO, getTimeframeRange, computeCheckInHeatmap } from '../../utils/helpers'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
-
-const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
-const HOURS = ['6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p']
-
-const toISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-
-// [start, end] YYYY-MM-DD of a preset timeframe; This Week / This Month run up to today
-function getTimeframeRange(timeframe, now = new Date()) {
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-    const monday = new Date(today)
-    monday.setDate(today.getDate() - ((today.getDay() + 6) % 7))
-    if (timeframe === 'Last Week') {
-        const start = new Date(monday); start.setDate(monday.getDate() - 7)
-        const end = new Date(monday); end.setDate(monday.getDate() - 1)
-        return [toISO(start), toISO(end)]
-    }
-    if (timeframe === 'This Month') return [toISO(new Date(today.getFullYear(), today.getMonth(), 1)), toISO(today)]
-    return [toISO(monday), toISO(today)]
-}
-
-// Check-ins per weekday (Mon-first) x hour slot (6a-8p) within [start, end]
-function computeCheckInHeatmap(attendance, start, end) {
-    const grid = DAYS.map(() => HOURS.map(() => 0))
-    attendance.forEach(r => {
-        if (!r.date || r.date < start || r.date > end) return
-        const minutes = timeToMinutes(r.time)
-        if (minutes == null) return
-        const hIdx = Math.floor(minutes / 60) - 6
-        if (hIdx < 0 || hIdx >= HOURS.length) return
-        const [y, m, d] = r.date.split('-').map(Number)
-        grid[(new Date(y, m - 1, d).getDay() + 6) % 7][hIdx]++
-    })
-    return grid
-}
 
 // Average distinct members checked in per day over [start, end], Sundays excluded; empty days count as 0
 function computeAvgDailyFootfall(attendance, start, end) {
