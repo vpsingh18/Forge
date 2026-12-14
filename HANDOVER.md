@@ -141,7 +141,7 @@ Branch: `trainer-t2-double-booking` (created from `forgev1.1_ui-polish`). Source
 ### Pending — check when working on those modules
 - **Member booking page (M3)** doesn't use `findSessionClashes` yet. The QA sheet says the T2 fix should cover M3.
 - **Owner Schedule** can still confirm a clashing pending request.
-- **Past time slots for today** can still be booked (T7).
+- **Past time slots for today** can still be booked (T7). **Fixed in section 12.**
 - **Client cards in step 1 of the booking pop-up** are clickable `div`s and can't be selected with the keyboard.
 
 ## 8. Trainer QA — T3 expired members can check in (2026-12-13)
@@ -250,3 +250,14 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 - **All member-booking leftovers removed** (user: "whatever is related to PT clients booking sessions remove all of it"): the trainer dashboard's "Session Requests" card (Confirm/Decline of member requests, with its clash check) is gone, and the owner "PT Check-in" notification template now says "Ask your trainer to book a slot." instead of pointing to Book Sessions. The member custom-time option went with the booking form.
 - **Data cleanup for the user**: old member requests are still `Pending` in the database. Cancel them with `update public.sessions set status = 'Cancelled' where status = 'Pending';`. Until then they still block those times in the trainer's booking form. **Done by the user on 2026-12-14.**
 - **Kept on purpose**: the `CONFIRM_SESSION` action (owner Schedule still uses it), and the member's Cancel on upcoming sessions (cancelling isn't booking).
+
+## 12. Trainer QA — T7 past time slots bookable today (2026-12-14)
+
+**Done** (`src/pages/trainer/SessionBookingModal.jsx`, the only booking form now that only trainers book):
+- When the date is today, the **From** list hides slots that start before the current time. Other dates keep the full 6:00 AM–9:00 PM list.
+- **Custom time**: a start time already past today shows "Start time has already passed." and Confirm stays disabled.
+- **Confirm** checks the time again, so a form left open past the start time is refused with the same message.
+- If no slots are left today, the form says "No slots left today, pick another date."
+- No Supabase changes.
+
+**Verification**: lint (file) and build pass. Live, as the trainer, with the clock faked where needed: at 21:01 today's list was empty; 15 Dec showed all 31 slots; custom 20:00 today was refused and Confirm disabled, custom 23:00 was allowed; at 10:10 the list started at 10:30 AM; picking 10:30 and moving the clock to 10:40 before Confirm was refused; at 21:45 the "No slots left today" message showed. No page errors. Nothing was booked.

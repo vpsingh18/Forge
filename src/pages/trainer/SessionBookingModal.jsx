@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react'
 import { ChevronLeft, ChevronRight, CheckCircle2 } from 'lucide-react'
 import Modal from '../../components/Modal'
 import { Avatar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
-import { findSessionClashes } from '../../utils/helpers'
+import { findSessionClashes, todayISO } from '../../utils/helpers'
 
 function generateTimeSlots() {
     const slots = []
@@ -13,6 +13,14 @@ function generateTimeSlots() {
     return slots
 }
 const TIME_SLOTS = generateTimeSlots()
+
+// True if `time` ("HH:MM") on `date` is already in the past; read fresh each call so an open form can't go stale
+function startHasPassed(date, time) {
+    if (!date || !time) return false
+    if (date !== todayISO()) return date < todayISO()
+    const d = new Date()
+    return time < `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
 
 function fmt12(t) {
     if (!t) return ''
@@ -112,6 +120,8 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
     const [customTime, setCustomTime] = useState(false)
     // "HH:MM" strings compare correctly as text
     const endBeforeStart = !!(timeFrom && timeTo && timeTo <= timeFrom)
+    const startPassed = !!timeFrom && startHasPassed(date, timeFrom)
+    const fromSlots = TIME_SLOTS.filter(t => !startHasPassed(date, t))
 
     const selectedClient = ptClients.find(c => c.id === clientId)
     const toSlots = useMemo(() => TIME_SLOTS.filter(t => t > timeFrom), [timeFrom])
@@ -128,6 +138,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
 
     function handleConfirm() {
         if (done || endBeforeStart) return
+        if (startHasPassed(date, timeFrom)) { setClashError('Start time has already passed.'); return }
         const clash = clashesFor(timeFrom, timeTo)[0]
         if (clash) {
             setClashError(`Clashes with ${clash.clientName || 'another session'} (${clash.timeFrom}–${clash.timeTo || '?'}, ${clash.status}).`)
@@ -248,7 +259,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                         <FormGrid cols={2}>
                             <FormField label="From">
                                 <Select placeholder="Select time" value={timeFrom} onChange={e => { setTimeFrom(e.target.value); setTimeTo(''); setClashError('') }}>
-                                    {TIME_SLOTS.map(t => {
+                                    {fromSlots.map(t => {
                                         const taken = clashesFor(t, nextSlot(t)).length > 0
                                         return <option key={t} value={t} disabled={taken}>{fmt12(t)}{taken ? ' · booked' : ''}</option>
                                     })}
@@ -264,6 +275,8 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                             </FormField>
                         </FormGrid>
                         )}
+                        {!customTime && fromSlots.length === 0 && <span className="ui-form-error">No slots left today, pick another date.</span>}
+                        {startPassed && !clashError && <span className="ui-form-error">Start time has already passed.</span>}
                         {endBeforeStart && <span className="ui-form-error">End time must be after the start time.</span>}
 
                         <FormField label="Notes (optional)">
@@ -295,7 +308,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                             <button className="btn btn-secondary btn-sm" onClick={() => setStep(2)}>← Back</button>
                             <button
                                 className={`btn btn-sm ${done ? 'btn-secondary' : 'btn-primary'}`}
-                                disabled={!timeFrom || !timeTo || endBeforeStart || done}
+                                disabled={!timeFrom || !timeTo || endBeforeStart || startPassed || done}
                                 onClick={handleConfirm}
                                 style={{ minWidth: 148, opacity: timeFrom && timeTo ? 1 : 0.4 }}
                             >
