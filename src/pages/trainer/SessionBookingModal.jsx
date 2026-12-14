@@ -235,6 +235,9 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                     <div className="ui-form">
                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Select a PT client for this session</p>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: 300, overflowY: 'auto' }}>
+                            {ptClients.length === 0 && (
+                                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-6) 0' }}>No PT clients assigned yet.</p>
+                            )}
                             {ptClients.map(c => {
                                 const isSelected = clientId === c.id
                                 const meta = GOAL_META[c.goal] ?? GOAL_META['General Fitness']

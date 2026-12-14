@@ -319,3 +319,9 @@ Separate task requested after T8 (user: "keep T8 to showing '—' and build rati
 ## 15. Trainer QA — T9 request list capped at 4 (2026-12-15)
 
 **No change needed.** T9 was about the trainer dashboard's "Session Requests" card showing only 4 pending member requests. That card was removed in T6 when the user decided only trainers book PT sessions (section 11), so there is no request list any more. Checked: no capped (`slice(0, 4)`) or request lists remain in `src/pages/trainer/`.
+
+## 16. Trainer QA — T10 blank booking pop-up with no clients (2026-12-15)
+
+**Done** (`SessionBookingModal.jsx`): with no PT clients, step 1 of "Book a Session" shows "No PT clients assigned yet." instead of an empty list. Next stays disabled as before.
+
+**Verification**: lint (file) and build pass. Live as the trainer with the members list blanked in the test browser only (no data changed): message shown, no client rows, Next disabled. With the real data: no message, 2 PT clients listed. No page errors.
