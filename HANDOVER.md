@@ -287,7 +287,7 @@ Branch: `Trainer_enhancements` (member page changes included here at the user's 
 
 **Side effects to note**: owner **Analytics** "trainer performance" score is `rating / 5 × 100`, so it's 0 for every trainer until ratings exist. CSV import still accepts a `rating` column but it's now ignored.
 
-## 14. Member ratings of trainers (2026-12-15, branch `trainer-ratings`)
+## 14. Member ratings of trainers (2026-12-15, built on `trainer-ratings`, merged into `Trainer_enhancements`)
 
 Separate task requested after T8 (user: "keep T8 to showing '—' and build ratings as a separate task"). Built on branch `trainer-ratings`, created from `Trainer_enhancements` (it relies on T8 no longer reading `trainers.rating`).
 
@@ -312,6 +312,6 @@ Separate task requested after T8 (user: "keep T8 to showing '—' and build rati
 - Phone (390px): card and popup fit. No page errors (console only shows the deliberately refused requests).
 - **Not checked live**: the owner's View ratings popup (no owner test login); build/lint only.
 
-**Test data left**: Arun's rating of Arjun (2 stars, "Good sessions, clear form cues."). Remove with `delete from public.trainer_ratings;` if wanted.
+**Test data left (kept on purpose, user decision)**: Arun's rating of Arjun (2 stars, "Good sessions, clear form cues.").
 
 **Limits**: other users' screens pick up a changed average on the next data refresh (focus/poll), not instantly for trainers (they have no row access, so no realtime events). Owner Analytics "trainer performance" score (`rating / 5 × 100`) now uses the real average.
