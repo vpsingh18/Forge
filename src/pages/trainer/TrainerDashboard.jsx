@@ -165,6 +165,11 @@ export default function TrainerDashboard() {
         }
     })
 
+    const atRiskCount = clientRoster.filter(c => c.status === 'At Risk').length
+    const completedToday = todaysSessions.filter(s => s.status === 'Completed').length
+    const ratedTrainers = state.trainers.filter(t => t.rating != null)
+    const gymAvgRating = ratedTrainers.length ? (ratedTrainers.reduce((sum, t) => sum + Number(t.rating), 0) / ratedTrainers.length).toFixed(1) : '—'
+
     const rosterColumns = [
         {
             key: 'client',
@@ -246,9 +251,9 @@ export default function TrainerDashboard() {
             <div className="td-layout">
                 <div className="td-main">
                     <StatGrid cols={4}>
-                        <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} />
-                        <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} />
-                        <StatCard label="Avg Client Rating" value={trainerData?.rating ?? '—'} sub={trainerData?.ratingCount ? `From ${trainerData.ratingCount} rating${trainerData.ratingCount === 1 ? '' : 's'}` : 'No ratings yet'} />
+                        <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} trend={atRiskCount ? `${atRiskCount} at risk (no visit in 7 days)` : 'No clients at risk'} trendDirection="none" trendVariant={atRiskCount ? 'danger' : 'success'} />
+                        <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} trend={`${completedToday} of ${todaysSessions.length} completed`} trendDirection="none" trendVariant="info" />
+                        <StatCard label="Avg Client Rating" value={trainerData?.rating ?? '—'} sub={trainerData?.ratingCount ? `From ${trainerData.ratingCount} rating${trainerData.ratingCount === 1 ? '' : 's'}` : 'No ratings yet'} trend={`Gym avg: ${gymAvgRating}`} trendDirection="none" trendVariant="info" />
                         <StatCard label="Client Retention" value={retentionPct(myClients)} trend={`${clientCount} total`} trendDirection="none" sub={`Gym avg: ${retentionPct(state.members)}`} />
                     </StatGrid>
 
