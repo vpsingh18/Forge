@@ -118,7 +118,7 @@ export default function MemberDashboard() {
 
     // Next PT session: first one in the PT Sessions page's "Upcoming" tab (same rule, sessionDisplay)
     const nextSession = (state.sessions || [])
-        .filter(s => (s.memberId === memberData?.id || s.clientName === memberData?.name) && sessionDisplay(s, today).group === 'upcoming')
+        .filter(s => s.memberId === memberData?.id && sessionDisplay(s, today).group === 'upcoming')
         .sort((a, b) => a.date.localeCompare(b.date) || (timeToMinutes(a.timeFrom) ?? 0) - (timeToMinutes(b.timeFrom) ?? 0))[0] ?? null
 
     // Today's nutrition: plan targets vs meals ticked off on the Diet Plan page (same storage key as DietPlan.jsx)
