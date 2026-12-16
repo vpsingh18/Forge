@@ -9,7 +9,7 @@ import {
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
-import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil, formatDate, EXPIRING_WINDOW_DAYS } from '../utils/helpers'
+import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil, formatDate, formatTime12, todayISO, sessionDisplay, EXPIRING_WINDOW_DAYS } from '../utils/helpers'
 import './TopBar.css'
 
 const ROLE_PAGES = {
@@ -152,7 +152,26 @@ export default function TopBar() {
             path: role === 'trainer' ? `/trainer/messages?clientId=${person.id}` : '/member/messages',
         }))
     })()
-    const shownNotifications = [...messageNotifications, ...visibleNotifications].filter(n => !notifStore.cleared.includes(n.id))
+    // Member PT session alerts, derived from their sessions (booked / cancelled), today onwards.
+    // Cancellations the member made themselves are skipped (ids kept by BookSessions in forge_self_cancelled_*).
+    const sessionNotifications = (() => {
+        if (role !== 'member' || !memberData) return []
+        const today = todayISO()
+        const selfCancelled = readIdSet(`forge_self_cancelled_${user?.id || role}`) || new Set()
+        return (state.sessions || [])
+            .filter(s => s.memberId === memberData.id && s.date >= today)
+            .map(s => {
+                const when = `${formatDate(s.date)} · ${formatTime12(s.timeFrom)}`
+                const trainer = state.trainers.find(t => t.id === s.trainerId)?.name || 'your trainer'
+                if (s.status === 'Cancelled') {
+                    return selfCancelled.has(s.id) ? null : { id: `sess-cancel-${s.id}`, title: 'Session cancelled', message: `Your session with ${trainer} on ${when} was cancelled.`, path: '/member/book' }
+                }
+                if (sessionDisplay(s, today).group !== 'upcoming') return null
+                return { id: `sess-booked-${s.id}`, title: 'Session booked', message: `${trainer} booked a session for you on ${when}.`, path: '/member/book' }
+            })
+            .filter(Boolean)
+    })()
+    const shownNotifications = [...messageNotifications, ...sessionNotifications, ...visibleNotifications].filter(n => !notifStore.cleared.includes(n.id))
     const hasUnseenNotif = shownNotifications.some(n => !notifStore.seen.includes(n.id))
 
     const searchResults = useMemo(() => {

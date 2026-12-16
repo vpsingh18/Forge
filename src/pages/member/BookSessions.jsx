@@ -20,7 +20,7 @@ export default function BookSessions() {
 
     const myBookings = useMemo(() => {
         return (state.sessions || [])
-            .filter(s => s.memberId === memberData?.id || s.clientName === memberData?.name)
+            .filter(s => s.memberId === memberData?.id)
     }, [state.sessions, memberData])
 
     const groups = useMemo(() => {
@@ -32,6 +32,12 @@ export default function BookSessions() {
     }, [myBookings])
 
     const handleCancel = (id) => {
+        // Remember own cancellations so the TopBar bell doesn't alert the member about them
+        const key = `forge_self_cancelled_${user?.id || 'member'}`
+        try {
+            const prev = JSON.parse(localStorage.getItem(key))
+            localStorage.setItem(key, JSON.stringify([...(Array.isArray(prev) ? prev : []), id]))
+        } catch { /* ignore storage errors */ }
         dispatch({ type: 'CANCEL_SESSION', payload: id })
     }
 
@@ -47,7 +53,7 @@ export default function BookSessions() {
                 <EmptyState
                     icon={<CalendarDays size={32} />}
                     title="No PT sessions yet"
-                    description={myTrainer ? `${myTrainer.name} will book your sessions. They'll show up here.` : 'Once a trainer is assigned to you, the sessions they book will show up here.'}
+                    description={memberData && memberData.membershipType !== 'pt' ? 'PT sessions are included with a PT membership. Contact your trainer or the gym to upgrade.' : myTrainer ? `${myTrainer.name} will book your sessions. They'll show up here.` : 'Once a trainer is assigned to you, the sessions they book will show up here.'}
                 />
             ) : (
                 <>
