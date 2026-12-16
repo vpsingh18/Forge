@@ -148,6 +148,7 @@ export function fromDbMember(row) {
         status: computeMemberStatus(row.expiry_date, row.status || 'active'),
         joinDate: row.join_date || '',
         expiryDate: row.expiry_date || '',
+        createdAt: row.created_at || '',
         amountPaid: Number(row.amount_paid ?? 0),
         streak: row.streak ?? 0,
         totalWorkouts: row.total_workouts ?? 0,
@@ -320,6 +321,20 @@ export function fromDbPayment(row) {
     }
 }
 
+export function fromDbRenewal(row) {
+    return {
+        id: row.id,
+        memberId: row.member_id,
+        previousExpiry: row.previous_expiry,
+        newExpiry: row.new_expiry || '',
+        previousPlanId: row.previous_plan_id || '',
+        newPlanId: row.new_plan_id || '',
+        kind: row.kind,
+        planChange: row.plan_change || 'none',
+        renewedAt: row.renewed_at,
+    }
+}
+
 export function fromDbGymSettings(row) {
     if (!row) return DEFAULT_GYM_SETTINGS
     return {
@@ -384,6 +399,7 @@ export async function fetchAllData() {
         paymentsRes,
         ratingAvgRes,
         ratingsRes,
+        renewalsRes,
     ] = await Promise.all([
         supabase.from('members').select('*').order('created_at', { ascending: true }),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
@@ -402,6 +418,7 @@ export async function fetchAllData() {
         supabase.from('payments').select('*').order('paid_at', { ascending: false }),
         supabase.rpc('get_trainer_ratings').then(r => r, () => ({ data: null })),
         supabase.from('trainer_ratings').select('*').order('updated_at', { ascending: false }),
+        supabase.from('membership_renewals').select('*').order('renewed_at', { ascending: false }),
     ])
 
     const members = (membersRes.data || []).map(fromDbMember)
@@ -491,6 +508,7 @@ export async function fetchAllData() {
         payments: (paymentsRes.data || []).map(fromDbPayment),
         // Owner gets every rating, a member only their own, a trainer none (RLS)
         trainerRatings: (ratingsRes.data || []).map(fromDbTrainerRating),
+        renewals: (renewalsRes.data || []).map(fromDbRenewal),
     }
 }
 
@@ -515,6 +533,7 @@ export function subscribeToRealtimeChanges(onChange) {
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
+        'membership_renewals',
     ]
 
     let channel = supabase.channel('forge-realtime-sync')
@@ -841,6 +860,23 @@ export const db = {
             created_by: isUuid(createdBy) ? createdBy : null,
         })
         if (error) console.error('Supabase addPayment error:', error.message)
+    },
+
+    async addRenewal(renewal, createdBy) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(renewal.memberId)) return
+        const { error } = await supabase.from('membership_renewals').insert({
+            ...(isUuid(renewal.id) ? { id: renewal.id } : {}),
+            member_id: renewal.memberId,
+            previous_expiry: renewal.previousExpiry,
+            new_expiry: renewal.newExpiry || null,
+            previous_plan_id: renewal.previousPlanId || null,
+            new_plan_id: renewal.newPlanId || null,
+            kind: renewal.kind,
+            plan_change: renewal.planChange,
+            renewed_at: renewal.renewedAt,
+            created_by: isUuid(createdBy) ? createdBy : null,
+        })
+        if (error) console.error('Supabase addRenewal error:', error.message)
     },
 
     async upsertTrainerAttendance(record) {

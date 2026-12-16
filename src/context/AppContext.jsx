@@ -25,6 +25,7 @@ const initialState = {
     leaderboard: [],
     payments: [],
     trainerRatings: [],
+    renewals: [],
 }
 
 // Member rates their trainer: replace their earlier rating and update that trainer's average and count
@@ -102,6 +103,8 @@ function appReducer(state, action) {
                 members,
                 trainers: recomputeTrainerClients(state.trainers, members),
                 payments: withPayment(state.payments, action.payment),
+                // Renew also carries one membership_renewals record
+                renewals: action.renewal ? [action.renewal, ...state.renewals] : state.renewals,
             }
         }
 
@@ -374,9 +377,11 @@ function persistActionToDb(action, currentState, currentUser) {
                 ? db.addMember(action.payload).then(() => db.addPayment(action.payment, currentUser?.id))
                 : db.addMember(action.payload)
         case 'UPDATE_MEMBER':
-            return action.payment
-                ? Promise.all([db.updateMember(action.payload), db.addPayment(action.payment, currentUser?.id)])
-                : db.updateMember(action.payload)
+            return Promise.all([
+                db.updateMember(action.payload),
+                action.payment && db.addPayment(action.payment, currentUser?.id),
+                action.renewal && db.addRenewal(action.renewal, currentUser?.id),
+            ])
         case 'DELETE_MEMBER': {
             const target = currentState.members.find(m => m.id === action.payload)
             return db.deleteMember(target || { id: action.payload })

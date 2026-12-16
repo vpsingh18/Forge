@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
-import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
+import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
 import { PageHeader, Select, Avatar } from '../../components/ui'
@@ -327,7 +327,7 @@ export default function Members() {
             const id = generateUuid()
             dispatch({
                 type: 'ADD_MEMBER',
-                payload: { ...payload, id },
+                payload: { ...payload, id, createdAt: new Date().toISOString() },
                 payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid, paymentMethod) : undefined,
             })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
@@ -352,10 +352,23 @@ export default function Members() {
         } else if (mode === 'renew') {
             if (!canSavePlan) return
             const amount = payload.amountPaid
+            // Record the renewal against the expiry it replaces (none if the member had no expiry yet)
+            const prevPlan = resolveMemberPlan(existing, state.settings)
+            const renewal = existing?.expiryDate ? {
+                id: generateUuid(),
+                memberId: payload.id,
+                previousExpiry: existing.expiryDate,
+                newExpiry: payload.expiryDate,
+                previousPlanId: prevPlan?.id || existing.planId || '',
+                newPlanId: payload.planId || '',
+                ...classifyRenewal(existing.expiryDate, todayISO(), prevPlan?.price, selectedPlan?.price),
+                renewedAt: new Date().toISOString(),
+            } : undefined
             dispatch({
                 type: 'UPDATE_MEMBER',
                 payload: { ...payload, amountPaid: (existing?.amountPaid || 0) + amount },
                 payment: amount > 0 ? makePayment(payload.id, payload.name, amount, paymentMethod) : undefined,
+                renewal,
             })
         }
         closeModal()
