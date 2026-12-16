@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { TrendingUp, TrendingDown, Minus, ClipboardList, History, Save } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { generateUuid, findCurrentTrainer, getStatusTag, computeMemberStatus, todayISO } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, getStatusTag, computeMemberStatus, todayISO, formatDate } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, DataTable, FormField, FormGrid, FormActions } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -61,13 +61,13 @@ function TrendRow({ mt, unit }) {
     if (!mt) return <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>baseline</div>
     const color = SC[mt.sentiment]
     if (mt.direction === 'STABLE') return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2, fontSize: 10, color: 'var(--text-muted)', fontWeight: 600 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 10, color: 'var(--text-muted)', fontWeight: 600 }}>
             <Minus size={10} /> stable
         </div>
     )
     const Icon = mt.direction === 'UP' ? TrendingUp : TrendingDown
     return (
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 2 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
             <Icon size={10} color={color} />
             <span style={{ fontSize: 10, fontWeight: 700, color }}>{fmtDelta(mt.delta, unit)}</span>
         </div>
@@ -145,7 +145,7 @@ export default function ProgressTracker() {
             {clients.length === 0 ? (
                 <EmptyState title="No clients assigned to you." />
             ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: 'var(--space-5)', alignItems: 'stretch' }}>
+                <div className="card-grid">
                     {clients.map(client => {
                         const logs = getClientLogs(client.id)
                         const latest = logs[logs.length - 1] ?? null
@@ -161,63 +161,61 @@ export default function ProgressTracker() {
                                 key={client.id}
                                 style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', height: '100%' }}
                             >
-                                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-3)' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                        <Avatar name={client.name} size="lg" />
-                                        <div>
-                                            <p style={{ fontWeight: 700, fontSize: 'var(--text-base)', lineHeight: 1.3 }}>{client.name}</p>
-                                            <span style={{ display: 'inline-block', marginTop: 4, fontSize: 10, fontWeight: 700, padding: '2px 9px', borderRadius: 999, background: meta.bg, color: meta.color }}>
-                                                {client.goal}
-                                            </span>
-                                            {' '}
-                                            <span
-                                                className={`tag ${client.membershipType === 'pt' ? 'tag-info' : ''}`}
-                                                style={{
-                                                    marginTop: 4,
-                                                    background: client.membershipType === 'pt' ? undefined : 'var(--bg-input)',
-                                                    color: client.membershipType === 'pt' ? undefined : 'var(--text-muted)',
-                                                }}
-                                            >
-                                                {client.membershipType === 'pt' ? 'PT Member' : 'Regular Member'}
-                                            </span>
+                                {/* Header: who + status, then tags on their own row so every card lines up */}
+                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-3)' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', minWidth: 0 }}>
+                                            <Avatar name={client.name} size="md" />
+                                            <p style={{ fontWeight: 700, fontSize: 'var(--text-base)', lineHeight: 1.3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{client.name}</p>
                                         </div>
+                                        <span className={`tag ${getStatusTag(effectiveStatus)}`} style={{ flexShrink: 0 }}>{effectiveStatus}</span>
                                     </div>
-                                    <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                                        <span className={`tag ${getStatusTag(effectiveStatus)}`}>{effectiveStatus}</span>
-                                        <div style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 5 }}>
-                                            {logs.length === 0 ? 'No check-ins' : `${logs.length} check-in${logs.length !== 1 ? 's' : ''}`}
-                                        </div>
-                                        {latest && <div style={{ fontSize: 9, color: 'var(--text-muted)', marginTop: 1 }}>Last: {latest.date}</div>}
+                                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+                                        <span style={{ fontSize: 10, fontWeight: 700, padding: '2px 9px', borderRadius: 999, background: meta.bg, color: meta.color, display: 'inline-flex', alignItems: 'center' }}>
+                                            {client.goal}
+                                        </span>
+                                        <span
+                                            className={`tag ${client.membershipType === 'pt' ? 'tag-info' : ''}`}
+                                            style={{
+                                                background: client.membershipType === 'pt' ? undefined : 'var(--bg-input)',
+                                                color: client.membershipType === 'pt' ? undefined : 'var(--text-muted)',
+                                            }}
+                                        >
+                                            {client.membershipType === 'pt' ? 'PT Member' : 'Regular Member'}
+                                        </span>
                                     </div>
                                 </div>
 
-                                {latest ? (
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--space-2)', paddingTop: 'var(--space-3)', borderTop: '1px solid var(--border)', alignItems: 'stretch' }}>
-                                        {PREVIEW_METRICS.map(({ key, label, unit }) => {
-                                            const val = latest[key]
-                                            const mt = trend.status === 'TREND' ? trend.metrics?.[key] : null
-                                            return (
-                                                <div key={key} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: '12px 6px 10px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
-                                                    <div style={{ height: 14, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                                        <span style={{ fontSize: 9, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', whiteSpace: 'nowrap' }}>
-                                                            {label}
+                                {/* Latest check-in: section line + 2x2 metric tiles (same tile style as the owner Trainers card) */}
+                                <div style={{ flex: 1, paddingTop: 'var(--space-4)', borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--space-2)' }}>
+                                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                                            {latest ? `Latest check-in · ${formatDate(latest.date)}` : 'Latest check-in'}
+                                        </span>
+                                        <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
+                                            {logs.length} total
+                                        </span>
+                                    </div>
+
+                                    {latest ? (
+                                        <div style={{ flex: 1, display: 'grid', gridTemplateColumns: '1fr 1fr', gridAutoRows: '1fr', gap: 'var(--space-3)' }}>
+                                            {PREVIEW_METRICS.map(({ key, label, unit }) => {
+                                                const mt = trend.status === 'TREND' ? trend.metrics?.[key] : null
+                                                return (
+                                                    <div key={key} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3) var(--space-4)', display: 'flex', flexDirection: 'column', justifyContent: 'center', gap: 'var(--space-1)' }}>
+                                                        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{label}</span>
+                                                        <span className="font-mono" style={{ fontSize: 'var(--text-xl)', fontWeight: 800, lineHeight: 1.2, whiteSpace: 'nowrap' }}>
+                                                            {fmtVal(latest[key], unit)}
                                                         </span>
-                                                    </div>
-                                                    <div style={{ height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 4 }}>
-                                                        <span className="font-mono" style={{ fontSize: 16, fontWeight: 800, lineHeight: 1, whiteSpace: 'nowrap' }}>
-                                                            {fmtVal(val, unit)}
-                                                        </span>
-                                                    </div>
-                                                    <div style={{ height: 18, display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: 4 }}>
                                                         <TrendRow mt={mt} unit={unit} />
                                                     </div>
-                                                </div>
-                                            )
-                                        })}
-                                    </div>
-                                ) : (
-                                    <EmptyState variant="dashed" compact description="No metrics logged yet." />
-                                )}
+                                                )
+                                            })}
+                                        </div>
+                                    ) : (
+                                        <EmptyState variant="dashed" compact description="No metrics logged yet." />
+                                    )}
+                                </div>
 
                                 <FormActions style={{ marginTop: 'auto', paddingTop: 'var(--space-3)' }}>
                                     {logs.length > 0 && (

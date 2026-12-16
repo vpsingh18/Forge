@@ -6,7 +6,7 @@ import { provisionMemberAccount } from '../../services/supabaseService'
 import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
-import { PageHeader, Select } from '../../components/ui'
+import { PageHeader, Select, Avatar } from '../../components/ui'
 import PageContainer from '../../layouts/PageContainer'
 import './Members.css'
 
@@ -391,7 +391,7 @@ export default function Members() {
                 }
             />
 
-            <div className="members-grid">
+            <div className="card-grid">
                 {filtered.map(member => {
                     const days = daysUntil(member.expiryDate)
                     const effectiveStatus = computeMemberStatus(member.expiryDate, member.status)
@@ -403,7 +403,7 @@ export default function Members() {
                     return (
                         <div className="card member-card" key={member.id}>
                             <div className="member-card-header">
-                                <div className="member-avatar">{getInitials(member.name)}</div>
+                                <Avatar name={member.name} size="md" />
                                 <div style={{ flex: 1 }}>
                                     <h3 className="member-name">{member.name}</h3>
                                     <p className="member-email">{member.email}</p>
@@ -557,20 +557,20 @@ export default function Members() {
                             </div>
                             <div className="ui-form-field">
                                 <label className="ui-form-label">Goal</label>
-                                <select className="input" value={form.goal} onChange={e => handleField('goal', e.target.value)}>
+                                <Select value={form.goal} onChange={e => handleField('goal', e.target.value)}>
                                     {GOALS.map(g => <option key={g} value={g}>{g}</option>)}
-                                </select>
+                                </Select>
                             </div>
                             <div className="ui-form-field">
                                 <label className="ui-form-label">Assign Trainer</label>
-                                <select className="input" value={form.trainerId || ''} onChange={e => handleField('trainerId', e.target.value || null)}>
+                                <Select value={form.trainerId || ''} onChange={e => handleField('trainerId', e.target.value || null)}>
                                     <option value="">— Unassigned —</option>
                                     {state.trainers.map(t => (
                                         <option key={t.id} value={t.id}>
                                             {t.name} ({t.specialization} · {t.clientCount || 0} clients)
                                         </option>
                                     ))}
-                                </select>
+                                </Select>
                             </div>
                         </>
                     )}
@@ -634,10 +634,10 @@ export default function Members() {
                                             placeholder="0"
                                             style={{ flex: 1, minWidth: 0, ...(discountError ? { borderColor: 'var(--danger)' } : {}) }}
                                         />
-                                        <select className="input" value={discountMode} onChange={e => handleDiscountMode(e.target.value)} style={{ width: 'auto' }} aria-label="Discount type">
+                                        <Select value={discountMode} onChange={e => handleDiscountMode(e.target.value)} style={{ width: 90, flexShrink: 0 }}>
                                             <option value="amount">Amt</option>
                                             <option value="percent">%</option>
-                                        </select>
+                                        </Select>
                                     </div>
                                     {discountError && <span className="ui-form-error">{discountError}</span>}
                                 </div>
@@ -706,28 +706,28 @@ export default function Members() {
                     {/* ─── Action Buttons ─── */}
                     <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
                         {(mode === 'add' || mode === 'edit') && step === 2 && (
-                            <button className="btn btn-ghost" onClick={() => setStep(1)}>← Back</button>
+                            <button className="btn btn-ghost btn-sm" onClick={() => setStep(1)}>← Back</button>
                         )}
                         <div style={{ flex: 1 }} />
-                        <button className="btn btn-secondary" onClick={closeModal} disabled={provisioning}>Cancel</button>
+                        <button className="btn btn-secondary btn-sm" onClick={closeModal} disabled={provisioning}>Cancel</button>
 
                         {mode === 'add' && step === 1 && (
-                            <button className="btn btn-primary" onClick={() => setStep(2)} disabled={!canProceedStep1}>
+                            <button className="btn btn-primary btn-sm" onClick={() => setStep(2)} disabled={!canProceedStep1}>
                                 Next →
                             </button>
                         )}
                         {mode === 'edit' && step === 1 && (
-                            <button className="btn btn-secondary" onClick={() => setStep(2)} disabled={!canProceedStep1}>
+                            <button className="btn btn-secondary btn-sm" onClick={() => setStep(2)} disabled={!canProceedStep1}>
                                 Plan Details →
                             </button>
                         )}
                         {mode === 'edit' && (
-                            <button className="btn btn-primary" onClick={handleSave} disabled={!canProceedStep1 || !!discountError}>
+                            <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!canProceedStep1 || !!discountError}>
                                 {config.saveLabel}
                             </button>
                         )}
                         {(mode === 'add' && step === 2 || mode === 'renew') && (
-                            <button className="btn btn-primary" onClick={handleSave} disabled={!canSavePlan || provisioning}>
+                            <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!canSavePlan || provisioning}>
                                 {provisioning ? 'Creating Account...' : config.saveLabel}
                             </button>
                         )}
@@ -794,8 +794,8 @@ export default function Members() {
                     </div>
 
                     <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
-                        <button type="button" className="btn btn-secondary" onClick={() => setAssignTarget(null)}>Cancel</button>
-                        <button type="button" className="btn btn-primary" onClick={handleSaveTrainerAssignment}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAssignTarget(null)}>Cancel</button>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveTrainerAssignment}>
                             Save Trainer
                         </button>
                     </div>
@@ -827,8 +827,8 @@ export default function Members() {
                         </Select>
                     </div>
                     <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
-                        <button type="button" className="btn btn-secondary" onClick={() => setPaymentTarget(null)}>Cancel</button>
-                        <button type="button" className="btn btn-primary" onClick={handleRecordPayment} disabled={!(Number(paymentAmount) > 0)}>
+                        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setPaymentTarget(null)}>Cancel</button>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={handleRecordPayment} disabled={!(Number(paymentAmount) > 0)}>
                             Record Payment
                         </button>
                     </div>
@@ -910,8 +910,8 @@ export default function Members() {
                         Are you sure you want to remove <strong style={{ color: 'var(--text-primary)' }}>{deleteConfirm?.name}</strong> from the members list? This action cannot be undone.
                     </p>
                     <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
-                        <button className="btn btn-secondary" onClick={() => setDeleteConfirm(null)}>Cancel</button>
-                        <button className="btn btn-danger" onClick={() => handleDelete(deleteConfirm.id)}>Delete Member</button>
+                        <button className="btn btn-secondary btn-sm" onClick={() => setDeleteConfirm(null)}>Cancel</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => handleDelete(deleteConfirm.id)}>Delete Member</button>
                     </div>
                 </div>
             </Modal>

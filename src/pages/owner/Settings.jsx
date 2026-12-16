@@ -4,6 +4,8 @@ import { useApp } from '../../context/AppContext'
 import { DEFAULT_GYM_SETTINGS } from '../../utils/helpers'
 import { Save, CheckCircle2, Plus, Trash2 } from 'lucide-react'
 import ChangePasswordCard from '../../components/ChangePasswordCard'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, FormField, FormGrid, Select } from '../../components/ui'
 
 export default function Settings() {
     const { user, updateUserProfile } = useAuth()
@@ -62,120 +64,97 @@ export default function Settings() {
         setTimeout(() => setSavedToast(false), 2500)
     }
 
+    const updateTier = (index, changes) => {
+        const newTiers = [...tiers]
+        newTiers[index] = { ...newTiers[index], ...changes }
+        setTiers(newTiers)
+    }
+    const sectionTitle = text => <span style={{ color: 'var(--accent)' }}>{text}</span>
+
     return (
-        <div className="animate-fade-in-up" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-6)' }}>
-            {/* parent flex gap already adds --space-6; keep total equal to other pages' header spacing */}
-            <div className="page-header" style={{ marginBottom: 'calc(var(--space-8) - var(--space-6))' }}>
-                <div>
-                    <h1 className="od-title">
-                        <span className="font-mono" style={{ fontWeight: 800 }}>SYSTEM</span>{' '}
-                        <span className="text-gradient font-mono" style={{ fontWeight: 800 }}>SETTINGS</span>
-                    </h1>
-                    <p className="od-sub">Configure your gym's core details</p>
-                </div>
-                <div className="page-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                    {savedToast && (
-                        <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <CheckCircle2 size={14} /> Saved
-                        </span>
-                    )}
-                    <button className="btn btn-primary btn-sm" onClick={handleSave}>
-                        <Save size={16} /> Save Changes
-                    </button>
-                </div>
-            </div>
+        <PageContainer>
+            <PageHeader
+                title="SYSTEM"
+                accentTitle="SETTINGS"
+                subtitle="Configure your gym's core details"
+                actions={
+                    <>
+                        {savedToast && (
+                            <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                <CheckCircle2 size={14} /> Saved
+                            </span>
+                        )}
+                        <button className="btn btn-primary btn-sm" onClick={handleSave}>
+                            <Save size={16} /> Save Changes
+                        </button>
+                    </>
+                }
+            />
 
-            <form className="card-flat" onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-5)' }}>
-                <div>
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)', color: 'var(--accent)' }}>General Details</h3>
-                    <div className="grid-2">
-                        <div className="rev-fg">
-                            <label className="rev-fg-label">Gym Name</label>
-                            <input className="input" value={gymName} onChange={e => setGymName(e.target.value)} />
-                        </div>
-                        <div className="rev-fg">
-                            <label className="rev-fg-label">Currency</label>
-                            <select className="input" value={currency} onChange={e => setCurrency(e.target.value)}>
-                                <option>INR (₹)</option>
-                                <option>USD ($)</option>
-                                <option>EUR (€)</option>
-                                <option>GBP (£)</option>
-                            </select>
-                        </div>
+            {/* display: contents keeps the cards as direct children of the page for uniform spacing */}
+            <form onSubmit={handleSave} style={{ display: 'contents' }}>
+                <Card title={sectionTitle('General Details')}>
+                    <div className="ui-form">
+                        <FormGrid cols={2}>
+                            <FormField label="Gym Name" htmlFor="settings-gym-name">
+                                <input id="settings-gym-name" className="input" value={gymName} onChange={e => setGymName(e.target.value)} />
+                            </FormField>
+                            <FormField label="Currency">
+                                <Select value={currency} onChange={e => setCurrency(e.target.value)}>
+                                    <option>INR (₹)</option>
+                                    <option>USD ($)</option>
+                                    <option>EUR (€)</option>
+                                    <option>GBP (£)</option>
+                                </Select>
+                            </FormField>
+                        </FormGrid>
+                        <FormField label="Gym Logo URL" htmlFor="settings-logo">
+                            <input
+                                id="settings-logo"
+                                className="input"
+                                placeholder="https://example.com/logo.png"
+                                value={logoUrl}
+                                onChange={e => setLogoUrl(e.target.value)}
+                            />
+                        </FormField>
                     </div>
-                    <div className="rev-fg" style={{ marginTop: 'var(--space-4)' }}>
-                        <label className="rev-fg-label">Gym Logo URL</label>
-                        <input
-                            className="input"
-                            placeholder="https://example.com/logo.png"
-                            value={logoUrl}
-                            onChange={e => setLogoUrl(e.target.value)}
-                        />
-                    </div>
-                </div>
+                </Card>
 
-                <div style={{ height: 1, background: 'var(--border)' }} />
-
-                <div>
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)', color: 'var(--accent)' }}>Membership Tiers</h3>
+                <Card title={sectionTitle('Membership Tiers')}>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                         {tiers.map((tier, index) => (
-                            <div key={tier.id} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 'var(--space-3)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
-                                <div className="ui-form-grid ui-form-grid--3" style={{ alignItems: 'end' }}>
-                                    <div className="rev-fg" style={{ marginBottom: 0 }}>
-                                        <label className="rev-fg-label" style={{ fontSize: 10 }}>Tier Name</label>
-                                        <input className="input" value={tier.name} onChange={e => {
-                                            const newTiers = [...tiers]
-                                            newTiers[index] = { ...newTiers[index], name: e.target.value }
-                                            setTiers(newTiers)
-                                        }} />
-                                    </div>
-                                    <div className="rev-fg" style={{ marginBottom: 0 }}>
-                                        <label className="rev-fg-label" style={{ fontSize: 10 }}>Price</label>
-                                        <input className="input" type="number" min="0" value={tier.price} onChange={e => {
-                                            const newTiers = [...tiers]
-                                            newTiers[index] = { ...newTiers[index], price: e.target.value }
-                                            setTiers(newTiers)
-                                        }} />
-                                    </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                                        <div className="rev-fg" style={{ marginBottom: 0 }}>
-                                            <label className="rev-fg-label" style={{ fontSize: 10 }}>Duration (Days)</label>
-                                            <input className="input" type="number" min="1" value={tier.duration ?? '30'} onChange={e => {
-                                                const newTiers = [...tiers]
-                                                newTiers[index] = { ...newTiers[index], duration: e.target.value }
-                                                setTiers(newTiers)
-                                            }} />
-                                        </div>
-                                        <div className="rev-fg" style={{ marginBottom: 0 }}>
-                                            <label className="rev-fg-label" style={{ fontSize: 10 }}>Access Type</label>
-                                            <select className="input" value={tier.membershipType || 'regular'} onChange={e => {
-                                                const newTiers = [...tiers]
-                                                newTiers[index] = { ...newTiers[index], membershipType: e.target.value }
-                                                setTiers(newTiers)
-                                            }}>
+                            <div key={tier.id} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', padding: 'var(--space-3)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', border: '1px solid var(--border)' }}>
+                                <FormGrid cols={3} style={{ alignItems: 'end' }}>
+                                    <FormField label="Tier Name">
+                                        <input className="input" value={tier.name} onChange={e => updateTier(index, { name: e.target.value })} />
+                                    </FormField>
+                                    <FormField label="Price">
+                                        <input className="input" type="number" min="0" value={tier.price} onChange={e => updateTier(index, { price: e.target.value })} />
+                                    </FormField>
+                                    <FormGrid cols={2} style={{ gap: 'var(--space-2)' }}>
+                                        <FormField label="Duration (Days)">
+                                            <input className="input" type="number" min="1" value={tier.duration ?? '30'} onChange={e => updateTier(index, { duration: e.target.value })} />
+                                        </FormField>
+                                        <FormField label="Access Type">
+                                            <Select value={tier.membershipType || 'regular'} onChange={e => updateTier(index, { membershipType: e.target.value })}>
                                                 <option value="regular">Regular</option>
                                                 <option value="pt">PT</option>
-                                            </select>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div style={{ display: 'flex', gap: 8, alignItems: 'end' }}>
-                                    <div className="rev-fg" style={{ flex: 1, marginBottom: 0 }}>
-                                        <label className="rev-fg-label" style={{ fontSize: 10 }}>Features (comma separated)</label>
-                                        <input className="input" value={tier.features} onChange={e => {
-                                            const newTiers = [...tiers]
-                                            newTiers[index] = { ...newTiers[index], features: e.target.value }
-                                            setTiers(newTiers)
-                                        }} />
-                                    </div>
+                                            </Select>
+                                        </FormField>
+                                    </FormGrid>
+                                </FormGrid>
+                                <div style={{ display: 'flex', gap: 'var(--space-2)', alignItems: 'end' }}>
+                                    <FormField label="Features (comma separated)" style={{ flex: 1 }}>
+                                        <input className="input" value={tier.features} onChange={e => updateTier(index, { features: e.target.value })} />
+                                    </FormField>
                                     <button
                                         type="button"
                                         className="btn btn-secondary"
-                                        style={{ padding: '8px 12px', borderColor: 'var(--danger)', color: 'var(--danger)', height: 42 }}
+                                        style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }}
                                         onClick={() => handleRemoveTier(tier.id)}
                                         disabled={tiers.length <= 1}
                                         title="Remove tier"
+                                        aria-label="Remove tier"
                                     >
                                         <Trash2 size={14} />
                                     </button>
@@ -186,23 +165,19 @@ export default function Settings() {
                     <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 'var(--space-3)' }} onClick={handleAddTier}>
                         <Plus size={14} /> Add Tier
                     </button>
-                </div>
+                </Card>
 
-                <div style={{ height: 1, background: 'var(--border)' }} />
-
-                <div>
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-4)', color: 'var(--accent)' }}>Appearance</h3>
-                    <div className="rev-fg">
-                        <label className="rev-fg-label">Default Theme</label>
-                        <select className="input" style={{ width: 200 }} value={theme} onChange={e => setTheme(e.target.value)}>
+                <Card title={sectionTitle('Appearance')}>
+                    <FormField label="Default Theme" style={{ maxWidth: 280 }}>
+                        <Select value={theme} onChange={e => setTheme(e.target.value)}>
                             <option value="dark">Dark Mode (Default)</option>
                             <option value="light">Light Mode</option>
-                        </select>
-                    </div>
-                </div>
+                        </Select>
+                    </FormField>
+                </Card>
             </form>
 
             <ChangePasswordCard />
-        </div>
+        </PageContainer>
     )
 }

@@ -86,16 +86,20 @@ export default function Select({
         const gap = 6
         const maxDesiredHeight = Math.min(260, Math.max(44, items.length * 36 + 14))
 
-        const spaceBelow = window.innerHeight - rect.bottom - margin
-        const spaceAbove = rect.top - margin
+        // Inside a popup the menu must stay within the popup's box; elsewhere, within the window
+        const modal = trigger.closest('.modal-content')?.getBoundingClientRect()
+        const bound = modal || { top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth }
+
+        const spaceBelow = bound.bottom - rect.bottom - gap - margin
+        const spaceAbove = rect.top - bound.top - gap - margin
 
         const openUp = spaceBelow < maxDesiredHeight && spaceAbove > spaceBelow
         const availableHeight = openUp ? spaceAbove : spaceBelow
-        const maxHeight = Math.max(110, Math.min(260, availableHeight))
+        const maxHeight = Math.max(modal ? 72 : 110, Math.min(260, availableHeight))
 
         const width = Math.max(rect.width, 150)
-        const clampedWidth = Math.min(width, window.innerWidth - margin * 2)
-        const left = Math.max(margin, Math.min(rect.left, window.innerWidth - clampedWidth - margin))
+        const clampedWidth = Math.min(width, bound.right - bound.left - margin * 2)
+        const left = Math.max(bound.left + margin, Math.min(rect.left, bound.right - clampedWidth - margin))
 
         const themeContainer = trigger.closest('.theme-owner, .theme-trainer, .theme-member')
         const themeClass = themeContainer?.classList.contains('theme-trainer')
@@ -135,6 +139,7 @@ export default function Select({
 
         const handleKey = (e) => {
             if (e.key === 'Escape') {
+                e.stopPropagation() // close only this menu, not an enclosing Modal
                 setOpen(false)
                 triggerRef.current?.focus()
             } else if (e.key === 'ArrowDown') {
@@ -163,13 +168,13 @@ export default function Select({
         }
 
         document.addEventListener('mousedown', handlePointerDown)
-        document.addEventListener('keydown', handleKey)
+        document.addEventListener('keydown', handleKey, true)
         window.addEventListener('resize', handleScrollOrResize)
         window.addEventListener('scroll', handleScrollOrResize, true)
 
         return () => {
             document.removeEventListener('mousedown', handlePointerDown)
-            document.removeEventListener('keydown', handleKey)
+            document.removeEventListener('keydown', handleKey, true)
             window.removeEventListener('resize', handleScrollOrResize)
             window.removeEventListener('scroll', handleScrollOrResize, true)
         }

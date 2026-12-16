@@ -6,9 +6,88 @@
     gap: var(--space-4);
 }
 
+/* Client list rows */
+.tm-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+}
+
+.tm-row .tm-row-avatar {
+    background: var(--bg-input);
+    color: var(--text-primary);
+}
+
+/* Desktop: highlight the chat shown beside the list */
+.tm-row--active {
+    border-color: var(--accent);
+    background: var(--accent-glow);
+}
+
+.tm-row--active .tm-row-avatar {
+    background: var(--accent);
+    color: var(--text-inverse);
+}
+
+.tm-unread-dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: var(--radius-full);
+    background: var(--accent);
+}
+
+/* Back-to-list arrow: phones only */
+.tm-back {
+    display: none;
+}
+
+/* Phones: list OR chat, like a messaging app */
 @media (max-width: 768px) {
     .tm-layout {
         grid-template-columns: 1fr;
-        grid-template-rows: auto 1fr;
+        grid-template-rows: 1fr;
+    }
+
+    /* Phones: the list is navigation only, nothing is "selected" */
+    .tm-row--active {
+        border-color: transparent;
+        background: transparent;
+    }
+
+    .tm-row--active .tm-row-avatar {
+        background: var(--bg-input);
+        color: var(--text-primary);
+    }
+
+    .tm-show-list .tm-chat,
+    .tm-show-chat .tm-list {
+        display: none !important;
+    }
+
+    /* An open chat gets the whole screen */
+    .tm-chat-open > .page-header {
+        display: none;
+    }
+
+    .tm-back {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        margin-left: calc(-1 * var(--space-2));
+        border: none;
+        border-radius: var(--radius-full);
+        background: none;
+        color: var(--text-primary);
+        cursor: pointer;
     }
 }

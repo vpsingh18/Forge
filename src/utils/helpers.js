@@ -125,6 +125,14 @@ export function findSessionClashes(sessions, { trainerId, date, timeFrom, timeTo
     })
 }
 
+// "07:00" (trainer bookings) or "07:00 AM" (member requests) -> "7:00 AM"; unreadable times shown as saved
+export function formatTime12(t) {
+    const mins = timeToMinutes(t)
+    if (mins == null) return t
+    const h = Math.floor(mins / 60)
+    return `${h % 12 || 12}:${String(mins % 60).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
+}
+
 // How a PT session reads to people: tab group, label and tag colour
 export function sessionDisplay(session, today = todayISO()) {
     const { status, date } = session
@@ -176,6 +184,18 @@ export function daysUntil(dateString) {
     const now = new Date()
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
     return Math.round((target - today) / (1000 * 60 * 60 * 24))
+}
+
+// Monthly trainer rating: due every 30 days counted from the join date (first one on day 30),
+// unless the member already rated within the current 30-day cycle.
+export function isTrainerRatingDue(joinDate, lastRatedAt, now = new Date()) {
+    const join = parseLocalDate(joinDate)
+    if (!join) return false
+    const DAY = 1000 * 60 * 60 * 24
+    const daysIn = Math.floor((now - join) / DAY)
+    if (daysIn < 30) return false
+    const cycleStart = join.getTime() + Math.floor(daysIn / 30) * 30 * DAY
+    return !lastRatedAt || new Date(lastRatedAt).getTime() < cycleStart
 }
 
 /**

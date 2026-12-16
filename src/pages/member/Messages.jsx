@@ -92,13 +92,13 @@ export default function Messages() {
 
                 <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-4)', display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', marginTop: 'var(--space-2)' }}>
                     <textarea
-                        className="input"
+                        className="input chat-input"
                         placeholder={trainerChatId ? 'Type a message...' : 'Assigned trainer has not activated their login yet'}
                         value={text}
                         onChange={e => setText(e.target.value)}
                         onKeyDown={handleKeyDown}
                         disabled={!trainerChatId}
-                        rows={2}
+                        rows={1}
                         style={{ flex: 1, resize: 'none' }}
                         id="message-input"
                     />

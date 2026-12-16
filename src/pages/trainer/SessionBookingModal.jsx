@@ -62,12 +62,12 @@ function TimeInput12({ value, onChange }) {
     return (
         <>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                <input className="input font-mono" inputMode="numeric" placeholder="hh" aria-label="Hour" onFocus={e => e.target.select()} style={{ width: 56, textAlign: 'center' }}
+                <input className="input font-mono" inputMode="numeric" placeholder="hh" aria-label="Hour" onFocus={e => e.target.select()} style={{ width: 48, padding: '0 var(--space-2)', textAlign: 'center' }}
                     value={hour} onChange={e => typeHour(e.target.value)} onBlur={e => update(pad(digits(e.target.value)), minute, ampm)} />
                 <span style={{ fontWeight: 700 }}>:</span>
-                <input ref={minuteRef} className="input font-mono" inputMode="numeric" placeholder="mm" aria-label="Minute" onFocus={e => e.target.select()} style={{ width: 56, textAlign: 'center' }}
+                <input ref={minuteRef} className="input font-mono" inputMode="numeric" placeholder="mm" aria-label="Minute" onFocus={e => e.target.select()} style={{ width: 48, padding: '0 var(--space-2)', textAlign: 'center' }}
                     value={minute} onChange={e => update(hour, digits(e.target.value), ampm)} onBlur={e => update(hour, pad(digits(e.target.value)), ampm)} />
-                <div style={{ flex: 1, minWidth: 84 }}>
+                <div style={{ flex: 1, minWidth: 100 }}>
                     <Select placeholder="AM/PM" value={ampm} onChange={e => update(hour, minute, e.target.value)}>
                         <option value="AM">AM</option>
                         <option value="PM">PM</option>

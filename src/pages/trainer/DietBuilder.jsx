@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { findCurrentTrainer } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, FormField, Select } from '../../components/ui'
+import { PageHeader, Card, FormField, FormActions, Select } from '../../components/ui'
 import { Plus, Trash2, Save, UtensilsCrossed, CheckCircle2, Flame, Target, Sparkles } from 'lucide-react'
 import './DietBuilder.css'
 
@@ -164,18 +164,6 @@ export default function DietBuilder() {
                 title="Diet"
                 accentTitle="Builder"
                 subtitle="Create and assign personalised meal plans for PT clients"
-                actions={
-                    <>
-                        {savedToast && (
-                            <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                                <CheckCircle2 size={14} /> Assigned to {selectedClient?.name}
-                            </span>
-                        )}
-                        <button className="btn btn-primary btn-sm" onClick={handleSavePlan}>
-                            <Save size={15} /> Assign Diet Chart
-                        </button>
-                    </>
-                }
             />
 
             {/* ══ Setup, Targets & Quick-Add Controls Panel ══ */}
@@ -384,6 +372,18 @@ export default function DietBuilder() {
                     )
                 })}
             </div>
+
+            {/* Assign sits after the plan: build first, then assign */}
+            <FormActions className="db-assign-bar">
+                {savedToast && (
+                    <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <CheckCircle2 size={14} /> Assigned to {selectedClient?.name}
+                    </span>
+                )}
+                <button className="btn btn-primary" onClick={handleSavePlan}>
+                    <Save size={15} /> Assign Diet Chart{selectedClient ? ` to ${selectedClient.name}` : ''}
+                </button>
+            </FormActions>
         </PageContainer>
     )
 }

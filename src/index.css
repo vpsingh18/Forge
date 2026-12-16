@@ -279,6 +279,12 @@ img {
   white-space: nowrap;
 }
 
+/* Matches the existing inline opacity: 0.4 convention for disabled actions */
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .btn-primary {
   background: var(--gradient-accent);
   color: var(--text-inverse);
@@ -362,6 +368,15 @@ img {
   font-size: var(--text-sm);
   transition: border-color var(--transition-fast);
   outline: none;
+}
+
+/* Chat message box: one line, same height as the send button; grows only by scrolling */
+textarea.input.chat-input {
+  height: 42px;
+  min-height: 42px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  line-height: 1.4;
 }
 
 /* Allow textareas to be taller */
@@ -630,7 +645,48 @@ select.input.input-sm {
   gap: var(--space-6);
 }
 
+/* Shared grid for entity cards (members, clients, trainers, progress, challenges) — sized from owner Members */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-5);
+}
+
+/* Same height floor for every entity card: the owner Members card height. Taller content still grows. */
+.card-grid > * {
+  min-height: 476px;
+}
+
+/* Dashboard row: wide main card + fixed-width side card, equal heights */
+.dash-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--right-panel-width);
+  gap: var(--space-6);
+}
+
+/* A card that takes its row's height from its neighbour instead of its own list,
+   so the list scrolls (.scroll-area) rather than stretching the card.
+   Alone in a row (narrow screens) it falls back to 360px. */
+.fill-height {
+  contain: size;
+  contain-intrinsic-height: 360px;
+  display: flex;
+  flex-direction: column;
+}
+
+.scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 /* ---------- Responsive ---------- */
+@media (max-width: 1200px) {
+  .dash-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 1024px) {
   .grid-3,
   .grid-stats--3 {
@@ -673,5 +729,118 @@ select.input.input-sm {
 @media (max-width: 480px) {
   .grid-stats {
     grid-template-columns: 1fr;
+  }
+}
+/* ---------- Phone: app-style layer (installed "Add to Home Screen" app) ----------
+   Everything below only applies at phone widths; desktop is unchanged. */
+@keyframes sheetUp {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+@media (max-width: 768px) {
+  :root {
+    --topbar-height: 56px;
+  }
+
+  html,
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* 16px stops iOS zooming into a field on focus */
+  .input,
+  select.input,
+  textarea.input {
+    font-size: 16px;
+  }
+
+  .btn {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  .card,
+  .card-flat {
+    padding: var(--space-4);
+  }
+
+  /* Compact page header; header actions become a full-width button row */
+  .page-header {
+    gap: var(--space-3);
+  }
+
+  .page-header h1 {
+    font-size: var(--text-2xl);
+  }
+
+  .page-header-actions {
+    width: 100%;
+  }
+
+  .page-header-actions > .btn {
+    flex: 1;
+  }
+
+  /* KPIs: two per row (an odd last one spans the row) instead of one tall card each */
+  .grid-stats,
+  .grid-stats.grid-stats--2,
+  .grid-stats.grid-stats--3 {
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--space-3);
+  }
+
+  .grid-stats > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+
+  .dash-row {
+    gap: var(--space-4);
+  }
+
+  /* One card per row: equal heights no longer matter, so cards size to their content */
+  .card-grid {
+    gap: var(--space-3);
+  }
+
+  .card-grid > * {
+    min-height: 0;
+  }
+
+  /* Cards that borrowed their height from a desktop neighbour size to content; long lists scroll inside */
+  .fill-height {
+    contain: none;
+  }
+
+  .fill-height .scroll-area {
+    max-height: 420px;
+  }
+
+  /* Search fields in page headers fill the row (fixed desktop widths are inline) */
+  .page-header-actions > .input {
+    flex: 1;
+    width: auto !important;
+    min-width: 0;
+  }
+
+  /* Segmented tabs: one row, scroll sideways if they don't fit */
+  .tab-row {
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .ui-card-actions:has(> .tab-row) {
+    width: 100%;
+  }
+
+  .tab-row::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab-row > .btn {
+    flex: 1 1 0;
+    min-width: max-content;
+    padding: 0 var(--space-3);
   }
 }

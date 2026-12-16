@@ -103,7 +103,7 @@ export default function MyProgress() {
                             </span>
                         }
                         headerActions={
-                            <>
+                            <div className="tab-row" style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                                 {METRICS.map(m => (
                                     <button
                                         key={m.key}
@@ -113,7 +113,7 @@ export default function MyProgress() {
                                         {m.label}
                                     </button>
                                 ))}
-                            </>
+                            </div>
                         }
                     >
                         <div style={{ height: 280 }}>

@@ -8,9 +8,11 @@
     cursor: pointer;
     transition: all var(--transition-base);
     animation: fadeInUp var(--transition-slow) ease both;
-    /* column layout so the header absorbs extra height and values line up across a row */
+    /* column layout: content top-aligned, footer pinned to the bottom (see .stat-card-footer) */
     display: flex;
     flex-direction: column;
+    /* Same KPI height on every page: label + value + two-line sub + footer (owner dashboard) */
+    min-height: 174px;
 }
 
 .stat-card:hover {
@@ -41,7 +43,6 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: var(--space-2);
-    flex: 1;
     margin-bottom: var(--space-3);
 }
 
@@ -70,9 +71,15 @@
     margin-top: 2px;
 }
 
-/* Full-width strips (trend + alert) bleeding to the card edges at the bottom */
+/* Full-width strips (trend + alert) bleeding to the card edges, pinned to the bottom so values align across cards */
+/* A StatCard wrapped (e.g. in a clickable div) still fills its grid cell, so tiles stay level */
+.grid-stats > * > .stat-card {
+    flex: 1;
+}
+
 .stat-card-footer {
-    margin: var(--space-3) calc(-1 * var(--space-5)) 0;
+    margin: auto calc(-1 * var(--space-5)) 0;
+    padding-top: var(--space-3);
 }
 
 .stat-card-strip {
@@ -89,3 +96,31 @@
 .strip-danger  { background: var(--danger-bg);  color: var(--danger); }
 .strip-warning { background: var(--warning-bg); color: var(--warning); }
 .strip-info    { background: var(--info-bg);    color: var(--info); }
+/* Phone: compact KPI tile (two per row) */
+@media (max-width: 768px) {
+    .stat-card {
+        min-height: 0;
+        padding: var(--space-4);
+    }
+
+    .stat-card:hover {
+        transform: none;
+    }
+
+    .stat-card-header {
+        margin-bottom: var(--space-2);
+    }
+
+    .stat-card-value {
+        font-size: var(--text-2xl);
+    }
+
+    .stat-card-footer {
+        margin: auto calc(-1 * var(--space-4)) 0;
+    }
+
+    .stat-card-strip {
+        padding: 6px 12px;
+        font-size: 10px;
+    }
+}

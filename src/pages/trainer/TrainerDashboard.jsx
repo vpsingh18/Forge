@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, retentionPct, todayISO, sessionDisplay, timeToMinutes } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, retentionPct, todayISO, sessionDisplay, timeToMinutes, formatTime12 } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
@@ -14,13 +14,6 @@ import './TrainerDashboard.css'
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-}
-// "07:00" (trainer bookings) or "07:00 AM" (member requests) -> "7:00 AM"; unreadable times shown as saved
-function fmt12(t) {
-    const mins = timeToMinutes(t)
-    if (mins == null) return t
-    const h = Math.floor(mins / 60)
-    return `${h % 12 || 12}:${String(mins % 60).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
 }
 
 // Local YYYY-MM-DD for n days before today
@@ -41,9 +34,13 @@ export default function TrainerDashboard() {
     const clientCount = myClients.length
 
     const today = todayISO()
+    const byStart = (a, b) => a.date.localeCompare(b.date) || (timeToMinutes(a.timeFrom) ?? 0) - (timeToMinutes(b.timeFrom) ?? 0)
     const todaysSessions = (state.sessions || []).filter(
         s => s.trainerId === trainerData?.id && s.date === today && s.status !== 'Cancelled'
-    )
+    ).sort(byStart)
+    const upcomingSessions = (state.sessions || []).filter(
+        s => s.trainerId === trainerData?.id && s.date > today && (s.status === 'Confirmed' || s.status === 'Pending')
+    ).sort(byStart).slice(0, 4)
 
     const trainerRecord = (state.trainerAttendance || []).find(
         r => r.trainerId === trainerData?.id && r.date === today
@@ -53,6 +50,7 @@ export default function TrainerDashboard() {
     const [calYear, calMonth] = today.split('-').map(Number)
     const calBlanks = (new Date(calYear, calMonth - 1, 1).getDay() + 6) % 7 // Monday-first, as in MiniCalendar
     const calDays = Array.from({ length: new Date(calYear, calMonth, 0).getDate() }, (_, i) => i + 1)
+    const calToday = Number(today.split('-')[2])
     const attendedDays = (state.trainerAttendance || [])
         .filter(r => r.trainerId === trainerData?.id && r.date.startsWith(thisMonthPrefix))
         .map(r => parseInt(r.date.split('-')[2]))
@@ -165,6 +163,11 @@ export default function TrainerDashboard() {
         }
     })
 
+    const atRiskCount = clientRoster.filter(c => c.status === 'At Risk').length
+    const completedToday = todaysSessions.filter(s => s.status === 'Completed').length
+    const ratedTrainers = state.trainers.filter(t => t.rating != null)
+    const gymAvgRating = ratedTrainers.length ? (ratedTrainers.reduce((sum, t) => sum + Number(t.rating), 0) / ratedTrainers.length).toFixed(1) : '—'
+
     const rosterColumns = [
         {
             key: 'client',
@@ -243,116 +246,141 @@ export default function TrainerDashboard() {
                 }
             />
 
-            <div className="td-layout">
-                <div className="td-main">
-                    <StatGrid cols={4}>
-                        <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} />
-                        <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${fmt12(todaysSessions[0].timeFrom)}` : 'No sessions'} />
-                        <StatCard label="Avg Client Rating" value={trainerData?.rating ?? '—'} sub={trainerData?.ratingCount ? `From ${trainerData.ratingCount} rating${trainerData.ratingCount === 1 ? '' : 's'}` : 'No ratings yet'} />
-                        <StatCard label="Client Retention" value={retentionPct(myClients)} trend={`${clientCount} total`} trendDirection="none" sub={`Gym avg: ${retentionPct(state.members)}`} />
-                    </StatGrid>
+            <StatGrid cols={4}>
+                <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} trend={atRiskCount ? `${atRiskCount} at risk (no visit in 7 days)` : 'No clients at risk'} trendDirection="none" trendVariant={atRiskCount ? 'danger' : 'success'} />
+                <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${formatTime12(todaysSessions[0].timeFrom)}` : 'No sessions'} trend={`${completedToday} of ${todaysSessions.length} completed`} trendDirection="none" trendVariant="info" />
+                <StatCard label="Avg Client Rating" value={trainerData?.rating ?? '—'} sub={trainerData?.ratingCount ? `From ${trainerData.ratingCount} rating${trainerData.ratingCount === 1 ? '' : 's'}` : 'No ratings yet'} trend={`Gym avg: ${gymAvgRating}`} trendDirection="none" trendVariant="info" />
+                <StatCard label="Client Retention" value={retentionPct(myClients)} trend={`${clientCount} total`} trendDirection="none" trendVariant="info" sub={`Gym avg: ${retentionPct(state.members)}`} />
+            </StatGrid>
 
-                    <Card
-                        title="My Client Roster"
-                        headerActions={
-                            <>
-                                <span className="tag tag-success">★ {clientCount} clients</span>
-                                <button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/clients')}>View All →</button>
-                            </>
-                        }
-                    >
-                        <DataTable
-                            columns={rosterColumns}
-                            data={clientRoster}
-                            emptyText="No clients assigned to you yet."
-                        />
-                    </Card>
-                </div>
-
-                {/* Right Sidebar */}
-                <div className="td-right">
-                    <Card
-                        title="Today's Sessions"
-                        headerActions={<button className="btn btn-ghost btn-sm" onClick={() => setSessionModal(true)}>+ Book</button>}
-                    >
-                        {todaysSessions.length > 0 ? todaysSessions.map(s => (
-                            <div key={s.id} className="td-session-card" style={{ borderLeft: `3px solid ${s.status === 'Pending' ? 'var(--warning)' : s.status === 'No-show' ? 'var(--danger)' : 'var(--success)'}` }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span style={{ fontSize: 10, fontWeight: 800, color: 'var(--accent)' }}>TODAY · {fmt12(s.timeFrom)} – {fmt12(s.timeTo)}</span>
-                                    <span className={`tag ${sessionDisplay(s, today).tag}`} style={{ fontSize: 9 }}>■ {sessionDisplay(s, today).label}</span>
-                                </div>
-                                <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)', marginTop: 4 }}>{s.clientName}</p>
-                                {s.notes && <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{s.notes}</p>}
-                                {s.checkIn && (
-                                    <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>
-                                        In {s.checkIn}{s.checkOut ? ` · Out ${s.checkOut}` : ''}
-                                    </p>
-                                )}
-                                {s.status === 'Confirmed' && !s.checkIn && (
-                                    <div className="td-session-actions">
-                                        <button className="btn btn-primary btn-sm" onClick={() => setAttendanceModal('scan')}>Check in</button>
-                                        <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
-                                    </div>
-                                )}
-                                {s.checkIn && !s.checkOut && (
-                                    <div className="td-session-actions">
-                                        <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, checkOut: nowTime() } })}>Check out</button>
-                                    </div>
-                                )}
+            <div className="dash-row">
+                <Card
+                    className="fill-height"
+                    title="Today's Sessions"
+                    headerActions={<button className="btn btn-ghost btn-sm" onClick={() => setSessionModal(true)}>+ Book</button>}
+                >
+                    <div className="scroll-area">
+                        {todaysSessions.length > 0 ? (
+                            <div className="td-session-list">
+                                {todaysSessions.map(s => {
+                                    const disp = sessionDisplay(s, today)
+                                    return (
+                                        <div key={s.id} className="td-session-row" style={{ borderLeftColor: s.status === 'Pending' ? 'var(--warning)' : s.status === 'No-show' ? 'var(--danger)' : 'var(--success)' }}>
+                                            <div className="td-session-time">
+                                                <span className="font-mono">{formatTime12(s.timeFrom)}</span>
+                                                {s.timeTo && <span className="font-mono td-session-time-to">to {formatTime12(s.timeTo)}</span>}
+                                            </div>
+                                            <div className="td-session-who">
+                                                <Avatar name={s.clientName} size="sm" />
+                                                <div style={{ minWidth: 0 }}>
+                                                    <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{s.clientName}</p>
+                                                    <p className="td-session-meta">
+                                                        {s.checkIn
+                                                            ? <span className="font-mono">In {s.checkIn}{s.checkOut ? ` · Out ${s.checkOut}` : ''}</span>
+                                                            : s.notes || 'PT session'}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                            <span className={`tag ${disp.tag}`} style={{ fontSize: 9, flexShrink: 0 }}>{disp.label}</span>
+                                            {s.status === 'Confirmed' && !s.checkIn && (
+                                                <div className="td-session-actions">
+                                                    <button className="btn btn-primary btn-sm" onClick={() => setAttendanceModal('scan')}>Check in</button>
+                                                    <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
+                                                </div>
+                                            )}
+                                            {s.checkIn && !s.checkOut && (
+                                                <div className="td-session-actions">
+                                                    <button className="btn btn-secondary btn-sm" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, checkOut: nowTime() } })}>Check out</button>
+                                                </div>
+                                            )}
+                                        </div>
+                                    )
+                                })}
                             </div>
-                        )) : (
+                        ) : (
                             <EmptyState
-                                variant="plain"
+                                variant="dashed"
                                 compact
                                 description="No sessions today."
                                 action={<button className="btn btn-primary btn-sm" onClick={() => setSessionModal(true)}>Book Session</button>}
                             />
                         )}
-                    </Card>
 
-                    <Card
-                        title="My Attendance"
-                        headerActions={<button className="btn btn-ghost btn-sm" onClick={() => setAttendanceModal(true)}>Mark</button>}
-                    >
-                        <div className="td-cal-grid">
-                            {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i} className="td-cal-label">{d}</span>)}
-                            {Array.from({ length: calBlanks }, (_, i) => <span key={`b${i}`} />)}
-                            {calDays.map(d => (
-                                <div key={d} className={`td-cal-day ${attendedDays.includes(d) ? 'td-cal-attended' : ''}`}>{d}</div>
-                            ))}
-                        </div>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 'var(--space-3)', fontSize: 'var(--text-xs)' }}>
-                            {trainerRecord?.clockIn
-                                ? <span style={{ color: 'var(--success)' }}>● In: {trainerRecord.clockIn}{trainerRecord.clockOut ? ` · Out: ${trainerRecord.clockOut}` : ''}</span>
-                                : <span style={{ color: 'var(--text-muted)' }}>Not clocked in today</span>}
-                        </div>
-                        <div style={{ marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
-                            Clients today: <span style={{ color: 'var(--success)', fontWeight: 700 }}>{clientsMarkedToday.length}</span> / {ptClients.length}
-                        </div>
-                    </Card>
+                        <p className="td-section-label">Upcoming</p>
+                        {upcomingSessions.length > 0 ? (
+                            <div className="td-session-list">
+                                {upcomingSessions.map(s => {
+                                    const disp = sessionDisplay(s, today)
+                                    return (
+                                        <div key={s.id} className="td-upcoming-row">
+                                            <span className="font-mono td-upcoming-date">
+                                                {new Date(`${s.date}T00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })}
+                                            </span>
+                                            <span className="font-mono td-upcoming-time">{formatTime12(s.timeFrom)}</span>
+                                            <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.clientName}</span>
+                                            <span className={`tag ${disp.tag}`} style={{ fontSize: 9 }}>{disp.label}</span>
+                                        </div>
+                                    )
+                                })}
+                            </div>
+                        ) : (
+                            <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>No upcoming sessions booked.</p>
+                        )}
+                    </div>
+                </Card>
 
-                    <Card
-                        title="Messages"
-                        headerActions={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/messages')}>Open Chat →</button>}
-                    >
-                        {(() => {
-                            const trainerProfileId = trainerData?.profileId || user?.id
-                            const recentMsgs = state.messages
-                                .filter(m => m.receiverId === trainerProfileId || m.senderId === trainerProfileId || m.receiverId === trainerData?.id || m.senderId === trainerData?.id)
-                            const latest = recentMsgs[recentMsgs.length - 1]
-                            const senderMember = latest && state.members.find(m => m.profileId === latest.senderId || m.id === latest.senderId)
-                            return latest ? (
-                                <div style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-3)', cursor: 'pointer' }} onClick={() => navigate('/trainer/messages')}>
-                                    <p style={{ fontSize: 'var(--text-xs)', fontWeight: 700, marginBottom: 2 }}>{senderMember?.name || 'Client'}</p>
-                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>"{latest.content}"</p>
-                                </div>
-                            ) : (
-                                <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)' }}>No messages yet.</p>
-                            )
-                        })()}
-                    </Card>
-                </div>
+                <Card
+                    title="My Attendance"
+                    subtitle={new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}
+                    style={{ display: 'flex', flexDirection: 'column' }}
+                    headerActions={<button className="btn btn-ghost btn-sm" onClick={() => setAttendanceModal(true)}>Mark</button>}
+                >
+                    <div className="td-cal-grid">
+                        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i} className="td-cal-label">{d}</span>)}
+                        {Array.from({ length: calBlanks }, (_, i) => <span key={`b${i}`} />)}
+                        {calDays.map(d => (
+                            <div key={d} className={`td-cal-day ${attendedDays.includes(d) ? 'td-cal-attended' : ''} ${d === calToday ? 'td-cal-today' : ''}`}>{d}</div>
+                        ))}
+                    </div>
+                    <div className="td-cal-stats">
+                        <div>
+                            <span>Present</span>
+                            <strong className="font-mono">{new Set(attendedDays).size}<small> days</small></strong>
+                        </div>
+                        <div>
+                            <span>Today</span>
+                            <strong className="font-mono" style={{ color: trainerRecord?.clockIn ? 'var(--success)' : 'var(--text-muted)' }}>
+                                {trainerRecord?.clockIn ? (trainerRecord.clockOut ? 'Out' : 'In') : 'Not in'}
+                            </strong>
+                        </div>
+                        <div>
+                            <span>Clients</span>
+                            <strong className="font-mono">{clientsMarkedToday.length}<small> / {ptClients.length}</small></strong>
+                        </div>
+                    </div>
+                    {trainerRecord?.clockIn && (
+                        <p className="font-mono" style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                            In {trainerRecord.clockIn}{trainerRecord.clockOut ? ` · Out ${trainerRecord.clockOut}` : ''}
+                        </p>
+                    )}
+                </Card>
             </div>
+
+            <Card
+                title="My Client Roster"
+                headerActions={
+                    <>
+                        <span className="tag tag-success">★ {clientCount} clients</span>
+                        <button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/clients')}>View All →</button>
+                    </>
+                }
+            >
+                <DataTable
+                    columns={rosterColumns}
+                    data={clientRoster}
+                    emptyText="No clients assigned to you yet."
+                />
+            </Card>
 
             <SessionBookingModal
                 isOpen={sessionModal}

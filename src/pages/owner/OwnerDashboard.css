@@ -1,27 +1,10 @@
 /* Owner Dashboard Layout */
 
-.od-split-row {
-    position: relative;
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: var(--space-6);
-}
-
-.od-split-row--with-aside {
-    grid-template-columns: 1fr 300px;
-}
-
 .od-quick-send-grid {
     display: grid;
     grid-template-columns: 200px 1fr auto;
     gap: var(--space-4);
     align-items: end;
-}
-
-@media (max-width: 1100px) {
-    .od-split-row--with-aside {
-        grid-template-columns: 1fr;
-    }
 }
 
 @media (max-width: 768px) {

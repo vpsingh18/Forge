@@ -190,8 +190,8 @@
     color: var(--text-muted);
 }
 
-.topbar-mobile-search-btn {
-    display: none;
+.topbar-icon-btn.topbar-mobile-search-btn {
+    display: none; /* only on mobile, where the search bar is hidden */
 }
 
 .topbar-mobile-search-bar {
@@ -379,22 +379,24 @@
 }
 
 @media (max-width: 768px) {
+    /* Installed app: the status bar overlays the page, so the bar grows by the notch inset */
     .topbar {
-        padding: 0 var(--space-4);
+        height: calc(var(--topbar-height) + env(safe-area-inset-top));
+        padding: env(safe-area-inset-top) var(--space-4) 0;
     }
 
     .topbar-search {
         display: none;
     }
 
-    .topbar-mobile-search-btn {
+    .topbar-icon-btn.topbar-mobile-search-btn {
         display: flex;
     }
 
     .topbar-mobile-search-bar {
         display: block;
         position: absolute;
-        top: var(--topbar-height);
+        top: calc(var(--topbar-height) + env(safe-area-inset-top));
         left: 0;
         right: 0;
         padding: 10px var(--space-4);

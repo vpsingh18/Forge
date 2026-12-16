@@ -8,6 +8,7 @@ import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
+import '../owner/Members.css'
 
 export default function Clients() {
     const { state, dispatch } = useApp()
@@ -164,82 +165,77 @@ export default function Clients() {
                     {filteredClients.length === 0 ? (
                         <EmptyState title="No clients match your search." />
                     ) : (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 'var(--space-5)', alignItems: 'stretch' }}>
+                <div className="card-grid">
                     {filteredClients.map(client => {
                         const assignedProg = state.programs.find(p => p.id === client.assignedProgramId)
                         const effectiveStatus = computeMemberStatus(client.expiryDate, client.status)
 
                         return (
-                            <Card
-                                variant="interactive"
-                                key={client.id}
-                                style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', height: '100%' }}
-                            >
-                                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--space-3)' }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                        <Avatar name={client.name} size="lg" />
-                                        <div>
-                                            <p style={{ fontWeight: 700, fontSize: 'var(--text-base)', lineHeight: 1.3 }}>{client.name}</p>
-                                            <span
-                                                className={`tag ${client.membershipType === 'pt' ? 'tag-info' : ''}`}
-                                                style={{
-                                                    marginTop: 4,
-                                                    background: client.membershipType === 'pt' ? undefined : 'var(--bg-input)',
-                                                    color: client.membershipType === 'pt' ? undefined : 'var(--text-muted)',
-                                                }}
-                                            >
-                                                {client.membershipType === 'pt' ? 'PT Member' : 'Regular Member'}
-                                            </span>
-                                        </div>
+                            <div className="card member-card" key={client.id}>
+                                <div className="member-card-header">
+                                    <Avatar name={client.name} size="md" />
+                                    <div style={{ flex: 1, minWidth: 0 }}>
+                                        <h3 className="member-name">{client.name}</h3>
+                                        <p className="member-email">{client.email}</p>
                                     </div>
                                     <span className={`tag ${getStatusTag(effectiveStatus)}`}>{effectiveStatus}</span>
                                 </div>
 
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--space-2)', textAlign: 'center' }}>
-                                    {[
-                                        { label: 'Age', value: client.age },
-                                        { label: 'Weight', value: `${client.weight}kg` },
-                                        { label: 'Height', value: `${client.height}cm` },
-                                    ].map(({ label, value }) => (
-                                        <div key={label} style={{ background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', padding: 'var(--space-2)' }}>
-                                            <div style={{ fontSize: 'var(--text-base)', fontWeight: 700 }}>{value}</div>
-                                            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{label}</div>
-                                        </div>
-                                    ))}
-                                </div>
-
-                                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', paddingTop: 'var(--space-3)', borderTop: '1px solid var(--border)' }}>
-                                    <div>
-                                        <p className="ui-form-label">Goal</p>
-                                        <p style={{ fontWeight: 600, fontSize: 'var(--text-sm)', marginTop: 3 }}>{client.goal}</p>
+                                <div className="member-meta">
+                                    <div className="member-meta-item">
+                                        <span className="meta-label">Type</span>
+                                        <span className={`tag ${client.membershipType === 'pt' ? 'tag-info' : 'tag-warning'}`}>
+                                            {client.membershipType === 'pt' ? 'PT Member' : 'Regular'}
+                                        </span>
                                     </div>
-                                    <div style={{ minWidth: 0 }}>
-                                        <p className="ui-form-label">Program</p>
-                                        <p style={{ fontSize: 'var(--text-sm)', marginTop: 3, fontWeight: assignedProg ? 600 : 400, color: assignedProg ? 'var(--accent)' : 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                            {assignedProg ? assignedProg.name : '—'}
-                                        </p>
+                                    <div className="member-meta-item">
+                                        <span className="meta-label">Goal</span>
+                                        <span className="meta-value">{client.goal || '—'}</span>
+                                    </div>
+                                    <div className="member-meta-item">
+                                        <span className="meta-label">Age</span>
+                                        <span className="meta-value font-mono">{client.age || '—'}</span>
+                                    </div>
+                                    <div className="member-meta-item">
+                                        <span className="meta-label">Weight</span>
+                                        <span className="meta-value font-mono">{client.weight ? `${client.weight}kg` : '—'}</span>
+                                    </div>
+                                    <div className="member-meta-item">
+                                        <span className="meta-label">Height</span>
+                                        <span className="meta-value font-mono">{client.height ? `${client.height}cm` : '—'}</span>
                                     </div>
                                 </div>
 
-                                <div style={{ minHeight: 24, display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                                    {client.badges.map(b => <Badge key={b} badgeId={b} size="sm" />)}
+                                <div className="member-trainer-row">
+                                    <div className="member-trainer-info">
+                                        <span className="meta-label">Program</span>
+                                        <span className={`meta-value ${!assignedProg ? 'text-muted-inline' : ''}`} style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            {assignedProg ? assignedProg.name : 'Unassigned'}
+                                        </span>
+                                    </div>
+                                    <button type="button" className="btn btn-secondary btn-sm member-trainer-btn" onClick={() => openProgramModal(client)}>
+                                        <Calendar size={13} />
+                                        {assignedProg ? 'Change' : 'Assign'}
+                                    </button>
                                 </div>
 
-                                <div style={{ marginTop: 'auto', paddingTop: 'var(--space-3)', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-2)' }}>
+                                {client.badges?.length > 0 && (
+                                    <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap', marginBottom: 'var(--space-3)' }}>
+                                        {client.badges.map(b => <Badge key={b} badgeId={b} size="sm" />)}
+                                    </div>
+                                )}
+
+                                <div className="member-actions">
                                     {client.membershipType === 'pt' && (
-                                        <button className="btn btn-secondary btn-sm" style={{ justifyContent: 'center' }} onClick={() => setHistoryClient(client)}>
-                                            <CalendarDays size={13} /> Sessions
+                                        <button className="btn btn-ghost btn-sm" onClick={() => setHistoryClient(client)}>
+                                            <CalendarDays size={14} /> Sessions
                                         </button>
                                     )}
-                                    <button className="btn btn-secondary btn-sm" style={{ justifyContent: 'center' }} onClick={() => openEdit(client)}>
-                                        <Pencil size={13} /> Edit
-                                    </button>
-                                    <button className="btn btn-primary btn-sm" style={{ justifyContent: 'center', gridColumn: client.membershipType === 'pt' ? '1 / -1' : undefined }} onClick={() => openProgramModal(client)}>
-                                        <Calendar size={13} />
-                                        {assignedProg ? 'Change Program' : 'Assign Program'}
+                                    <button className="btn btn-ghost btn-sm" onClick={() => openEdit(client)}>
+                                        <Pencil size={14} /> Edit
                                     </button>
                                 </div>
-                            </Card>
+                            </div>
                         )
                     })}
                 </div>
@@ -316,8 +312,8 @@ export default function Clients() {
                             description="No programs saved yet. Go to Workout Builder to create one."
                         />
                     ) : (
-                        <div style={{ display: 'flex', gap: 'var(--space-4)', minHeight: 0 }}>
-                            <div style={{ flex: expandedProgId ? '0 0 260px' : '1', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', maxHeight: 460, overflowY: 'auto', paddingRight: 4, transition: 'flex 0.2s ease' }}>
+                        <div className="assign-prog-layout" style={{ display: 'flex', gap: 'var(--space-4)', minHeight: 0 }}>
+                            <div className="assign-prog-list" style={{ flex: expandedProgId ? '0 0 260px' : '1', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', maxHeight: 460, overflowY: 'auto', paddingRight: 4, transition: 'flex 0.2s ease' }}>
                                 {state.programs.map(prog => {
                                     const isSelected = selectedProgId === prog.id
                                     const isExpanded = expandedProgId === prog.id
@@ -353,7 +349,7 @@ export default function Clients() {
                                 const prev = state.programs.find(p => p.id === expandedProgId)
                                 if (!prev) return null
                                 return (
-                                    <div style={{ flex: 1, minWidth: 0, maxHeight: 460, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', paddingRight: 2 }}>
+                                    <div className="assign-prog-preview" style={{ flex: 1, minWidth: 0, maxHeight: 460, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', paddingRight: 2 }}>
                                         <div style={{ flexShrink: 0, padding: 'var(--space-2) var(--space-3)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                                             <div>
                                                 <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{prev.name}</p>

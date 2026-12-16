@@ -25,3 +25,4 @@ dist-ssr
 *.sw?
 
 /graphify-out/
+.claude/settings.local.json

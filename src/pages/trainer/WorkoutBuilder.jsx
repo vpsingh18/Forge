@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { generateUuid } from '../../utils/helpers'
 import { Plus, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'lucide-react'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, EmptyState, FormField, FormGrid, Select } from '../../components/ui'
+import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
 import './WorkoutBuilder.css'
 
@@ -557,7 +557,7 @@ export default function WorkoutBuilder() {
                                             </span>
                                         ))}
                                     </div>
-                                    <div style={{ marginTop: 'auto', display: 'flex', gap: 'var(--space-2)', justifyContent: 'flex-end', paddingTop: 'var(--space-3)', borderTop: '1px solid var(--border)' }}>
+                                    <FormActions style={{ marginTop: 'auto' }}>
                                         <button
                                             className="btn btn-secondary btn-sm"
                                             onClick={() => { setViewingProgramId(prog.id); setViewingDayId(prog.days[0]?.id ?? null) }}
@@ -570,7 +570,7 @@ export default function WorkoutBuilder() {
                                         >
                                             <Trash2 size={13} />
                                         </button>
-                                    </div>
+                                    </FormActions>
                                 </Card>
                             )
                         })}
