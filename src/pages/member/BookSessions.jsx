@@ -20,7 +20,7 @@ export default function BookSessions() {
 
     const myBookings = useMemo(() => {
         return (state.sessions || [])
-            .filter(s => s.memberId === memberData?.id || s.clientName === memberData?.name)
+            .filter(s => s.memberId === memberData?.id)
     }, [state.sessions, memberData])
 
     const groups = useMemo(() => {
