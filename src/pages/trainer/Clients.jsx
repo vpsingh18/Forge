@@ -312,8 +312,8 @@ export default function Clients() {
                             description="No programs saved yet. Go to Workout Builder to create one."
                         />
                     ) : (
-                        <div style={{ display: 'flex', gap: 'var(--space-4)', minHeight: 0 }}>
-                            <div style={{ flex: expandedProgId ? '0 0 260px' : '1', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', maxHeight: 460, overflowY: 'auto', paddingRight: 4, transition: 'flex 0.2s ease' }}>
+                        <div className="assign-prog-layout" style={{ display: 'flex', gap: 'var(--space-4)', minHeight: 0 }}>
+                            <div className="assign-prog-list" style={{ flex: expandedProgId ? '0 0 260px' : '1', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', maxHeight: 460, overflowY: 'auto', paddingRight: 4, transition: 'flex 0.2s ease' }}>
                                 {state.programs.map(prog => {
                                     const isSelected = selectedProgId === prog.id
                                     const isExpanded = expandedProgId === prog.id
@@ -349,7 +349,7 @@ export default function Clients() {
                                 const prev = state.programs.find(p => p.id === expandedProgId)
                                 if (!prev) return null
                                 return (
-                                    <div style={{ flex: 1, minWidth: 0, maxHeight: 460, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', paddingRight: 2 }}>
+                                    <div className="assign-prog-preview" style={{ flex: 1, minWidth: 0, maxHeight: 460, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-3)', paddingRight: 2 }}>
                                         <div style={{ flexShrink: 0, padding: 'var(--space-2) var(--space-3)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                                             <div>
                                                 <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{prev.name}</p>

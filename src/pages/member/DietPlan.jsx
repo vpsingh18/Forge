@@ -108,20 +108,19 @@ export default function DietPlan() {
                             accentPosition="left"
                             accentColor={isDone ? 'var(--success)' : 'transparent'}
                         >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)', gap: 'var(--space-3)', flexWrap: 'wrap' }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-                                    <button
-                                        className={`btn btn-sm ${isDone ? 'btn-primary' : 'btn-secondary'}`}
-                                        onClick={() => toggleMeal(meal.id)}
-                                    >
-                                        <CheckCircle2 size={15} /> {isDone ? 'Logged' : 'Mark Done'}
-                                    </button>
-                                    <div>
-                                        <h3 style={{ fontWeight: 700, marginBottom: 0, textDecoration: isDone ? 'line-through' : 'none', opacity: isDone ? 0.7 : 1 }}>{meal.name}</h3>
-                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{meal.time}</p>
-                                    </div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', marginBottom: meal.items.length ? 'var(--space-4)' : 0 }}>
+                                <div style={{ flex: 1, minWidth: 0 }}>
+                                    <h3 style={{ fontWeight: 700, marginBottom: 0, textDecoration: isDone ? 'line-through' : 'none', opacity: isDone ? 0.7 : 1 }}>{meal.name}</h3>
+                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{meal.time}</p>
                                 </div>
-                                <div className="font-mono" style={{ color: 'var(--accent)', fontWeight: 700 }}>{mealCals} kcal</div>
+                                <div className="font-mono" style={{ color: 'var(--accent)', fontWeight: 700, whiteSpace: 'nowrap' }}>{mealCals} kcal</div>
+                                <button
+                                    className={`btn btn-sm ${isDone ? 'btn-primary' : 'btn-secondary'}`}
+                                    onClick={() => toggleMeal(meal.id)}
+                                    aria-label={isDone ? `${meal.name} logged` : `Mark ${meal.name} done`}
+                                >
+                                    <CheckCircle2 size={15} /> <span className="dp-done-label">{isDone ? 'Logged' : 'Mark Done'}</span>
+                                </button>
                             </div>
 
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>

@@ -5,8 +5,8 @@ import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState } from '../../components/ui'
-import { generateUuid, findCurrentTrainer, isUuid } from '../../utils/helpers'
-import { Send } from 'lucide-react'
+import { generateUuid, findCurrentTrainer, isUuid, formatDate } from '../../utils/helpers'
+import { Send, ArrowLeft } from 'lucide-react'
 import './Messages.css'
 
 export default function TrainerMessages() {
@@ -29,7 +29,24 @@ export default function TrainerMessages() {
     const [searchParams] = useSearchParams()
     const [selectedId, setSelectedId] = useState(() => searchParams.get('clientId') || '')
     const selectedMemberId = myClients.some(c => c.id === selectedId) ? selectedId : (myClients[0]?.id || '')
-    const setSelectedMemberId = setSelectedId
+    // Phones show the client list or one chat, like a messaging app; desktop shows both
+    const [mobileChatOpen, setMobileChatOpen] = useState(() => Boolean(searchParams.get('clientId')))
+    const setSelectedMemberId = id => {
+        setSelectedId(id)
+        setMobileChatOpen(true)
+    }
+
+    // Last message per client for the list preview
+    const lastMessageFor = useMemo(() => {
+        const map = new Map()
+        state.messages.forEach(m => { map.set(m.senderId, m); map.set(m.receiverId, m) })
+        return c => {
+            const a = map.get(c.id), b = map.get(c.profileId)
+            if (!a) return b
+            if (!b) return a
+            return state.messages.indexOf(a) > state.messages.indexOf(b) ? a : b
+        }
+    }, [state.messages])
 
     const selectedClient = myClients.find(c => c.id === selectedMemberId)
     const trainerChatId = trainerData?.profileId || user?.id || trainerData?.id
@@ -75,7 +92,7 @@ export default function TrainerMessages() {
     }
 
     return (
-        <PageContainer variant="fullHeight">
+        <PageContainer variant="fullHeight" className={mobileChatOpen ? 'tm-chat-open' : ''}>
             <PageHeader
                 title="Client"
                 accentTitle="Messages"
@@ -85,13 +102,14 @@ export default function TrainerMessages() {
             {myClients.length === 0 ? (
                 <EmptyState title="No clients assigned to you yet." />
             ) : (
-                <div className="tm-layout">
-                    <Card style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                <div className={`tm-layout ${mobileChatOpen ? 'tm-show-chat' : 'tm-show-list'}`}>
+                    <Card className="tm-list" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                         <p className="ui-form-label" style={{ marginBottom: 4 }}>
                             Clients ({myClients.length})
                         </p>
                         {myClients.map(c => {
                             const active = c.id === selectedMemberId
+                            const last = lastMessageFor(c)
                             return (
                                 <button
                                     key={c.id}
@@ -113,18 +131,27 @@ export default function TrainerMessages() {
                                             color: active ? 'var(--text-inverse)' : 'var(--text-primary)',
                                         }}
                                     />
-                                    <div style={{ minWidth: 0 }}>
-                                        <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: 'var(--text-primary)' }}>{c.name}</p>
-                                        <p style={{ fontSize: 10, color: 'var(--text-muted)' }}>{c.membershipType === 'pt' ? 'PT Member' : 'Regular'}</p>
+                                    <div style={{ minWidth: 0, flex: 1 }}>
+                                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--space-2)' }}>
+                                            <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: 'var(--text-primary)' }}>{c.name}</p>
+                                            {last && <span className="font-mono" style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>{formatDate(last.sentAt).replace(/ \d{4}$/, '')}</span>}
+                                        </div>
+                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                            {last ? last.content : (c.membershipType === 'pt' ? 'PT Member' : 'Regular')}
+                                        </p>
                                     </div>
                                 </button>
                             )
                         })}
                     </Card>
 
-                    <Card style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
-                        <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 'var(--space-3)', marginBottom: 'var(--space-3)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
-                            <div>
+                    <Card className="tm-chat" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
+                        <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 'var(--space-3)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
+                            <button type="button" className="tm-back" aria-label="Back to clients" onClick={() => setMobileChatOpen(false)}>
+                                <ArrowLeft size={18} />
+                            </button>
+                            {selectedClient && <Avatar name={selectedClient.name} size="sm" />}
+                            <div style={{ flex: 1, minWidth: 0 }}>
                                 <p style={{ fontWeight: 700 }}>{selectedClient?.name}</p>
                                 <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{selectedClient?.goal}</p>
                             </div>
@@ -154,13 +181,13 @@ export default function TrainerMessages() {
 
                         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-4)', display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', marginTop: 'var(--space-2)' }}>
                             <textarea
-                                className="input"
                                 placeholder={clientChatId ? `Message ${selectedClient?.name}...` : 'Client must sign up to receive messages'}
                                 value={text}
                                 onChange={e => setText(e.target.value)}
                                 onKeyDown={handleKeyDown}
                                 disabled={!clientChatId}
-                                rows={2}
+                                rows={1}
+                                className="input chat-input"
                                 style={{ flex: 1, resize: 'none' }}
                             />
                             <button className="btn btn-primary" onClick={handleSend} disabled={!canSend}>

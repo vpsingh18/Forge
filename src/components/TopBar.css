@@ -379,8 +379,10 @@
 }
 
 @media (max-width: 768px) {
+    /* Installed app: the status bar overlays the page, so the bar grows by the notch inset */
     .topbar {
-        padding: 0 var(--space-4);
+        height: calc(var(--topbar-height) + env(safe-area-inset-top));
+        padding: env(safe-area-inset-top) var(--space-4) 0;
     }
 
     .topbar-search {
@@ -394,7 +396,7 @@
     .topbar-mobile-search-bar {
         display: block;
         position: absolute;
-        top: var(--topbar-height);
+        top: calc(var(--topbar-height) + env(safe-area-inset-top));
         left: 0;
         right: 0;
         padding: 10px var(--space-4);

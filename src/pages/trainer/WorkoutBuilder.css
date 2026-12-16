@@ -33,4 +33,9 @@
         grid-template-columns: 1fr;
         height: auto;
     }
+
+    /* Stacked: keep the 78-exercise library a short scrolling picker so the program is reachable */
+    .wb-workspace > :first-child .wb-scroll-area {
+        max-height: 340px;
+    }
 }

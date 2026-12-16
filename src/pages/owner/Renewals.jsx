@@ -135,7 +135,7 @@ export default function Renewals() {
 
             <StatGrid cols={2}>
                 {[
-                    { key: 'expiring', label: `Expiring Soon (${EXPIRING_WINDOW_DAYS} days)`, value: expiringSoon.length, trend: `${formatCurrency(totalExpiringAmount)} at risk`, variant: 'warning' },
+                    { key: 'expiring', label: 'Expiring Soon', value: expiringSoon.length, trend: `${formatCurrency(totalExpiringAmount)} at risk · next ${EXPIRING_WINDOW_DAYS} days`, variant: 'warning' },
                     { key: 'overdue', label: 'Overdue Payments', value: overdue.length, trend: `${formatCurrency(totalOverdueAmount)} pending`, variant: 'danger' },
                 ].map(t => (
                     <div

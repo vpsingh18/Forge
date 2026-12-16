@@ -51,7 +51,7 @@ export default function BookSessions() {
                 />
             ) : (
                 <>
-                    <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0, flexWrap: 'wrap' }}>
+                    <div className="tab-row" style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0, flexWrap: 'wrap' }}>
                         {[['upcoming', 'Upcoming'], ['history', 'History'], ['cancelled', 'Cancelled']].map(([key, label]) => (
                             <button key={key} className={`btn btn-sm ${tab === key ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab(key)}>
                                 {label} ({groups[key].length})

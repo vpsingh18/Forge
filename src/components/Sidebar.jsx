@@ -1,4 +1,5 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
@@ -7,7 +8,7 @@ import {
     LayoutDashboard, Users, Dumbbell, UtensilsCrossed,
     TrendingUp, Bell, Trophy,
     MessageSquare, CalendarCheck, Flame,
-    ChartBar, Camera, Activity, CalendarDays, Key, Database
+    ChartBar, Camera, Activity, CalendarDays, Key, Database, LayoutGrid
 } from 'lucide-react'
 import './Sidebar.css'
 
@@ -25,38 +26,38 @@ function buildMenuItems(role, hasUnreadReply) {
     const menus = {
         owner: [
             { section: 'Business' },
-            { path: '/owner', icon: LayoutDashboard, label: 'Dashboard' },
-            { path: '/owner/revenue', icon: TrendingUp, label: 'Revenue' },
+            { path: '/owner', icon: LayoutDashboard, label: 'Dashboard', short: 'Home', primary: true },
+            { path: '/owner/revenue', icon: TrendingUp, label: 'Revenue', primary: true },
             { path: '/owner/renewals', icon: Key, label: 'Renewals' },
             { path: '/owner/analytics', icon: ChartBar, label: 'Analytics' },
             { path: '/owner/attendance', icon: CalendarCheck, label: 'Attendance' },
             { section: 'Management' },
-            { path: '/owner/members', icon: Users, label: 'Members' },
+            { path: '/owner/members', icon: Users, label: 'Members', primary: true },
             { path: '/owner/trainers', icon: Dumbbell, label: 'Trainers' },
-            { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule' },
+            { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule', primary: true },
             { path: '/owner/notifications', icon: Bell, label: 'Notifications' },
             { path: '/owner/migration', icon: Database, label: 'Data Migration' },
         ],
         trainer: [
-            { path: '/trainer', icon: LayoutDashboard, label: 'Dashboard' },
-            { path: '/trainer/clients', icon: Users, label: 'My Clients' },
-            { path: '/trainer/workout-builder', icon: Dumbbell, label: 'Workout Plans' },
+            { path: '/trainer', icon: LayoutDashboard, label: 'Dashboard', short: 'Home', primary: true },
+            { path: '/trainer/clients', icon: Users, label: 'My Clients', short: 'Clients', primary: true },
+            { path: '/trainer/workout-builder', icon: Dumbbell, label: 'Workout Plans', short: 'Plans', primary: true },
             { path: '/trainer/diet-builder', icon: UtensilsCrossed, label: 'Diet Charts' },
             { path: '/trainer/progress', icon: TrendingUp, label: 'Progress' },
             { path: '/trainer/photos', icon: Camera, label: 'Photos' },
-            { path: '/trainer/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },
+            { path: '/trainer/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply, primary: true },
         ],
         member: [
-            { path: '/member', icon: LayoutDashboard, label: 'Dashboard' },
-            { path: '/member/workout-log', icon: Dumbbell, label: 'Workouts' },
+            { path: '/member', icon: LayoutDashboard, label: 'Dashboard', short: 'Home', primary: true },
+            { path: '/member/workout-log', icon: Dumbbell, label: 'Workouts', primary: true },
             { path: '/member/calories', icon: Activity, label: 'Calories' },
             { path: '/member/diet', icon: UtensilsCrossed, label: 'Diet Plan' },
-            { path: '/member/attendance', icon: CalendarCheck, label: 'Attendance' },
+            { path: '/member/attendance', icon: CalendarCheck, label: 'Attendance', short: 'Check-in', primary: true },
             { path: '/member/progress', icon: TrendingUp, label: 'Progress' },
             { path: '/member/book', icon: CalendarDays, label: 'PT Sessions' },
             { path: '/member/leaderboard', icon: Trophy, label: 'Leaderboard', badgeText: 'LIVE', badgeType: 'danger' },
             { path: '/member/challenges', icon: Flame, label: 'Challenges' },
-            { path: '/member/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply },
+            { path: '/member/messages', icon: MessageSquare, label: 'Messages', hasDot: hasUnreadReply, primary: true },
         ]
     }
 
@@ -116,6 +117,18 @@ export default function Sidebar() {
     }, [isOnMessagesPage, incomingMessages, storageKey])
 
     const items = buildMenuItems(user?.role, hasUnreadReply)
+    const moreItems = items.filter(i => i.path && !i.primary)
+    const moreActive = moreItems.some(i => location.pathname === i.path)
+
+    // Phone "More" sheet; tied to the path so it closes on navigation
+    const [moreOpenPath, setMoreOpenPath] = useState(null)
+    const moreOpen = moreOpenPath === location.pathname
+    useEffect(() => {
+        if (!moreOpen) return
+        const onKey = e => { if (e.key === 'Escape') setMoreOpenPath(null) }
+        document.addEventListener('keydown', onKey)
+        return () => document.removeEventListener('keydown', onKey)
+    }, [moreOpen])
 
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
 
@@ -137,12 +150,13 @@ export default function Sidebar() {
                             to={item.path}
                             end={item.path === `/${user?.role}`}
                             className={({ isActive }) =>
-                                `sidebar-link ${isActive ? 'sidebar-link-active' : ''}`
+                                `sidebar-link ${isActive ? 'sidebar-link-active' : ''} ${item.primary ? '' : 'sidebar-link--secondary'}`
                             }
                         >
                             <div className="sidebar-link-content">
                                 <item.icon size={18} />
-                                <span>{item.label}</span>
+                                <span className="sidebar-label">{item.label}</span>
+                                <span className="sidebar-label-short">{item.short || item.label}</span>
                             </div>
 
                             {item.hasDot && (
@@ -159,7 +173,44 @@ export default function Sidebar() {
                         </NavLink>
                     )
                 })}
+
+                {moreItems.length > 0 && (
+                    <button
+                        type="button"
+                        className={`sidebar-link sidebar-more-btn ${moreActive || moreOpen ? 'sidebar-link-active' : ''}`}
+                        aria-expanded={moreOpen}
+                        onClick={() => setMoreOpenPath(moreOpen ? null : location.pathname)}
+                    >
+                        <div className="sidebar-link-content">
+                            <LayoutGrid size={18} />
+                            <span className="sidebar-label-short">More</span>
+                        </div>
+                    </button>
+                )}
             </nav>
+
+            {/* Portalled: the tab bar's backdrop-filter would otherwise trap this fixed overlay inside it */}
+            {moreOpen && createPortal(
+                <div className={`sidebar-sheet-overlay theme-${user?.role}`} onClick={() => setMoreOpenPath(null)}>
+                    <div className="sidebar-sheet" role="dialog" aria-label="More pages" onClick={e => e.stopPropagation()}>
+                        <span className="sidebar-sheet-handle" />
+                        <div className="sidebar-sheet-grid">
+                            {moreItems.map(item => (
+                                <NavLink
+                                    key={item.path}
+                                    to={item.path}
+                                    className={({ isActive }) => `sidebar-sheet-item ${isActive ? 'sidebar-sheet-item--active' : ''}`}
+                                >
+                                    <span className="sidebar-sheet-icon"><item.icon size={20} /></span>
+                                    <span>{item.label}</span>
+                                    {item.badgeText && <span className={`tag tag-${item.badgeType || 'info'} sidebar-sheet-tag`}>{item.badgeText}</span>}
+                                </NavLink>
+                            ))}
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
 
             {user?.role === 'member' && myTrainer && (
                 <div className="sidebar-assigned-staff">

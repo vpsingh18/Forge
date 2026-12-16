@@ -6,9 +6,39 @@
     gap: var(--space-4);
 }
 
+/* Back-to-list arrow: phones only */
+.tm-back {
+    display: none;
+}
+
+/* Phones: list OR chat, like a messaging app */
 @media (max-width: 768px) {
     .tm-layout {
         grid-template-columns: 1fr;
-        grid-template-rows: auto 1fr;
+        grid-template-rows: 1fr;
+    }
+
+    .tm-show-list .tm-chat,
+    .tm-show-chat .tm-list {
+        display: none !important;
+    }
+
+    /* An open chat gets the whole screen */
+    .tm-chat-open > .page-header {
+        display: none;
+    }
+
+    .tm-back {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 32px;
+        height: 32px;
+        margin-left: calc(-1 * var(--space-2));
+        border: none;
+        border-radius: var(--radius-full);
+        background: none;
+        color: var(--text-primary);
+        cursor: pointer;
     }
 }

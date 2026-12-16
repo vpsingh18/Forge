@@ -320,3 +320,22 @@
     background: var(--bg-card);
     z-index: 1;
 }
+
+/* Assign Program (trainer Clients): on phones the preview stacks under the list at full width */
+@media (max-width: 768px) {
+    .assign-prog-layout {
+        flex-direction: column;
+    }
+
+    .assign-prog-list {
+        flex: none !important;
+        max-height: none !important;
+        overflow: visible !important;
+        padding-right: 0 !important;
+    }
+
+    .assign-prog-preview {
+        max-height: none !important;
+        overflow: visible !important;
+    }
+}

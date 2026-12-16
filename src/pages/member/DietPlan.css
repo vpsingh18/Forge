@@ -9,10 +9,10 @@
     .dp-macro-grid {
         grid-template-columns: repeat(2, 1fr);
     }
-}
 
-@media (max-width: 480px) {
-    .dp-macro-grid {
-        grid-template-columns: 1fr;
+    /* Phone: the done button is just the tick */
+    .dp-done-label {
+        display: none;
     }
 }
+
