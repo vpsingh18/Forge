@@ -31,7 +31,64 @@ export default function TrainerMessages() {
     const selectedMemberId = myClients.some(c => c.id === selectedId) ? selectedId : (myClients[0]?.id || '')
     // Phones show the client list or one chat, like a messaging app; desktop shows both
     const [mobileChatOpen, setMobileChatOpen] = useState(() => Boolean(searchParams.get('clientId')))
+    const clientParam = searchParams.get('clientId') || ''
+    const [lastClientParam, setLastClientParam] = useState(clientParam)
+    if (clientParam !== lastClientParam) {
+        setLastClientParam(clientParam)
+        if (clientParam) {
+            setSelectedId(clientParam)
+            setMobileChatOpen(true)
+        }
+    }
+    const isPhone = typeof window !== 'undefined' && window.matchMedia('(max-width: 768px)').matches
+    const openChatId = mobileChatOpen || !isPhone ? selectedMemberId : ''
+
+    // Per-client unread dots: incoming message ids seen in an opened chat, kept per device
+    const trainerIdSet = useMemo(
+        () => new Set([trainerData?.profileId, trainerData?.id, user?.id].filter(Boolean)),
+        [trainerData?.profileId, trainerData?.id, user?.id]
+    )
+    const incomingByClient = useMemo(() => {
+        const map = new Map()
+        myClients.forEach(c => {
+            const ids = new Set([c.profileId, c.id].filter(Boolean))
+            map.set(c.id, state.messages.filter(m => m.id && ids.has(m.senderId) && trainerIdSet.has(m.receiverId)).map(m => m.id))
+        })
+        return map
+    }, [myClients, state.messages, trainerIdSet])
+    const seenKey = `forge_seen_chat_${user?.id || 'guest'}`
+    const readSeen = () => {
+        try {
+            // First use: start from what the sidebar already counts as seen, so old chats aren't all flagged
+            const raw = localStorage.getItem(seenKey) ?? localStorage.getItem(`forge_seen_msgs_${user?.id || user?.role || 'guest'}`)
+            const parsed = raw ? JSON.parse(raw) : []
+            return new Set(Array.isArray(parsed) ? parsed : [])
+        } catch {
+            return new Set()
+        }
+    }
+    const [seenIds, setSeenIds] = useState(readSeen)
+    const markSeen = (...clientIds) => {
+        const seen = readSeen()
+        clientIds.forEach(id => (incomingByClient.get(id) || []).forEach(mid => seen.add(mid)))
+        try { localStorage.setItem(seenKey, JSON.stringify([...seen])) } catch { /* ignore storage errors */ }
+        setSeenIds(seen)
+    }
+    // The open chat counts as read while it is on screen (storage only; its dot is hidden anyway)
+    useEffect(() => {
+        const ids = incomingByClient.get(openChatId)
+        if (!ids?.length) return
+        try {
+            const raw = localStorage.getItem(seenKey)
+            const seen = new Set(raw ? JSON.parse(raw) : [])
+            ids.forEach(id => seen.add(id))
+            localStorage.setItem(seenKey, JSON.stringify([...seen]))
+        } catch { /* ignore storage errors */ }
+    }, [openChatId, incomingByClient, seenKey])
+    const hasUnread = c => c.id !== openChatId && (incomingByClient.get(c.id) || []).some(id => !seenIds.has(id))
+
     const setSelectedMemberId = id => {
+        markSeen(openChatId, id)
         setSelectedId(id)
         setMobileChatOpen(true)
     }
@@ -114,26 +171,15 @@ export default function TrainerMessages() {
                                 <button
                                     key={c.id}
                                     onClick={() => setSelectedMemberId(c.id)}
-                                    style={{
-                                        display: 'flex', alignItems: 'center', gap: 10,
-                                        padding: 'var(--space-3)', borderRadius: 'var(--radius-md)',
-                                        border: `1px solid ${active ? 'var(--accent)' : 'transparent'}`,
-                                        background: active ? 'var(--accent-glow)' : 'transparent',
-                                        cursor: 'pointer', textAlign: 'left', width: '100%',
-                                    }}
+                                    className={`tm-row${active ? ' tm-row--active' : ''}`}
                                 >
-                                    <Avatar
-                                        name={c.name}
-                                        size="sm"
-                                        shape="rounded"
-                                        style={{
-                                            background: active ? 'var(--accent)' : 'var(--bg-input)',
-                                            color: active ? 'var(--text-inverse)' : 'var(--text-primary)',
-                                        }}
-                                    />
+                                    <Avatar name={c.name} size="sm" shape="rounded" className="tm-row-avatar" />
                                     <div style={{ minWidth: 0, flex: 1 }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 'var(--space-2)' }}>
-                                            <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: 'var(--text-primary)' }}>{c.name}</p>
+                                            <p style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0, fontWeight: 700, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>
+                                                {hasUnread(c) && <span className="tm-unread-dot" aria-label="New message" />}
+                                                <span style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{c.name}</span>
+                                            </p>
                                             {last && <span className="font-mono" style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>{formatDate(last.sentAt).replace(/ \d{4}$/, '')}</span>}
                                         </div>
                                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -147,7 +193,7 @@ export default function TrainerMessages() {
 
                     <Card className="tm-chat" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                         <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 'var(--space-3)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-                            <button type="button" className="tm-back" aria-label="Back to clients" onClick={() => setMobileChatOpen(false)}>
+                            <button type="button" className="tm-back" aria-label="Back to clients" onClick={() => { markSeen(selectedMemberId); setMobileChatOpen(false) }}>
                                 <ArrowLeft size={18} />
                             </button>
                             {selectedClient && <Avatar name={selectedClient.name} size="sm" />}

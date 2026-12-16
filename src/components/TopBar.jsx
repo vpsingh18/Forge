@@ -9,7 +9,7 @@ import {
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
-import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil, EXPIRING_WINDOW_DAYS } from '../utils/helpers'
+import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil, formatDate, EXPIRING_WINDOW_DAYS } from '../utils/helpers'
 import './TopBar.css'
 
 const ROLE_PAGES = {
@@ -49,6 +49,15 @@ const ROLE_PAGES = {
         { label: 'Messages', keywords: 'chat trainer', path: '/member/messages', icon: MessageSquare },
         { label: 'My Profile', keywords: 'account badges weight height', path: '/member/profile', icon: UserCircle },
     ],
+}
+
+function readIdSet(key) {
+    try {
+        const v = JSON.parse(localStorage.getItem(key))
+        return Array.isArray(v) ? new Set(v) : null
+    } catch {
+        return null
+    }
 }
 
 function readNotifStore(key) {
@@ -114,7 +123,36 @@ export default function TopBar() {
         setNotifStore(next)
         try { localStorage.setItem(notifKey, JSON.stringify(next)) } catch { /* ignore storage errors */ }
     }
-    const shownNotifications = visibleNotifications.filter(n => !notifStore.cleared.includes(n.id))
+
+    // Unread chat messages, one entry per sender. "Read" uses the same per-device stores as the Messages pages:
+    // trainers per chat (forge_seen_chat_*), members by visiting Messages (forge_seen_msgs_*, kept by the Sidebar).
+    const messageNotifications = (() => {
+        if (role !== 'trainer' && role !== 'member') return []
+        const me = role === 'trainer' ? trainerData : memberData
+        const myIds = new Set([me?.profileId, me?.id, user?.id].filter(Boolean))
+        if (myIds.size === 0) return []
+        const sidebarKey = `forge_seen_msgs_${user?.id || role}`
+        const seen = (role === 'trainer' && readIdSet(`forge_seen_chat_${user?.id || 'guest'}`)) || readIdSet(sidebarKey) || new Set()
+        const people = role === 'trainer' ? state.members : state.trainers
+        const bySender = new Map()
+        state.messages.forEach(m => {
+            if (!m.id || !myIds.has(m.receiverId) || myIds.has(m.senderId) || seen.has(m.id)) return
+            const person = people.find(p => p.id === m.senderId || p.profileId === m.senderId)
+            if (!person) return
+            const entry = bySender.get(person.id) || { person, count: 0, last: m }
+            entry.count += 1
+            entry.last = m
+            bySender.set(person.id, entry)
+        })
+        return [...bySender.values()].reverse().map(({ person, count, last }) => ({
+            id: `msg-${last.id}`,
+            title: count > 1 ? `${count} new messages from ${person.name}` : `New message from ${person.name}`,
+            message: last.content,
+            sentAt: formatDate(last.sentAt).replace(/ \d{4}$/, ''),
+            path: role === 'trainer' ? `/trainer/messages?clientId=${person.id}` : '/member/messages',
+        }))
+    })()
+    const shownNotifications = [...messageNotifications, ...visibleNotifications].filter(n => !notifStore.cleared.includes(n.id))
     const hasUnseenNotif = shownNotifications.some(n => !notifStore.seen.includes(n.id))
 
     const searchResults = useMemo(() => {
@@ -534,7 +572,16 @@ export default function TopBar() {
                                 </div>
                             ) : (
                                 shownNotifications.slice(0, 8).map(n => (
-                                    <div key={n.id} style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
+                                    <div
+                                        key={n.id}
+                                        {...(n.path && {
+                                            role: 'button',
+                                            tabIndex: 0,
+                                            onClick: () => { setNotifOpenPath(null); navigate(n.path) },
+                                            onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setNotifOpenPath(null); navigate(n.path) } },
+                                        })}
+                                        style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)', cursor: n.path ? 'pointer' : 'default' }}
+                                    >
                                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
                                             <strong style={{ fontSize: 12 }}>{n.title}</strong>
                                             <span style={{ fontSize: 10, color: 'var(--text-muted)', flexShrink: 0 }}>{n.sentAt}</span>
