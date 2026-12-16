@@ -440,6 +440,27 @@ create index if not exists idx_payments_paid_at on public.payments(paid_at);
 -- New tables are not auto-granted to API roles on this project; RLS below still restricts rows
 grant select, insert, update, delete on public.payments to authenticated;
 
+-- One row per owner "Renew" action, for the renewal-rate KPI. member_id is nulled on member delete so history survives.
+-- kind: 'renewal' if renewed by previous_expiry + 15 days (or earlier), else 'rejoin' (churned, then rejoined).
+-- plan_change compares the old and new plans' total list prices.
+create table if not exists public.membership_renewals (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid references public.members(id) on delete set null,
+    previous_expiry date not null,
+    new_expiry date,
+    previous_plan_id text,
+    new_plan_id text,
+    kind text not null check (kind in ('renewal', 'rejoin')),
+    plan_change text not null default 'none' check (plan_change in ('none', 'upsell', 'downgrade')),
+    renewed_at timestamptz not null default now(),
+    created_by uuid references public.profiles(id) on delete set null,
+    created_at timestamptz not null default now()
+);
+
+create index if not exists idx_membership_renewals_member on public.membership_renewals(member_id);
+create index if not exists idx_membership_renewals_previous_expiry on public.membership_renewals(previous_expiry);
+grant select, insert, update, delete on public.membership_renewals to authenticated;
+
 -- Member ratings of their trainer: one per member per trainer, editable; the latest value counts
 create table if not exists public.trainer_ratings (
     id uuid primary key default gen_random_uuid(),
@@ -488,6 +509,7 @@ alter table public.notifications enable row level security;
 alter table public.messages enable row level security;
 alter table public.gym_settings enable row level security;
 alter table public.payments enable row level security;
+alter table public.membership_renewals enable row level security;
 
 -- Profiles
 drop policy if exists "profiles_select" on public.profiles;
@@ -518,6 +540,17 @@ create policy "owner_all_payments" on public.payments
 -- Members may read (only) payments recorded against their own member record
 drop policy if exists "member_read_own_payments" on public.payments;
 create policy "member_read_own_payments" on public.payments
+    for select using (
+        member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+drop policy if exists "owner_all_membership_renewals" on public.membership_renewals;
+create policy "owner_all_membership_renewals" on public.membership_renewals
+    for all using (public.current_user_role() = 'owner');
+
+-- Members may read (only) renewals recorded against their own member record
+drop policy if exists "member_read_own_membership_renewals" on public.membership_renewals;
+create policy "member_read_own_membership_renewals" on public.membership_renewals
     for select using (
         member_id in (select id from public.members where profile_id = auth.uid())
     );
@@ -765,7 +798,8 @@ declare
         'members', 'trainers', 'programs', 'workouts', 'diets',
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
-        'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings'
+        'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
+        'membership_renewals'
     ];
 begin
     foreach tbl in array tables loop

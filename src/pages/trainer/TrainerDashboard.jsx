@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, retentionPct, todayISO, sessionDisplay, timeToMinutes, formatTime12 } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes, formatTime12 } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
@@ -147,6 +147,9 @@ export default function TrainerDashboard() {
         const status = !hasVisits ? '—' : [...visitDates].some(d => d >= isoDaysAgo(6) && d <= today) ? 'Active' : 'At Risk'
         const statusColor = status === 'At Risk' ? 'var(--danger)' : status === 'Active' ? 'var(--success)' : 'var(--text-muted)'
         const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#EF4444', '#F59E0B']
+        // Needs attention: missing a workout or diet plan, or no progress log in the last 14 days
+        const noPlan = !state.workouts.some(x => x.memberId === m.id) || !state.diets.some(x => x.memberId === m.id)
+        const noRecentLog = !logs.some(l => l.date && l.date >= isoDaysAgo(13))
         return {
             id: m.id || idx,
             name: m.name,
@@ -160,13 +163,20 @@ export default function TrainerDashboard() {
             status,
             statusColor,
             color: colors[idx % colors.length],
+            hasTrend: hasWeight,
+            onTrack: hasWeight && w.sentiment === 'POSITIVE',
+            noPlan,
+            noRecentLog,
         }
     })
 
     const atRiskCount = clientRoster.filter(c => c.status === 'At Risk').length
     const completedToday = todaysSessions.filter(s => s.status === 'Completed').length
-    const ratedTrainers = state.trainers.filter(t => t.rating != null)
-    const gymAvgRating = ratedTrainers.length ? (ratedTrainers.reduce((sum, t) => sum + Number(t.rating), 0) / ratedTrainers.length).toFixed(1) : '—'
+    const trackable = clientRoster.filter(c => c.hasTrend).length
+    const onTrackCount = clientRoster.filter(c => c.onTrack).length
+    const noPlanCount = clientRoster.filter(c => c.noPlan).length
+    const noLogCount = clientRoster.filter(c => c.noRecentLog).length
+    const attentionCount = clientRoster.filter(c => c.noPlan || c.noRecentLog).length
 
     const rosterColumns = [
         {
@@ -249,8 +259,8 @@ export default function TrainerDashboard() {
             <StatGrid cols={4}>
                 <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} trend={atRiskCount ? `${atRiskCount} at risk (no visit in 7 days)` : 'No clients at risk'} trendDirection="none" trendVariant={atRiskCount ? 'danger' : 'success'} />
                 <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${formatTime12(todaysSessions[0].timeFrom)}` : 'No sessions'} trend={`${completedToday} of ${todaysSessions.length} completed`} trendDirection="none" trendVariant="info" />
-                <StatCard label="Avg Client Rating" value={trainerData?.rating ?? '—'} sub={trainerData?.ratingCount ? `From ${trainerData.ratingCount} rating${trainerData.ratingCount === 1 ? '' : 's'}` : 'No ratings yet'} trend={`Gym avg: ${gymAvgRating}`} trendDirection="none" trendVariant="info" />
-                <StatCard label="Client Retention" value={retentionPct(myClients)} trend={`${clientCount} total`} trendDirection="none" trendVariant="info" sub={`Gym avg: ${retentionPct(state.members)}`} />
+                <StatCard label="Clients On Track" value={`${onTrackCount}/${trackable}`} trend={trackable ? `${Math.round(onTrackCount / trackable * 100)}% progressing` : 'No trends yet'} trendDirection="none" trendVariant={trackable ? 'success' : 'info'} sub={`${clientCount - trackable} without 2+ progress logs`} />
+                <StatCard label="Needs Attention" value={attentionCount} trend={attentionCount ? `${attentionCount} client${attentionCount === 1 ? '' : 's'} to follow up` : 'All clients covered'} trendDirection="none" trendVariant={attentionCount ? 'danger' : 'success'} sub={`${noPlanCount} no plan · ${noLogCount} no log in 14d`} />
             </StatGrid>
 
             <div className="dash-row">

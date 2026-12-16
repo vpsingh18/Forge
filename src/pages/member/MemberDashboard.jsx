@@ -7,7 +7,8 @@ import { useNavigate } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
-import { getInitials, formatDate, daysUntil, findCurrentMember, computeMemberStatus, todayISO, isTrainerRatingDue, timeToMinutes, formatTime12, sessionDisplay } from '../../utils/helpers'
+import { getInitials, formatDate, daysUntil, findCurrentMember, computeMemberStatus, todayISO, isTrainerRatingDue, timeToMinutes, formatTime12, sessionDisplay, getTimeframeRange } from '../../utils/helpers'
+import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import './MemberDashboard.css'
 
 // One line per day, rotating through the list
@@ -36,6 +37,16 @@ function greetingFor(hour) {
 }
 
 const RATE_LATER_KEY = 'forge-rate-later'
+const WEEKLY_VISIT_TARGET = 4
+
+// Longest run of consecutive YYYY-MM-DD dates
+function longestRun(dates) {
+    const days = [...new Set(dates)].sort().map(d => Date.parse(`${d}T00:00:00Z`) / 86400000)
+    let best = 0, run = 0
+    days.forEach((d, i) => { run = i && d - days[i - 1] === 1 ? run + 1 : 1; best = Math.max(best, run) })
+    return best
+}
+console.assert(longestRun(['2026-12-01', '2026-12-02', '2026-12-02', '2026-12-04']) === 2 && longestRun([]) === 0, 'longestRun')
 
 export default function MemberDashboard() {
     const { state, dispatch } = useApp()
@@ -91,6 +102,20 @@ export default function MemberDashboard() {
         .map(r => Number(r.date.split('-')[2]))
     const calToday = Number(today.split('-')[2])
 
+    // This week's visits (Mon–today) and best streak from check-in history
+    const [weekStart] = getTimeframeRange('This Week')
+    const myVisitDates = (state.clientAttendance || []).filter(r => r.memberId === memberData?.id && r.date).map(r => r.date)
+    const weekVisits = new Set(myVisitDates.filter(d => d >= weekStart && d <= today)).size
+    const bestStreak = Math.max(longestRun(myVisitDates), memberStreak)
+
+    // Goal progress: weight change from the first to the latest progress log, judged against the member's goal
+    const myLogs = state.progressLogs.find(e => e.memberId === memberData?.id)?.logs ?? []
+    const firstLog = myLogs[0]
+    const latestLog = myLogs[myLogs.length - 1]
+    const hasGoalTrend = myLogs.length >= 2 && firstLog.weight != null && latestLog.weight != null
+    const weightChange = hasGoalTrend ? Number(latestLog.weight) - Number(firstLog.weight) : 0
+    const goalSentiment = hasGoalTrend ? analyzeTrends(latestLog, firstLog, mapGoalToEnum(memberData?.goal)).metrics.weight.sentiment : null
+
     // Next PT session: first one in the PT Sessions page's "Upcoming" tab (same rule, sessionDisplay)
     const nextSession = (state.sessions || [])
         .filter(s => (s.memberId === memberData?.id || s.clientName === memberData?.name) && sessionDisplay(s, today).group === 'upcoming')
@@ -140,6 +165,10 @@ export default function MemberDashboard() {
         })
 
     const myRank = leaderboard.find(l => l.isYou)
+    // Full ranking (not just the top 5) for the Points card
+    const fullRanking = [...lbSource].sort((a, b) => b.points - a.points)
+    const myFullRank = fullRanking.findIndex(m => m.id === memberData?.id || m.profileId === user?.id) + 1
+    const pointsToNext = myFullRank > 1 ? fullRanking[myFullRank - 2].points - memberPoints : 0
     const aboveRank = leaderboard.find(l => l.rank === (myRank?.rank || 0) - 1)
 
     return (
@@ -162,30 +191,38 @@ export default function MemberDashboard() {
             />
 
             {/* KPI Cards — computed from member data */}
-            <StatGrid cols={3}>
+            <StatGrid cols={4}>
                 <StatCard
-                    label="Total Workouts"
-                    value={workoutsThisMonth}
-                    trend={`🔥 ${memberStreak} streak`}
+                    label="This Week"
+                    value={`${weekVisits}/${WEEKLY_VISIT_TARGET}`}
+                    trend={weekVisits >= WEEKLY_VISIT_TARGET ? 'Weekly goal reached' : `${WEEKLY_VISIT_TARGET - weekVisits} more to go`}
                     trendDirection="none"
                     trendVariant="success"
-                    sub={`Goal: ${memberData?.goal || 'General'}`}
+                    sub="Gym visits this week"
+                />
+                <StatCard
+                    label="Streak"
+                    value={`🔥 ${memberStreak} day${memberStreak === 1 ? '' : 's'}`}
+                    trend={`Best: ${bestStreak}`}
+                    trendDirection="none"
+                    trendVariant="warning"
+                    sub={memberStreak && memberStreak >= bestStreak ? "You're at your best" : 'Keep showing up'}
+                />
+                <StatCard
+                    label="Goal Progress"
+                    value={hasGoalTrend ? `${weightChange > 0 ? '+' : ''}${weightChange.toFixed(1)}KG` : '—'}
+                    trend={!hasGoalTrend ? 'No trend yet' : goalSentiment === 'POSITIVE' ? 'On track' : goalSentiment === 'NEGATIVE' ? 'Off track' : 'Steady'}
+                    trendDirection="none"
+                    trendVariant={goalSentiment === 'POSITIVE' ? 'success' : goalSentiment === 'NEGATIVE' ? 'danger' : 'info'}
+                    sub={hasGoalTrend ? `Now ${memberWeight}KG · since ${formatDate(firstLog.date)}` : `Now ${memberWeight}KG · log progress to track`}
                 />
                 <StatCard
                     label="Points Earned"
                     value={memberPoints.toLocaleString()}
-                    trend={myRank ? `#${myRank.rank} rank` : '—'}
+                    trend={myFullRank ? `#${myFullRank} rank` : '—'}
                     trendDirection="none"
                     trendVariant="warning"
-                    sub={`${memberData?.badges?.length || 0} badges unlocked`}
-                />
-                <StatCard
-                    label="Current Weight"
-                    value={`${memberWeight}KG`}
-                    trend={memberData?.membershipType === 'pt' ? 'PT Member' : 'Regular'}
-                    trendDirection="none"
-                    trendVariant={memberData?.membershipType === 'pt' ? 'info' : 'warning'}
-                    sub={myTrainer ? `Trainer: ${myTrainer.name}` : 'No trainer assigned'}
+                    sub={!myFullRank ? 'Not ranked yet' : myFullRank === 1 ? "You're top of the leaderboard" : `${pointsToNext} pts to pass #${myFullRank - 1}`}
                 />
             </StatGrid>
 

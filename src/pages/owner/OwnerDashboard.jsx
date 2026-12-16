@@ -6,7 +6,7 @@ import StatCard from '../../components/StatCard'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Avatar, Select, FormField } from '../../components/ui'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, retentionPct, buildPaymentHistory, downloadRevenueCsv, getTimeframeRange, computeCheckInHeatmap, toISODate, HEATMAP_DAYS, HEATMAP_HOURS } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -35,24 +35,22 @@ export default function OwnerDashboard() {
     const pendingMembers = pendingAmounts.filter(a => a > 0).length
     const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
     const ptMembers = state.members.filter(m => m.membershipType === 'pt').length
-    const trainerCount = state.trainers.length
 
-    // Slot utilization this week: avg check-ins per used slot vs the busiest slot (no capacity is stored)
-    const checkIns = state.clientAttendance || []
-    const [weekStart, weekEnd] = getTimeframeRange('This Week')
-    const slotGrid = computeCheckInHeatmap(checkIns, weekStart, weekEnd)
-    const usedSlots = slotGrid.flat().filter(c => c > 0)
-    const slotPeak = usedSlots.length ? Math.max(...usedSlots) : 0
-    const slotUtilization = slotPeak ? Math.round(usedSlots.reduce((s, c) => s + c, 0) / usedSlots.length / slotPeak * 100) : 0
-    const peakDay = slotGrid.findIndex(row => row.includes(slotPeak))
-    const slotPeakLabel = slotPeak ? `${HEATMAP_DAYS[peakDay]} ${HEATMAP_HOURS[slotGrid[peakDay].indexOf(slotPeak)]}` : ''
-    // Week-over-week check-ins, comparing the same number of days into each week
-    const sameDayLastWeek = new Date(); sameDayLastWeek.setDate(sameDayLastWeek.getDate() - 7)
-    const [lastWeekStart] = getTimeframeRange('Last Week')
-    const countBetween = (start, end) => checkIns.filter(r => r.date && r.date >= start && r.date <= end).length
-    const thisWeekCheckIns = countBetween(weekStart, weekEnd)
-    const lastWeekCheckIns = countBetween(lastWeekStart, toISODate(sameDayLastWeek))
-    const slotTrendPct = lastWeekCheckIns ? Math.round((thisWeekCheckIns - lastWeekCheckIns) / lastWeekCheckIns * 100) : null
+    // Revenue this month vs the same days of last month (payments counted on the local day they were made)
+    const now = new Date()
+    const thisMonth = toISODate(now).slice(0, 7)
+    const lastMonthStart = toISODate(new Date(now.getFullYear(), now.getMonth() - 1, 1))
+    const lastMonthSameDay = toISODate(new Date(now.getFullYear(), now.getMonth() - 1, Math.min(now.getDate(), new Date(now.getFullYear(), now.getMonth(), 0).getDate())))
+    const paidOn = p => (p.paidAt ? toISODate(new Date(p.paidAt)) : '')
+    const monthRevenue = state.payments.filter(p => paidOn(p).startsWith(thisMonth)).reduce((sum, p) => sum + (p.amount || 0), 0)
+    const lastMonthRevenue = state.payments.filter(p => paidOn(p) >= lastMonthStart && paidOn(p) <= lastMonthSameDay).reduce((sum, p) => sum + (p.amount || 0), 0)
+    const revenueTrendPct = lastMonthRevenue ? Math.round((monthRevenue - lastMonthRevenue) / lastMonthRevenue * 100) : null
+    const newThisMonth = state.members.filter(m => m.createdAt && toISODate(new Date(m.createdAt)).startsWith(thisMonth)).length
+
+    // Renewal rate for the last month whose 15-day grace period has passed
+    const renewalMonth = lastCompletedRenewalMonth()
+    const renewalMonthLabel = new Date(`${renewalMonth}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short' })
+    const renewalStats = computeRenewalStats(state.renewals, state.members, renewalMonth)
 
     // Renewals due (expiring members with their details)
     const renewalsList = [...expiringMembersList, ...overdueMembersList]
@@ -131,18 +129,18 @@ export default function OwnerDashboard() {
                 <StatCard
                     label="Active Members"
                     value={activeMembers}
-                    trend={`${totalMembers} total`}
+                    trend={`+${newThisMonth} new this month`}
                     trendDirection="none"
                     trendVariant="success"
                     sub={`${ptMembers} PT · ${totalMembers - ptMembers} Regular`}
                 />
                 <StatCard
                     label="Monthly Revenue"
-                    value={`₹${(totalRevenue / 100000).toFixed(2)}L`}
-                    trend={`${trainerCount} trainers`}
-                    trendDirection="none"
-                    trendVariant="info"
-                    sub={`From ${totalMembers} members · ${formatCurrency(totalPending, state.settings?.currency)} pending${pendingMembers ? ` (${pendingMembers})` : ''}`}
+                    value={`₹${(monthRevenue / 100000).toFixed(2)}L`}
+                    trend={revenueTrendPct == null ? 'No revenue last month' : `${Math.abs(revenueTrendPct)}% vs last month`}
+                    trendDirection={revenueTrendPct > 0 ? 'up' : revenueTrendPct < 0 ? 'down' : 'none'}
+                    trendVariant={revenueTrendPct == null || revenueTrendPct === 0 ? 'info' : undefined}
+                    sub={`${formatCurrency(totalPending, state.settings?.currency)} pending${pendingMembers ? ` (${pendingMembers} members)` : ''}`}
                 />
                 <StatCard
                     label="Renewals Due"
@@ -153,17 +151,12 @@ export default function OwnerDashboard() {
                     sub={expiredMembers > 0 ? `${expiredMembers} already expired` : 'Next 30 days'}
                 />
                 <StatCard
-                    label="Slot Utilization"
-                    value={`${slotUtilization}%`}
-                    trend={slotTrendPct == null ? null : `${Math.abs(slotTrendPct)}%`}
-                    trendDirection={slotTrendPct > 0 ? 'up' : slotTrendPct < 0 ? 'down' : 'none'}
-                    trendVariant={slotTrendPct === 0 ? 'info' : undefined}
-                    sub={slotPeak ? `Peak: ${slotPeak} check-in${slotPeak === 1 ? '' : 's'} (${slotPeakLabel})` : 'No check-ins yet'}
-                    alert={
-                        slotUtilization > 80
-                            ? { type: 'info', icon: '⚡', text: 'Approaching peak capacity' }
-                            : null
-                    }
+                    label={`Renewal Rate (${renewalMonthLabel})`}
+                    value={renewalStats.rate == null ? '—' : `${renewalStats.rate}%`}
+                    trend={`${renewalStats.renewed} of ${renewalStats.due} renewed`}
+                    trendDirection="none"
+                    trendVariant="info"
+                    sub={renewalStats.due ? `${renewalStats.upsells} upsell${renewalStats.upsells === 1 ? '' : 's'} · ${renewalStats.downgrades} downgrade${renewalStats.downgrades === 1 ? '' : 's'}` : 'No memberships were due'}
                 />
             </StatGrid>
 

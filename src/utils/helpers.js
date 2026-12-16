@@ -412,6 +412,80 @@ export function getMemberPendingAmount(member, payments, settings) {
     return Math.max(0, (Number(plan.price) || 0) - (Number(member.discount) || 0) - paid)
 }
 
+/* ── Renewals ──
+ * Renewing up to RENEWAL_GRACE_DAYS after expiry (or any time before) is a renewal; later is churn + rejoin.
+ * A renewal belongs to the month its previous expiry fell in; plan change compares total list prices. */
+export const RENEWAL_GRACE_DAYS = 15
+
+const shiftISO = (iso, days) => {
+    const d = parseLocalDate(iso)
+    d.setDate(d.getDate() + days)
+    return toISODate(d)
+}
+
+export function classifyRenewal(previousExpiry, renewedOn, previousPrice, newPrice) {
+    const kind = renewedOn <= shiftISO(previousExpiry, RENEWAL_GRACE_DAYS) ? 'renewal' : 'rejoin'
+    const before = Number(previousPrice), after = Number(newPrice)
+    const planChange = previousPrice == null || newPrice == null || before === after ? 'none' : after > before ? 'upsell' : 'downgrade'
+    return { kind, planChange }
+}
+
+// Latest "YYYY-MM" whose renewal grace period has fully passed
+export function lastCompletedRenewalMonth(today = todayISO()) {
+    const [y, m] = today.split('-').map(Number)
+    let end = toISODate(new Date(y, m - 1, 0))
+    if (shiftISO(end, RENEWAL_GRACE_DAYS) >= today) {
+        const [ey, em] = end.split('-').map(Number)
+        end = toISODate(new Date(ey, em - 1, 0))
+    }
+    return end.slice(0, 7)
+}
+
+// Memberships due in `month`: recorded renewals/rejoins of that due date, plus members still expiring in it (churned)
+export function computeRenewalStats(renewals, members, month) {
+    const seen = new Set()
+    const rows = (renewals || []).filter(r => {
+        const key = `${r.memberId}:${r.previousExpiry}`
+        if (!r.previousExpiry?.startsWith(month) || seen.has(key)) return false
+        seen.add(key)
+        return true
+    })
+    const recorded = new Set(rows.map(r => r.memberId))
+    const churned = (members || []).filter(m => m.expiryDate?.startsWith(month) && !recorded.has(m.id)).length
+    const renewed = rows.filter(r => r.kind === 'renewal')
+    const due = rows.length + churned
+    return {
+        due,
+        renewed: renewed.length,
+        rate: due ? Math.round(renewed.length / due * 100) : null,
+        upsells: renewed.filter(r => r.planChange === 'upsell').length,
+        downgrades: renewed.filter(r => r.planChange === 'downgrade').length,
+    }
+}
+
+console.assert(
+    classifyRenewal('2026-11-30', '2026-12-15', 1000, 1000).kind === 'renewal'
+    && classifyRenewal('2026-11-30', '2026-12-16', 1000, 2000).kind === 'rejoin'
+    && classifyRenewal('2026-11-30', '2026-10-01', 2000, 1000).planChange === 'downgrade'
+    && classifyRenewal('2026-11-30', '2026-11-30', 1000, 1500).planChange === 'upsell'
+    && lastCompletedRenewalMonth('2026-12-16') === '2026-11'
+    && lastCompletedRenewalMonth('2026-12-15') === '2026-10'
+    && lastCompletedRenewalMonth('2026-01-20') === '2025-12',
+    'renewal rules'
+)
+console.assert((() => {
+    const s = computeRenewalStats(
+        [
+            { memberId: 'a', previousExpiry: '2026-11-30', kind: 'renewal', planChange: 'upsell' },
+            { memberId: 'a', previousExpiry: '2026-11-30', kind: 'renewal', planChange: 'upsell' },
+            { memberId: 'b', previousExpiry: '2026-11-10', kind: 'rejoin', planChange: 'none' },
+        ],
+        [{ id: 'c', expiryDate: '2026-11-05' }, { id: 'd', expiryDate: '2026-12-05' }],
+        '2026-11'
+    )
+    return s.due === 3 && s.renewed === 1 && s.rate === 33 && s.upsells === 1
+})(), 'computeRenewalStats')
+
 /* ── Per-user theme preference (trainer/member), stored in this browser only. '' = follow gym theme. ── */
 const themePrefKey = (userId) => `forge-theme-${userId}`
 
