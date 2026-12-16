@@ -279,6 +279,12 @@ img {
   white-space: nowrap;
 }
 
+/* Matches the existing inline opacity: 0.4 convention for disabled actions */
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .btn-primary {
   background: var(--gradient-accent);
   color: var(--text-inverse);
@@ -630,7 +636,48 @@ select.input.input-sm {
   gap: var(--space-6);
 }
 
+/* Shared grid for entity cards (members, clients, trainers, progress, challenges) — sized from owner Members */
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr));
+  gap: var(--space-5);
+}
+
+/* Same height floor for every entity card: the owner Members card height. Taller content still grows. */
+.card-grid > * {
+  min-height: 476px;
+}
+
+/* Dashboard row: wide main card + fixed-width side card, equal heights */
+.dash-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--right-panel-width);
+  gap: var(--space-6);
+}
+
+/* A card that takes its row's height from its neighbour instead of its own list,
+   so the list scrolls (.scroll-area) rather than stretching the card.
+   Alone in a row (narrow screens) it falls back to 360px. */
+.fill-height {
+  contain: size;
+  contain-intrinsic-height: 360px;
+  display: flex;
+  flex-direction: column;
+}
+
+.scroll-area {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 /* ---------- Responsive ---------- */
+@media (max-width: 1200px) {
+  .dash-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 @media (max-width: 1024px) {
   .grid-3,
   .grid-stats--3 {

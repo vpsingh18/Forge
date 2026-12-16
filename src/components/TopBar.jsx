@@ -51,6 +51,15 @@ const ROLE_PAGES = {
     ],
 }
 
+function readNotifStore(key) {
+    try {
+        const v = JSON.parse(localStorage.getItem(key))
+        return { seen: Array.isArray(v?.seen) ? v.seen : [], cleared: Array.isArray(v?.cleared) ? v.cleared : [] }
+    } catch {
+        return { seen: [], cleared: [] }
+    }
+}
+
 export default function TopBar() {
     const { user, logout } = useAuth()
     const navigate = useNavigate()
@@ -92,6 +101,21 @@ export default function TopBar() {
         }
         return list
     }, [state.notifications, role, memberData])
+
+    // Seen / cleared notification ids, per user on this device (notifications are shared broadcasts, so nothing is deleted)
+    const notifKey = `forge_notif_${user?.id || role}`
+    const [notifStore, setNotifStore] = useState(() => readNotifStore(notifKey))
+    const [notifStoreKey, setNotifStoreKey] = useState(notifKey)
+    if (notifStoreKey !== notifKey) {
+        setNotifStoreKey(notifKey)
+        setNotifStore(readNotifStore(notifKey))
+    }
+    const saveNotifStore = (next) => {
+        setNotifStore(next)
+        try { localStorage.setItem(notifKey, JSON.stringify(next)) } catch { /* ignore storage errors */ }
+    }
+    const shownNotifications = visibleNotifications.filter(n => !notifStore.cleared.includes(n.id))
+    const hasUnseenNotif = shownNotifications.some(n => !notifStore.seen.includes(n.id))
 
     const searchResults = useMemo(() => {
         const q = searchQuery.trim().toLowerCase()
@@ -473,11 +497,14 @@ export default function TopBar() {
                         onClick={() => {
                             setProfileOpenPath(null)
                             setNotifOpenPath(prev => (prev === location.pathname ? null : location.pathname))
+                            if (hasUnseenNotif) {
+                                saveNotifStore({ ...notifStore, seen: [...new Set([...notifStore.seen, ...shownNotifications.map(n => n.id)])] })
+                            }
                         }}
                         style={{ position: 'relative' }}
                     >
                         <Bell size={20} />
-                        {visibleNotifications.length > 0 && (
+                        {hasUnseenNotif && (
                             <span style={{
                                 position: 'absolute', top: 4, right: 4, width: 8, height: 8,
                                 borderRadius: '50%', background: 'var(--accent)'
@@ -489,15 +516,24 @@ export default function TopBar() {
                         <div className="topbar-dropdown" style={{ width: 300, maxHeight: 360, overflowY: 'auto' }}>
                             <div className="topbar-dropdown-header" style={{ justifyContent: 'space-between' }}>
                                 <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Notifications</span>
-                                <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>{visibleNotifications.length}</span>
+                                {shownNotifications.length > 0 && (
+                                    <button
+                                        type="button"
+                                        className="btn btn-ghost btn-sm"
+                                        style={{ padding: '2px 8px', fontSize: 11, color: 'var(--accent)' }}
+                                        onClick={() => saveNotifStore({ ...notifStore, cleared: [...new Set([...notifStore.cleared, ...shownNotifications.map(n => n.id)])] })}
+                                    >
+                                        Clear all ({shownNotifications.length})
+                                    </button>
+                                )}
                             </div>
                             <div className="topbar-dropdown-divider" />
-                            {visibleNotifications.length === 0 ? (
+                            {shownNotifications.length === 0 ? (
                                 <div style={{ padding: 16, fontSize: 12, color: 'var(--text-muted)', textAlign: 'center' }}>
                                     No notifications yet.
                                 </div>
                             ) : (
-                                visibleNotifications.slice(0, 8).map(n => (
+                                shownNotifications.slice(0, 8).map(n => (
                                     <div key={n.id} style={{ padding: '10px 14px', borderBottom: '1px solid var(--border)' }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, marginBottom: 2 }}>
                                             <strong style={{ fontSize: 12 }}>{n.title}</strong>
@@ -559,7 +595,7 @@ export default function TopBar() {
                                     navigate(`/${role}/settings`)
                                 }}
                             >
-                                <Settings size={16} /> {role === 'owner' ? 'System Settings' : 'Settings'}
+                                <Settings size={16} /> Settings
                             </button>
                             <button type="button" className="topbar-dropdown-item topbar-logout-item" onClick={handleLogout}>
                                 <LogOut size={16} /> Logout

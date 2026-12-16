@@ -44,18 +44,14 @@ export default function BookSessions() {
             />
 
             {myBookings.length === 0 ? (
-                <Card style={{ padding: 'var(--space-10)', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                    <div style={{ width: 64, height: 64, borderRadius: '50%', background: 'var(--bg-input)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', marginBottom: 'var(--space-5)' }}>
-                        <CalendarDays size={32} />
-                    </div>
-                    <h3 style={{ fontSize: 'var(--text-xl)', fontWeight: 700, marginBottom: 'var(--space-2)' }}>No PT sessions yet</h3>
-                    <p style={{ color: 'var(--text-muted)', fontSize: 'var(--text-sm)', maxWidth: 320, lineHeight: 1.5 }}>
-                        {myTrainer ? `${myTrainer.name} will book your sessions. They'll show up here.` : 'Once a trainer is assigned to you, the sessions they book will show up here.'}
-                    </p>
-                </Card>
+                <EmptyState
+                    icon={<CalendarDays size={32} />}
+                    title="No PT sessions yet"
+                    description={myTrainer ? `${myTrainer.name} will book your sessions. They'll show up here.` : 'Once a trainer is assigned to you, the sessions they book will show up here.'}
+                />
             ) : (
                 <>
-                    <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0 }}>
+                    <div style={{ display: 'flex', gap: 'var(--space-2)', flexShrink: 0, flexWrap: 'wrap' }}>
                         {[['upcoming', 'Upcoming'], ['history', 'History'], ['cancelled', 'Cancelled']].map(([key, label]) => (
                             <button key={key} className={`btn btn-sm ${tab === key ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTab(key)}>
                                 {label} ({groups[key].length})

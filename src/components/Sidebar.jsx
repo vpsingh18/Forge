@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react'
-import { NavLink, useLocation, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
 import { getInitials, findCurrentMember, findCurrentTrainer } from '../utils/helpers'
@@ -66,7 +66,6 @@ function buildMenuItems(role, hasUnreadReply) {
 export default function Sidebar() {
     const { user } = useAuth()
     const { state } = useApp()
-    const navigate = useNavigate()
     const location = useLocation()
 
     const trainerData = user?.role === 'trainer' ? findCurrentTrainer(state.trainers, user) : null
@@ -172,9 +171,6 @@ export default function Sidebar() {
                             <p style={{ fontSize: 10, color: 'var(--success)' }}>● {myTrainer.status === 'active' ? 'Active now' : 'Offline'}</p>
                         </div>
                     </div>
-                    <button className="btn btn-secondary btn-sm" style={{ width: '100%', marginTop: 8 }} onClick={() => navigate('/member/messages')}>
-                        <MessageSquare size={12} /> Message Trainer
-                    </button>
                 </div>
             )}
         </aside>

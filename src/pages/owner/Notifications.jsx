@@ -171,7 +171,7 @@ export default function Notifications() {
                             />
                         </FormField>
 
-                        <button type="submit" className="btn btn-primary" disabled={!title.trim() || !message.trim()}>
+                        <button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim() || !message.trim()}>
                             <Send size={16} /> Send Broadcast
                         </button>
                     </div>

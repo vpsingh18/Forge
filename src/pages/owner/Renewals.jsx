@@ -4,6 +4,7 @@ import { formatCurrency, formatDate, daysUntil, generateUuid, resolveMemberPlan,
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, FormField, FormActions, Avatar, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
+import StatCard from '../../components/StatCard'
 import { Bell } from 'lucide-react'
 
 export default function Renewals() {
@@ -133,24 +134,22 @@ export default function Renewals() {
             />
 
             <StatGrid cols={2}>
-                <Card
-                    variant="interactive"
-                    onClick={() => setActiveTab('expiring')}
-                    style={{ cursor: 'pointer', border: activeTab === 'expiring' ? '2px solid var(--warning)' : undefined }}
-                >
-                    <h3 style={{ color: 'var(--warning)', marginBottom: 'var(--space-2)' }}>Expiring Soon ({EXPIRING_WINDOW_DAYS} days)</h3>
-                    <div className="font-mono" style={{ fontSize: 'var(--text-3xl)', fontWeight: 800 }}>{expiringSoon.length}</div>
-                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{formatCurrency(totalExpiringAmount)} at risk</div>
-                </Card>
-                <Card
-                    variant="interactive"
-                    onClick={() => setActiveTab('overdue')}
-                    style={{ cursor: 'pointer', border: activeTab === 'overdue' ? '2px solid var(--danger)' : undefined }}
-                >
-                    <h3 style={{ color: 'var(--danger)', marginBottom: 'var(--space-2)' }}>Overdue Payments</h3>
-                    <div className="font-mono" style={{ fontSize: 'var(--text-3xl)', fontWeight: 800 }}>{overdue.length}</div>
-                    <div style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>{formatCurrency(totalOverdueAmount)} pending</div>
-                </Card>
+                {[
+                    { key: 'expiring', label: `Expiring Soon (${EXPIRING_WINDOW_DAYS} days)`, value: expiringSoon.length, trend: `${formatCurrency(totalExpiringAmount)} at risk`, variant: 'warning' },
+                    { key: 'overdue', label: 'Overdue Payments', value: overdue.length, trend: `${formatCurrency(totalOverdueAmount)} pending`, variant: 'danger' },
+                ].map(t => (
+                    <div
+                        key={t.key}
+                        role="button"
+                        tabIndex={0}
+                        aria-pressed={activeTab === t.key}
+                        onClick={() => setActiveTab(t.key)}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveTab(t.key) } }}
+                        style={{ display: 'flex', flexDirection: 'column', borderRadius: 'var(--radius-lg)', outline: activeTab === t.key ? `2px solid var(--${t.variant})` : 'none' }}
+                    >
+                        <StatCard label={t.label} value={t.value} trend={t.trend} trendDirection="none" trendVariant={t.variant} />
+                    </div>
+                ))}
             </StatGrid>
 
             <Card

@@ -190,8 +190,8 @@
     color: var(--text-muted);
 }
 
-.topbar-mobile-search-btn {
-    display: none;
+.topbar-icon-btn.topbar-mobile-search-btn {
+    display: none; /* only on mobile, where the search bar is hidden */
 }
 
 .topbar-mobile-search-bar {
@@ -387,7 +387,7 @@
         display: none;
     }
 
-    .topbar-mobile-search-btn {
+    .topbar-icon-btn.topbar-mobile-search-btn {
         display: flex;
     }
 

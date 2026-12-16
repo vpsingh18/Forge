@@ -16,10 +16,15 @@ export default function TrainerMessages() {
     const messagesEndRef = useRef(null)
 
     const trainerData = findCurrentTrainer(state.trainers, user)
-    const myClients = useMemo(
-        () => state.members.filter(m => m.trainerId === trainerData?.id),
-        [state.members, trainerData?.id]
-    )
+    // Most recent chat first (state.messages is oldest→newest); clients with no chat follow, PT first
+    const myClients = useMemo(() => {
+        const lastIdx = new Map()
+        state.messages.forEach((m, i) => { lastIdx.set(m.senderId, i); lastIdx.set(m.receiverId, i) })
+        const recency = c => Math.max(lastIdx.get(c.id) ?? -1, lastIdx.get(c.profileId) ?? -1)
+        return state.members
+            .filter(m => m.trainerId === trainerData?.id)
+            .sort((a, b) => (recency(b) - recency(a)) || ((b.membershipType === 'pt') - (a.membershipType === 'pt')))
+    }, [state.members, state.messages, trainerData?.id])
 
     const [searchParams] = useSearchParams()
     const [selectedId, setSelectedId] = useState(() => searchParams.get('clientId') || '')

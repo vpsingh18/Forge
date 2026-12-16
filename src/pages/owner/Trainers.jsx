@@ -148,11 +148,11 @@ export default function Trainers() {
             />
 
             {filteredTrainers.length > 0 ? (
-                <div className="grid-3">
+                <div className="card-grid">
                     {filteredTrainers.map(trainer => (
                         <Card variant="interactive" key={trainer.id} style={{ display: 'flex', flexDirection: 'column' }}>
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', marginBottom: 'var(--space-5)' }}>
-                                <Avatar name={trainer.name} size="lg" />
+                                <Avatar name={trainer.name} size="md" />
                                 <div style={{ flex: 1, minWidth: 0 }}>
                                     <h3 style={{ fontWeight: 700, marginBottom: 2 }}>{trainer.name}</h3>
                                     <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{trainer.specialization}</p>

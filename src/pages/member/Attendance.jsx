@@ -27,9 +27,8 @@ export default function Attendance() {
                 subtitle="Your gym check-in QR pass and attendance history"
             />
 
-            <div className="grid-2" style={{ alignItems: 'start' }}>
-                <Card style={{ textAlign: 'center', padding: 'var(--space-8)' }}>
-                    <h3 style={{ fontWeight: 700, marginBottom: 'var(--space-6)' }}>Your Check-in QR</h3>
+            <div className="grid-2">
+                <Card title="Your Check-in QR" style={{ textAlign: 'center' }}>
 
                     <div style={{ width: 192, height: 192, margin: '0 auto var(--space-6)', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                         <QRCode value={memberId} size={176} />
@@ -46,6 +45,7 @@ export default function Attendance() {
                 </Card>
 
                 <Card
+                    className="fill-height"
                     title="Recent Check-ins"
                     headerActions={<span className="tag tag-info">{myRecords.length} logged</span>}
                 >
@@ -56,7 +56,7 @@ export default function Attendance() {
                             description="No check-ins recorded yet. Show your QR code to a trainer at the desk."
                         />
                     ) : (
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
+                        <div className="scroll-area" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                             {myRecords.map((entry, i) => {
                                 const d = entry.date.split('-')[2]
                                 const dateObj = new Date(entry.date)
