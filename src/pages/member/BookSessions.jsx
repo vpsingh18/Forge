@@ -47,7 +47,7 @@ export default function BookSessions() {
                 <EmptyState
                     icon={<CalendarDays size={32} />}
                     title="No PT sessions yet"
-                    description={myTrainer ? `${myTrainer.name} will book your sessions. They'll show up here.` : 'Once a trainer is assigned to you, the sessions they book will show up here.'}
+                    description={memberData && memberData.membershipType !== 'pt' ? 'PT sessions are included with a PT membership. Contact your trainer or the gym to upgrade.' : myTrainer ? `${myTrainer.name} will book your sessions. They'll show up here.` : 'Once a trainer is assigned to you, the sessions they book will show up here.'}
                 />
             ) : (
                 <>
