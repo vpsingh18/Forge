@@ -32,6 +32,12 @@ export default function BookSessions() {
     }, [myBookings])
 
     const handleCancel = (id) => {
+        // Remember own cancellations so the TopBar bell doesn't alert the member about them
+        const key = `forge_self_cancelled_${user?.id || 'member'}`
+        try {
+            const prev = JSON.parse(localStorage.getItem(key))
+            localStorage.setItem(key, JSON.stringify([...(Array.isArray(prev) ? prev : []), id]))
+        } catch { /* ignore storage errors */ }
         dispatch({ type: 'CANCEL_SESSION', payload: id })
     }
 

@@ -325,3 +325,23 @@ Separate task requested after T8 (user: "keep T8 to showing '—' and build rati
 **Done** (`SessionBookingModal.jsx`): with no PT clients, step 1 of "Book a Session" shows "No PT clients assigned yet." instead of an empty list. Next stays disabled as before.
 
 **Verification**: lint (file) and build pass. Live as the trainer with the members list blanked in the test browser only (no data changed): message shown, no client rows, Next disabled. With the real data: no message, 2 PT clients listed. No page errors.
+
+## 17. Member QA — M1 to M5 (2026-12-16 – 2026-12-17, branch `member_enhancements`)
+
+**M1 — join a gym by code at sign-up: on hold (user decision).** Needs O1 (gym join code) and gym tenancy, both deferred in CLAUDE.md. In the current single-gym app the `handle_new_user` trigger already creates a member record for every member sign-up, so members who were not pre-added can already get in.
+
+**M2 — bookings visible to members with the same name: done.** `BookSessions.jsx` and the dashboard's "Next session" tile (`MemberDashboard.jsx`) now match sessions by `memberId` only (the name fallback is gone). Every booking saves `memberId` (the trainer must pick a client). Supabase RLS already limited members to their own sessions, so the leak was demo/local only. Verified live in demo mode with two members named "Arjun Mehta": each sees only their own session; with the old code restored, the other member's session showed. Sessions in the database with no `member_id` would no longer show for members (not checked).
+
+**M3 — double-booking: no change needed.** Members no longer book (T6). The trainer booking form already greys out taken slots and checks clashes with `findSessionClashes` (T2).
+
+**M4 — anyone can book PT sessions: mostly covered by T6; message added.** Only trainers book, only for their own PT clients; there is no fallback to the first trainer. Added: on PT Sessions, Regular members with no sessions see "PT sessions are included with a PT membership. Contact your trainer or the gym to upgrade." PT members see the old messages. Verified live for Regular/PT with and without a trainer.
+
+**M5 — no confirm/decline notification: reworked for the new flow.** Members no longer send requests, so the alerts are now for sessions booked or cancelled by someone else. The member's bell (`TopBar.jsx`) builds them from the member's own sessions dated today or later. There is no notification row, schema change or RLS change (the `notifications` table is broadcast-only and owner-insert only).
+- "Session booked": each upcoming session. "Session cancelled": each cancelled future session, except ones the member cancelled themselves (`BookSessions.jsx` saves those IDs in `forge_self_cancelled_<userId>`).
+- Clicking opens PT Sessions; read/cleared use the bell's existing per-device store.
+- Verified live in demo mode: trainer-booked and owner-cancelled alerts shown; member's own cancellation, a past session and another member's session not shown; unread dot clears on open and returns on a new booking.
+
+**Pending — known limits of M5, accepted for beta (user decision, not fixed):**
+- **Per-device state.** Read alerts and own cancellations are stored on each device, like chat alerts. On a second device the member sees each current alert once more, and a session they cancelled on another device shows as "cancelled". A proper fix needs a `cancelled_by` column on `sessions` (who cancelled) and/or a server-side read-state table plus RLS. Consider it for production.
+- **Alerts only for today onwards.** Intentional: alerts for past sessions drop off; the sessions stay on PT Sessions under History/Cancelled.
+- **No booking time on the alert.** The message carries the session date and time. To show when it was booked, map `sessions.created_at` (column exists) in the session mapper in `supabaseService.js`; no schema change.
