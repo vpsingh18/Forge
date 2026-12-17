@@ -97,6 +97,7 @@ function appReducer(state, action) {
             }
         }
 
+        case 'CLAIM_MEMBER': // payload { id, trainerId }; same state change, persisted via claim_member RPC
         case 'UPDATE_MEMBER': {
             const members = state.members.map(m =>
                 m.id === action.payload.id ? normalizeMemberStatus({ ...m, ...action.payload }) : m
@@ -435,6 +436,8 @@ function persistActionToDb(action, currentState, currentUser) {
                 action.payment && db.addPayment(action.payment, currentUser?.id),
                 action.renewal && db.addRenewal(action.renewal, currentUser?.id),
             ])
+        case 'CLAIM_MEMBER':
+            return db.claimMember(action.payload.id)
         case 'DELETE_MEMBER': {
             const target = currentState.members.find(m => m.id === action.payload)
             return db.deleteMember(target || { id: action.payload })

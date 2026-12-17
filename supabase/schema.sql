@@ -677,6 +677,104 @@ create policy "trainer_update_clients" on public.members
         and trainer_id in (select id from public.trainers where profile_id = auth.uid())
     );
 
+-- RLS cannot restrict columns, so plan/payment fields, trainer_id, email and profile_id on members are guarded here: only the owner
+-- (or server contexts with no auth.uid(), e.g. the sign-up trigger and service role) may set them.
+-- Exception: a trainer may set trainer_id from empty to themselves (via claim_member).
+create or replace function public.protect_member_plan_fields()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+    if auth.uid() is null or public.current_user_role() = 'owner' then
+        return new;
+    end if;
+
+    if tg_op = 'INSERT' then
+        -- Self-created member rows always start with no plan and nothing paid
+        new.membership_type := 'regular';
+        new.plan_id := null;
+        new.discount := 0;
+        new.status := 'active';
+        new.join_date := current_date;
+        new.expiry_date := null;
+        new.amount_paid := 0;
+        new.trainer_id := null;
+        return new;
+    end if;
+
+    if new.trainer_id is distinct from old.trainer_id
+        and not (
+            old.trainer_id is null
+            and public.current_user_role() = 'trainer'
+            and new.trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        ) then
+        raise exception 'Only the gym owner can change a member''s trainer'
+            using errcode = '42501';
+    end if;
+
+    -- Login identity: only a member linking an unlinked record to themselves (link_own_role_record) is allowed
+    if new.email is distinct from old.email
+        or (new.profile_id is distinct from old.profile_id
+            and not (
+                old.profile_id is null
+                and new.profile_id = auth.uid()
+                and public.current_user_role() = 'member'
+            )) then
+        raise exception 'Only the gym owner can change a member''s email or linked account'
+            using errcode = '42501';
+    end if;
+
+    if new.membership_type is distinct from old.membership_type
+        or new.plan_id is distinct from old.plan_id
+        or new.discount is distinct from old.discount
+        or new.status is distinct from old.status
+        or new.join_date is distinct from old.join_date
+        or new.expiry_date is distinct from old.expiry_date
+        or new.amount_paid is distinct from old.amount_paid then
+        raise exception 'Only the gym owner can change membership plan or payment details'
+            using errcode = '42501';
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists protect_member_plan_fields on public.members;
+create trigger protect_member_plan_fields
+    before insert or update on public.members
+    for each row execute function public.protect_member_plan_fields();
+
+-- Trainer assigns an unassigned member to themselves. Returns false if the member already has a trainer.
+create or replace function public.claim_member(p_member_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_trainer_id uuid;
+begin
+    if public.current_user_role() <> 'trainer' then
+        return false;
+    end if;
+
+    select id into v_trainer_id from public.trainers where profile_id = auth.uid();
+    if v_trainer_id is null then
+        return false;
+    end if;
+
+    update public.members
+    set trainer_id = v_trainer_id
+    where id = p_member_id and trainer_id is null;
+
+    return found;
+end;
+$$;
+
+revoke execute on function public.claim_member(uuid) from public, anon;
+grant execute on function public.claim_member(uuid) to authenticated;
+
 -- Programs: trainers can create/read/delete; authenticated members can read assigned programs
 drop policy if exists "trainer_all_programs" on public.programs;
 create policy "trainer_all_programs" on public.programs

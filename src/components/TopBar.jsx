@@ -74,7 +74,7 @@ export default function TopBar() {
     const { user, logout } = useAuth()
     const navigate = useNavigate()
     const location = useLocation()
-    const { state } = useApp()
+    const { state, dispatch } = useApp()
 
     const [profileOpenPath, setProfileOpenPath] = useState(null)
     const [notifOpenPath, setNotifOpenPath] = useState(null)
@@ -278,6 +278,22 @@ export default function TopBar() {
                 }
             })
 
+            // Other members by name/email: unassigned ones can be claimed, others only show their trainer
+            state.members.forEach(m => {
+                if (m.trainerId === trainerData?.id) return
+                if (!m.name?.toLowerCase().includes(q) && !m.email?.toLowerCase().includes(q)) return
+                const otherTrainer = m.trainerId && state.trainers.find(t => t.id === m.trainerId)
+                results.push({
+                    id: `member-${m.id}`,
+                    category: 'Members',
+                    title: m.name,
+                    subtitle: m.trainerId ? `Assigned to ${otherTrainer?.name || 'another trainer'}` : 'Unassigned',
+                    memberId: m.id,
+                    claimable: !m.trainerId && !!trainerData?.id,
+                    icon: Users,
+                })
+            })
+
             ;(state.programs || []).forEach(p => {
                 const hasExMatch = (p.days || []).some(d =>
                     d.label?.toLowerCase().includes(q) ||
@@ -347,7 +363,7 @@ export default function TopBar() {
     const showSearchDropdown = searchFocused || (mobileSearchOpen && searchQuery.trim().length > 0)
 
     const selectSearchResult = (item) => {
-        if (!item) return
+        if (!item?.path) return
         setSearchFocused(false)
         setMobileSearchOpen(false)
         setSearchQuery('')
@@ -440,8 +456,8 @@ export default function TopBar() {
                         const Icon = item.icon
                         const isActive = idx === activeResultIdx
                         return (
+                            <div key={item.id} className="topbar-search-row">
                             <button
-                                key={item.id}
                                 type="button"
                                 className={`topbar-search-item ${isActive ? 'active' : ''}`}
                                 onMouseEnter={() => setActiveResultIdx(idx)}
@@ -457,8 +473,21 @@ export default function TopBar() {
                                     <span className="topbar-search-item-title">{item.title}</span>
                                     <span className="topbar-search-item-sub">{item.category} · {item.subtitle}</span>
                                 </span>
-                                <ArrowRight size={13} className="topbar-search-item-arrow" />
+                                {item.path && <ArrowRight size={13} className="topbar-search-item-arrow" />}
                             </button>
+                            {item.claimable && (
+                                <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    onMouseDown={(e) => {
+                                        e.preventDefault()
+                                        dispatch({ type: 'CLAIM_MEMBER', payload: { id: item.memberId, trainerId: trainerData.id } })
+                                    }}
+                                >
+                                    Assign to me
+                                </button>
+                            )}
+                            </div>
                         )
                     })}
                 </div>

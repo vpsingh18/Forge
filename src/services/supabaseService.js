@@ -655,6 +655,14 @@ export const db = {
         if (error) console.error('Supabase updateMember error:', error.message)
     },
 
+    // Trainer assigns an unassigned member to themselves; the next sync corrects the UI if someone else got there first
+    async claimMember(memberId) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
+        const { data, error } = await supabase.rpc('claim_member', { p_member_id: memberId })
+        if (error) console.error('Supabase claimMember error:', error.message)
+        else if (!data) console.error('Supabase claimMember: member already has a trainer')
+    },
+
     async deleteMember(memberOrId) {
         const target = typeof memberOrId === 'string' ? { id: memberOrId } : (memberOrId || {})
         if (target.email) {
