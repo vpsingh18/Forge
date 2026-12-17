@@ -39,9 +39,11 @@ export default function Attendance() {
                     <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
                         ID: {memberId}
                     </p>
-                    <span className={`tag ${memberStatus === 'active' ? 'tag-success' : memberStatus === 'expiring' ? 'tag-warning' : 'tag-danger'}`}>
-                        {memberStatus === 'active' ? '✓ Active Member' : memberStatus === 'expiring' ? '⚠ Expiring Soon' : '✕ Membership Expired'}
-                    </span>
+                    {memberData?.expiryDate && (
+                        <span className={`tag ${memberStatus === 'active' ? 'tag-success' : memberStatus === 'expiring' ? 'tag-warning' : 'tag-danger'}`}>
+                            {memberStatus === 'active' ? '✓ Active Member' : memberStatus === 'expiring' ? '⚠ Expiring Soon' : '✕ Membership Expired'}
+                        </span>
+                    )}
                 </Card>
 
                 <Card
