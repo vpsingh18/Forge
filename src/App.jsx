@@ -17,6 +17,7 @@ import Settings from './pages/owner/Settings'
 import Schedule from './pages/owner/Schedule'
 import Notifications from './pages/owner/Notifications'
 import DataMigration from './pages/owner/DataMigration'
+import OwnerChallenges from './pages/owner/Challenges'
 
 // Trainer pages
 import TrainerDashboard from './pages/trainer/TrainerDashboard'
@@ -96,6 +97,7 @@ export default function App() {
       <Route path="/owner/analytics" element={<ProtectedRoute allowedRole="owner"><Analytics /></ProtectedRoute>} />
       <Route path="/owner/attendance" element={<ProtectedRoute allowedRole="owner"><AttendanceLog /></ProtectedRoute>} />
       <Route path="/owner/notifications" element={<ProtectedRoute allowedRole="owner"><Notifications /></ProtectedRoute>} />
+      <Route path="/owner/challenges" element={<ProtectedRoute allowedRole="owner"><OwnerChallenges /></ProtectedRoute>} />
       <Route path="/owner/migration" element={<ProtectedRoute allowedRole="owner"><DataMigration /></ProtectedRoute>} />
       <Route path="/owner/settings" element={<ProtectedRoute allowedRole="owner"><Settings /></ProtectedRoute>} />
       <Route path="/owner/profile" element={<ProtectedRoute allowedRole="owner"><UserProfile /></ProtectedRoute>} />

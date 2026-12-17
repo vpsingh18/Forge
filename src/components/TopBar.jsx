@@ -22,6 +22,7 @@ const ROLE_PAGES = {
         { label: 'Trainers Team', keywords: 'coaches staff certifications', path: '/owner/trainers', icon: Dumbbell },
         { label: 'PT Schedule', keywords: 'sessions bookings appointments', path: '/owner/schedule', icon: CalendarDays },
         { label: 'Push Notifications', keywords: 'broadcast announcements alerts', path: '/owner/notifications', icon: Bell },
+        { label: 'Gym Challenges', keywords: 'streak goals badges points rewards', path: '/owner/challenges', icon: Flame },
         { label: 'Data Migration', keywords: 'import csv json bulk upload', path: '/owner/migration', icon: Database },
         { label: 'System Settings', keywords: 'gym name currency theme tiers logo', path: '/owner/settings', icon: Settings },
         { label: 'My Profile', keywords: 'account admin details', path: '/owner/profile', icon: UserCircle },

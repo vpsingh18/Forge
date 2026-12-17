@@ -26,7 +26,7 @@ export default function Profile() {
     const form = draft ?? {
         name: memberData?.name || '',
         phone: memberData?.phone || '',
-        goal: memberData?.goal || 'Muscle Gain',
+        goal: memberData?.goal || 'General Fitness',
         weight: memberData?.weight || '',
         height: memberData?.height || '',
     }
@@ -75,8 +75,8 @@ export default function Profile() {
             />
 
             <ProfileBanner
-                name={memberData?.name || 'User'}
-                email={memberData?.email}
+                name={memberData?.name || user?.name || 'User'}
+                email={memberData?.email || user?.email}
                 badges={
                     <>
                         <span className="tag tag-info">{resolveMemberPlan(memberData, state.settings)?.name || memberData?.plan || 'Standard'}</span>
@@ -87,9 +87,9 @@ export default function Profile() {
                 }
                 rightMeta={
                     <>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: daysLeft >= 0 ? 'var(--success)' : 'var(--danger)', fontWeight: 700, fontSize: 'var(--text-sm)' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: !memberData?.expiryDate ? 'var(--text-muted)' : daysLeft >= 0 ? 'var(--success)' : 'var(--danger)', fontWeight: 700, fontSize: 'var(--text-sm)' }}>
                             <ShieldCheck size={16} />
-                            {daysLeft >= 0 ? `Active (${daysLeft}d left)` : 'Expired'}
+                            {!memberData?.expiryDate ? '—' : daysLeft >= 0 ? `Active (${daysLeft}d left)` : 'Expired'}
                         </div>
                         <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>
                             Valid until {memberData?.expiryDate ? formatDate(memberData.expiryDate) : '—'}

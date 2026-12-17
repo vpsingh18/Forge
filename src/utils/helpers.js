@@ -25,6 +25,55 @@ export function calculateCalories(exerciseName, weightKg, durationMinutes) {
     return Math.round(met * weightKg * (durationMinutes / 60))
 }
 
+export const DEFAULT_WEIGHT_KG = 75
+
+/**
+ * Body weight for calorie estimates: the member's own, else the 75 kg default (callers label it)
+ */
+export function calorieWeight(member) {
+    const kg = Number(member?.weight)
+    return kg > 0 ? { kg, isDefault: false } : { kg: DEFAULT_WEIGHT_KG, isDefault: true }
+}
+
+// Builder sets carry no tempo or rest, so these are fixed assumptions
+const SECONDS_PER_REP = 3
+const REST_SECONDS_PER_SET = 60
+
+/**
+ * Exercise time in minutes: Σ per set (reps × 3 s, or the set's seconds when time-based) + 60 s rest after each set
+ */
+export function estimateExerciseMinutes(sets, isTimeBased) {
+    const seconds = sets.reduce((total, set) => {
+        const work = isTimeBased
+            ? (Number(set.duration) || 30)
+            : (Number(set.reps) || 10) * SECONDS_PER_REP
+        return total + work + REST_SECONDS_PER_SET
+    }, 0)
+    return Math.max(1, Math.round(seconds / 60))
+}
+
+/**
+ * Replace each ticked exercise's estimated duration with the time since the previous tick.
+ * Kept only within 0.5×–2× the estimate (guards end-of-workout batch ticking and idle gaps);
+ * the first tick has no start point, so it keeps the estimate.
+ */
+export function withTickedDurations(exercises) {
+    const ticks = exercises
+        .filter(e => e.completed && e.completedAt)
+        .map(e => ({ id: e.id, at: new Date(e.completedAt).getTime() }))
+        .filter(t => !Number.isNaN(t.at))
+        .sort((a, b) => a.at - b.at)
+    const actual = {}
+    ticks.forEach((t, i) => {
+        if (i > 0) actual[t.id] = (t.at - ticks[i - 1].at) / 60000
+    })
+    return exercises.map(e => {
+        const estimate = e.duration || 10
+        const mins = actual[e.id]
+        return mins >= estimate * 0.5 && mins <= estimate * 2 ? { ...e, duration: mins } : e
+    })
+}
+
 /**
  * Calculate total calories burnt for a list of exercises
  */
@@ -319,15 +368,13 @@ export function programToMemberWorkouts(program, memberId, trainerId = null) {
         exercises: (day.exercises || []).map(ex => {
             const firstSet = ex.sets?.[0] || {}
             const setCount = ex.sets?.length || 1
-            const durationMins = ex.isTimeBased
-                ? Math.max(1, Math.round(((Number(firstSet.duration) || 30) * setCount) / 60))
-                : Math.max(5, setCount * 3)
+            const durationMins = estimateExerciseMinutes(ex.sets?.length ? ex.sets : [{}], ex.isTimeBased)
             return {
                 id: ex.id || generateUuid(),
                 name: ex.name,
                 sets: setCount,
                 reps: ex.isTimeBased ? `${firstSet.duration ?? 30}s` : (firstSet.reps ?? 10),
-                rest: '60s',
+                rest: `${REST_SECONDS_PER_SET}s`,
                 weight: ex.showWeight && firstSet.weight ? `${firstSet.weight}kg` : 'BW',
                 duration: durationMins,
                 completed: false,
@@ -567,4 +614,32 @@ export function downloadRevenueCsv(paymentHistory, exportRange = 'Monthly', expo
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
+}
+
+export const CHALLENGE_METRICS = {
+    checkins: { label: 'Gym check-ins', unit: 'check-ins' },
+    workouts: { label: 'Workouts completed', unit: 'workouts' },
+    kcal: { label: 'Calories burned', unit: 'kcal' },
+}
+
+/**
+ * A member's progress on a challenge, counted only between its start and end dates (inclusive, local days).
+ * Check-ins count distinct days; workouts and kcal come from workout_logs.
+ */
+export function getChallengeProgress(challenge, memberId, clientAttendance = [], workoutLogs = []) {
+    const inWindow = (day) => Boolean(day) && day >= challenge.startDate && day <= challenge.endDate
+    if (challenge.metric === 'checkins') {
+        return new Set(clientAttendance.filter(a => a.memberId === memberId && inWindow(a.date)).map(a => a.date)).size
+    }
+    const logs = workoutLogs.filter(l => l.memberId === memberId && inWindow(l.logDate))
+    return challenge.metric === 'kcal' ? logs.reduce((sum, l) => sum + (l.kcal || 0), 0) : logs.length
+}
+
+if (import.meta.env?.DEV) {
+    const ch = { metric: 'checkins', startDate: '2026-01-01', endDate: '2026-01-31' }
+    const att = [{ memberId: 'm', date: '2026-01-05' }, { memberId: 'm', date: '2026-01-05' }, { memberId: 'm', date: '2026-02-01' }, { memberId: 'x', date: '2026-01-06' }]
+    const logs = [{ memberId: 'm', kcal: 100, logDate: '2026-01-10' }, { memberId: 'm', kcal: 50, logDate: '2025-12-31' }]
+    console.assert(getChallengeProgress(ch, 'm', att, logs) === 1, 'challenge check-ins: distinct in-window days')
+    console.assert(getChallengeProgress({ ...ch, metric: 'kcal' }, 'm', att, logs) === 100, 'challenge kcal: in-window sum')
+    console.assert(getChallengeProgress({ ...ch, metric: 'workouts' }, 'm', att, logs) === 1, 'challenge workouts: in-window count')
 }

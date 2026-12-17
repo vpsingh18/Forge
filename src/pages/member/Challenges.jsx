@@ -1,106 +1,67 @@
-import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { Trophy, CheckCircle2, Users, Zap } from 'lucide-react'
-import { findCurrentMember } from '../../utils/helpers'
+import { findCurrentMember, generateUuid, getChallengeProgress, CHALLENGE_METRICS } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card } from '../../components/ui'
+import { PageHeader, Card, EmptyState } from '../../components/ui'
 import ProgressRing from '../../components/ProgressRing'
 
-const INITIAL_CHALLENGES = [
-    {
-        id: 'ch-1',
-        title: 'Iron Week Streak',
-        description: 'Log at least 5 workouts in a single 7-day stretch.',
-        rewardPoints: 250,
-        badge: '⚡ Iron Week',
-        target: 5,
-        unit: 'workouts',
-        participants: 0,
-        endsIn: '4 days left',
-        joined: false,
-    },
-    {
-        id: 'ch-2',
-        title: '10,000 kcal Burn',
-        description: 'Burn a combined 10,000 kcal across your logged workouts this month.',
-        rewardPoints: 500,
-        badge: '🔥 Calorie Crusher',
-        target: 10000,
-        unit: 'kcal',
-        participants: 0,
-        endsIn: '12 days left',
-        joined: false,
-    },
-    {
-        id: 'ch-3',
-        title: '30-Day Consistency',
-        description: 'Check in at the gym 20 times this month to unlock Forge Master.',
-        rewardPoints: 800,
-        badge: '💪 Forge Master',
-        target: 20,
-        unit: 'check-ins',
-        participants: 0,
-        endsIn: '18 days left',
-        joined: false,
-    },
-]
+const daysBetween = (from, to) => Math.round((new Date(to) - new Date(from)) / 86400000)
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+function timeLabel(ch, today) {
+    if (today < ch.startDate) return `Starts in ${plural(daysBetween(today, ch.startDate), 'day')}`
+    if (today > ch.endDate) return 'Ended'
+    const left = daysBetween(today, ch.endDate)
+    return left === 0 ? 'Last day' : `${plural(left, 'day')} left`
+}
 
 export default function Challenges() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
     const memberData = findCurrentMember(state.members, user)
-    const storageKey = `forge_challenges_joined_${memberData?.id || user?.id || 'guest'}`
+    const today = new Date().toLocaleDateString('en-CA') // local YYYY-MM-DD
 
-    const [challenges, setChallenges] = useState(() => {
-        let joinedMap = {}
-        try {
-            const raw = localStorage.getItem(storageKey)
-            joinedMap = raw ? JSON.parse(raw) : {}
-        } catch {
-            joinedMap = {}
-        }
-        return INITIAL_CHALLENGES.map(ch => ({
+    const participations = state.challengeParticipants.filter(p => p.memberId === memberData?.id)
+    const findParticipation = (challengeId) => participations.find(p => p.challengeId === challengeId)
+
+    // Ended challenges stay visible only if the member took part
+    const challenges = state.challenges
+        .filter(ch => ch.endDate >= today || findParticipation(ch.id))
+        .map(ch => ({
             ...ch,
-            joined: Boolean(joinedMap[ch.id]),
-            participants: joinedMap[ch.id] ? ch.participants + 1 : ch.participants,
+            unit: CHALLENGE_METRICS[ch.metric]?.unit || '',
+            participation: findParticipation(ch.id),
+            participants: state.challengeParticipants.filter(p => p.challengeId === ch.id).length,
+            endsIn: timeLabel(ch, today),
+            ended: today > ch.endDate,
         }))
-    })
 
-    const getProgress = (ch) => {
-        if (ch.id === 'ch-1') return Math.min(memberData?.streak || 0, ch.target)
-        if (ch.id === 'ch-2') return Math.min((memberData?.totalWorkouts || 0) * 320, ch.target)
-        return Math.min(memberData?.totalWorkouts || 0, ch.target)
-    }
+    const getProgress = (ch) => memberData
+        ? Math.min(getChallengeProgress(ch, memberData.id, state.clientAttendance, state.workoutLogs), ch.target)
+        : 0
 
-    const handleToggleJoin = (id) => {
-        setChallenges(prev => {
-            const nextList = prev.map(ch => {
-                if (ch.id !== id) return ch
-                const nextJoined = !ch.joined
-                if (nextJoined && memberData) {
-                    dispatch({
-                        type: 'UPDATE_MEMBER',
-                        payload: { id: memberData.id, points: (memberData.points || 0) + 25 }
-                    })
-                }
-                return {
-                    ...ch,
-                    joined: nextJoined,
-                    participants: Math.max(0, ch.participants + (nextJoined ? 1 : -1))
-                }
-            })
-            try {
-                const map = Object.fromEntries(nextList.filter(c => c.joined).map(c => [c.id, true]))
-                localStorage.setItem(storageKey, JSON.stringify(map))
-            } catch {
-                // ignore storage errors
-            }
-            return nextList
+    const handleJoin = (ch) => {
+        if (!memberData) return
+        dispatch({
+            type: 'JOIN_CHALLENGE',
+            payload: { id: generateUuid(), challengeId: ch.id, memberId: memberData.id, joinedAt: new Date().toISOString(), completedAt: null },
         })
     }
 
-    const joinedCount = challenges.filter(c => c.joined).length
+    const handleLeave = (ch) => {
+        if (!memberData) return
+        dispatch({ type: 'LEAVE_CHALLENGE', payload: { challengeId: ch.id, memberId: memberData.id } })
+    }
+
+    // Reward is paid once: completedAt is set together with the points
+    const handleClaim = (ch) => {
+        if (!memberData || ch.participation?.completedAt) return
+        dispatch({ type: 'COMPLETE_CHALLENGE', payload: { challengeId: ch.id, memberId: memberData.id, completedAt: new Date().toISOString() } })
+        dispatch({ type: 'UPDATE_MEMBER', payload: { id: memberData.id, points: (memberData.points || 0) + ch.rewardPoints } })
+    }
+
+    const joinedCount = challenges.filter(c => c.participation && !c.participation.completedAt && !c.ended).length
 
     return (
         <PageContainer>
@@ -113,23 +74,28 @@ export default function Challenges() {
                 }
             />
 
+            {challenges.length === 0 && (
+                <EmptyState title="No challenges right now" description="Your gym hasn't started any challenges yet. Check back soon." />
+            )}
+
             <div className="card-grid">
                 {challenges.map(ch => {
                     const current = getProgress(ch)
                     const pct = Math.min(100, Math.round((current / ch.target) * 100))
                     const completed = current >= ch.target
+                    const joined = Boolean(ch.participation)
 
                     return (
                         <Card
                             key={ch.id}
                             accentPosition="top"
-                            accentColor={ch.joined ? 'var(--accent)' : 'transparent'}
+                            accentColor={joined ? 'var(--accent)' : 'transparent'}
                             style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}
                         >
                             {/* What: badge, time left, title, description */}
                             <div>
                                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-3)' }}>
-                                    <span className="tag tag-info">{ch.badge}</span>
+                                    {ch.badge ? <span className="tag tag-info">{ch.badge}</span> : <span />}
                                     <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{ch.endsIn}</span>
                                 </div>
                                 <h3 style={{ fontWeight: 700, fontSize: 'var(--text-lg)', marginBottom: 'var(--space-2)' }}>{ch.title}</h3>
@@ -169,17 +135,26 @@ export default function Challenges() {
 
                             {/* Action pinned to the bottom so it lines up across cards */}
                             <div style={{ marginTop: 'auto' }}>
-                                {completed ? (
+                                {ch.participation?.completedAt ? (
                                     <span className="tag tag-success" style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 4, padding: 'var(--space-2)' }}>
                                         <CheckCircle2 size={13} /> Completed
                                     </span>
+                                ) : joined && completed ? (
+                                    <button className="btn btn-sm btn-primary" style={{ width: '100%' }} onClick={() => handleClaim(ch)}>
+                                        <Trophy size={13} /> Claim +{ch.rewardPoints} pts
+                                    </button>
+                                ) : joined ? (
+                                    <button className="btn btn-sm btn-secondary" style={{ width: '100%' }} onClick={() => handleLeave(ch)} title="Leave challenge">
+                                        Joined ✓
+                                    </button>
                                 ) : (
                                     <button
-                                        className={`btn btn-sm ${ch.joined ? 'btn-secondary' : 'btn-primary'}`}
+                                        className="btn btn-sm btn-primary"
                                         style={{ width: '100%' }}
-                                        onClick={() => handleToggleJoin(ch.id)}
+                                        onClick={() => handleJoin(ch)}
+                                        disabled={ch.ended || !memberData}
                                     >
-                                        {ch.joined ? 'Joined ✓' : <><Zap size={13} /> Join (+25 pts)</>}
+                                        {ch.ended ? 'Ended' : <><Zap size={13} /> Join</>}
                                     </button>
                                 )}
                             </div>

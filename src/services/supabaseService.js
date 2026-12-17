@@ -131,7 +131,7 @@ export function fromDbMember(row) {
         phone: row.phone || '',
         age: row.age ?? 25,
         dob: row.dob || '',
-        weight: Number(row.weight ?? 70),
+        weight: row.weight != null ? Number(row.weight) : null,
         height: Number(row.height ?? 170),
         bmi: row.bmi != null ? Number(row.bmi) : undefined,
         bodyFat: row.body_fat != null ? Number(row.body_fat) : undefined,
@@ -400,6 +400,9 @@ export async function fetchAllData() {
         ratingAvgRes,
         ratingsRes,
         renewalsRes,
+        challengesRes,
+        participantsRes,
+        workoutLogsRes,
     ] = await Promise.all([
         supabase.from('members').select('*').order('created_at', { ascending: true }),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
@@ -419,6 +422,9 @@ export async function fetchAllData() {
         supabase.rpc('get_trainer_ratings').then(r => r, () => ({ data: null })),
         supabase.from('trainer_ratings').select('*').order('updated_at', { ascending: false }),
         supabase.from('membership_renewals').select('*').order('renewed_at', { ascending: false }),
+        supabase.from('challenges').select('*').order('start_date', { ascending: false }),
+        supabase.from('challenge_participants').select('*'),
+        supabase.from('workout_logs').select('*').order('completed_at', { ascending: false }),
     ])
 
     const members = (membersRes.data || []).map(fromDbMember)
@@ -509,6 +515,45 @@ export async function fetchAllData() {
         // Owner gets every rating, a member only their own, a trainer none (RLS)
         trainerRatings: (ratingsRes.data || []).map(fromDbTrainerRating),
         renewals: (renewalsRes.data || []).map(fromDbRenewal),
+        challenges: (challengesRes.data || []).map(fromDbChallenge),
+        challengeParticipants: (participantsRes.data || []).map(fromDbChallengeParticipant),
+        // Owner gets every log, a member only their own (RLS)
+        workoutLogs: (workoutLogsRes.data || []).map(fromDbWorkoutLog),
+    }
+}
+
+export function fromDbChallenge(row) {
+    return {
+        id: row.id,
+        title: row.title,
+        description: row.description || '',
+        metric: row.metric,
+        target: row.target,
+        rewardPoints: row.reward_points ?? 0,
+        badge: row.badge || '',
+        startDate: row.start_date,
+        endDate: row.end_date,
+    }
+}
+
+export function fromDbChallengeParticipant(row) {
+    return {
+        id: row.id,
+        challengeId: row.challenge_id,
+        memberId: row.member_id,
+        joinedAt: row.joined_at,
+        completedAt: row.completed_at || null,
+    }
+}
+
+export function fromDbWorkoutLog(row) {
+    return {
+        id: row.id,
+        memberId: row.member_id,
+        workoutId: row.workout_id,
+        kcal: row.kcal ?? 0,
+        logDate: row.log_date,
+        completedAt: row.completed_at,
     }
 }
 
@@ -533,7 +578,7 @@ export function subscribeToRealtimeChanges(onChange) {
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
-        'membership_renewals',
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs',
     ]
 
     let channel = supabase.channel('forge-realtime-sync')
@@ -860,6 +905,72 @@ export const db = {
             created_by: isUuid(createdBy) ? createdBy : null,
         })
         if (error) console.error('Supabase addPayment error:', error.message)
+    },
+
+    // Add or edit: every field is sent, so the patch always matches the form
+    async saveChallenge(challenge, createdBy) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(challenge.id)) return
+        const { error } = await supabase.from('challenges').upsert({
+            id: challenge.id,
+            title: challenge.title,
+            description: challenge.description || null,
+            metric: challenge.metric,
+            target: challenge.target,
+            reward_points: challenge.rewardPoints,
+            badge: challenge.badge || null,
+            start_date: challenge.startDate,
+            end_date: challenge.endDate,
+            ...(isUuid(createdBy) ? { created_by: createdBy } : {}),
+        })
+        if (error) console.error('Supabase saveChallenge error:', error.message)
+    },
+
+    async deleteChallenge(id) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(id)) return
+        const { error } = await supabase.from('challenges').delete().eq('id', id)
+        if (error) console.error('Supabase deleteChallenge error:', error.message)
+    },
+
+    async joinChallenge({ id, challengeId, memberId, joinedAt }) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(challengeId) || !isUuid(memberId)) return
+        const { error } = await supabase.from('challenge_participants').insert({
+            ...(isUuid(id) ? { id } : {}),
+            challenge_id: challengeId,
+            member_id: memberId,
+            joined_at: joinedAt,
+        })
+        if (error) console.error('Supabase joinChallenge error:', error.message)
+    },
+
+    async leaveChallenge({ challengeId, memberId }) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(challengeId) || !isUuid(memberId)) return
+        const { error } = await supabase.from('challenge_participants').delete()
+            .eq('challenge_id', challengeId).eq('member_id', memberId)
+        if (error) console.error('Supabase leaveChallenge error:', error.message)
+    },
+
+    async completeChallenge({ challengeId, memberId, completedAt }) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(challengeId) || !isUuid(memberId)) return
+        const { error } = await supabase.from('challenge_participants').update({ completed_at: completedAt })
+            .eq('challenge_id', challengeId).eq('member_id', memberId)
+        if (error) console.error('Supabase completeChallenge error:', error.message)
+    },
+
+    // Resolves true only if the row was saved; the unique (member, workout, local day) index
+    // rejects a second completion of the same workout on the same day
+    async addWorkoutLog(log) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(log.memberId)) return false
+        const { error } = await supabase.from('workout_logs').insert({
+            ...(isUuid(log.id) ? { id: log.id } : {}),
+            member_id: log.memberId,
+            workout_id: isUuid(log.workoutId) ? log.workoutId : null,
+            kcal: log.kcal,
+            log_date: log.logDate,
+            completed_at: log.completedAt,
+        })
+        if (error?.code === '23505') return false
+        if (error) console.error('Supabase addWorkoutLog error:', error.message)
+        return !error
     },
 
     async addRenewal(renewal, createdBy) {
