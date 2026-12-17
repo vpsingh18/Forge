@@ -2,7 +2,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { findCurrentMember } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, Avatar } from '../../components/ui'
+import { PageHeader, Card, Avatar, EmptyState } from '../../components/ui'
 
 export default function Leaderboard() {
     const { state } = useApp()
@@ -54,6 +54,9 @@ export default function Leaderboard() {
                 })}
             </div>
 
+            {ranked.length === 0 ? (
+                <EmptyState title="No rankings yet" description="Members will appear here once they start earning points." />
+            ) : (
             <Card>
                 {ranked.map((m) => {
                     const isCurrentUser = m.id === memberData?.id || m.profileId === user?.id || m.id === (user?.id || 'member-1')
@@ -78,6 +81,7 @@ export default function Leaderboard() {
                     )
                 })}
             </Card>
+            )}
         </PageContainer>
     )
 }
