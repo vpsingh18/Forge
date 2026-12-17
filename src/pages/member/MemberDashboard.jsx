@@ -37,7 +37,7 @@ function greetingFor(hour) {
 }
 
 const RATE_LATER_KEY = 'forge-rate-later'
-const WEEKLY_VISIT_TARGET = 4
+const WEEKLY_VISIT_TARGET = 6
 
 // Longest run of consecutive YYYY-MM-DD dates
 function longestRun(dates) {
@@ -107,6 +107,15 @@ export default function MemberDashboard() {
     const myVisitDates = (state.clientAttendance || []).filter(r => r.memberId === memberData?.id && r.date).map(r => r.date)
     const weekVisits = new Set(myVisitDates.filter(d => d >= weekStart && d <= today)).size
     const bestStreak = Math.max(longestRun(myVisitDates), memberStreak)
+
+    // kcal from completed workouts (saved per workout log): this week (Mon–today) vs all of last week
+    const lastWeekStartDate = new Date(`${weekStart}T00:00:00`)
+    lastWeekStartDate.setDate(lastWeekStartDate.getDate() - 7)
+    const lastWeekStart = lastWeekStartDate.toLocaleDateString('en-CA')
+    const myWorkoutLogs = (state.workoutLogs || []).filter(l => l.memberId === memberData?.id && l.logDate)
+    const sumKcal = logs => logs.reduce((sum, l) => sum + (Number(l.kcal) || 0), 0)
+    const kcalThisWeek = sumKcal(myWorkoutLogs.filter(l => l.logDate >= weekStart && l.logDate <= today))
+    const kcalLastWeek = sumKcal(myWorkoutLogs.filter(l => l.logDate >= lastWeekStart && l.logDate < weekStart))
 
     // Goal progress: weight change from the first to the latest progress log, judged against the member's goal
     const myLogs = state.progressLogs.find(e => e.memberId === memberData?.id)?.logs ?? []
@@ -195,18 +204,18 @@ export default function MemberDashboard() {
                 <StatCard
                     label="This Week"
                     value={`${weekVisits}/${WEEKLY_VISIT_TARGET}`}
-                    trend={weekVisits >= WEEKLY_VISIT_TARGET ? 'Weekly goal reached' : `${WEEKLY_VISIT_TARGET - weekVisits} more to go`}
+                    trend={`🔥 ${memberStreak}-day streak · Best: ${bestStreak}`}
                     trendDirection="none"
-                    trendVariant="success"
+                    trendVariant="warning"
                     sub="Gym visits this week"
                 />
                 <StatCard
-                    label="Streak"
-                    value={`🔥 ${memberStreak} day${memberStreak === 1 ? '' : 's'}`}
-                    trend={`Best: ${bestStreak}`}
+                    label="Burned This Week"
+                    value={`${kcalThisWeek.toLocaleString()} kcal`}
+                    trend={`Last week: ${kcalLastWeek.toLocaleString()} kcal`}
                     trendDirection="none"
-                    trendVariant="warning"
-                    sub={memberStreak && memberStreak >= bestStreak ? "You're at your best" : 'Keep showing up'}
+                    trendVariant={kcalLastWeek && kcalThisWeek >= kcalLastWeek ? 'success' : 'info'}
+                    sub="Estimated from completed workouts"
                 />
                 <StatCard
                     label="Goal Progress"

@@ -131,7 +131,7 @@ export function fromDbMember(row) {
         phone: row.phone || '',
         age: row.age ?? 25,
         dob: row.dob || '',
-        weight: Number(row.weight ?? 70),
+        weight: row.weight != null ? Number(row.weight) : null,
         height: Number(row.height ?? 170),
         bmi: row.bmi != null ? Number(row.bmi) : undefined,
         bodyFat: row.body_fat != null ? Number(row.body_fat) : undefined,

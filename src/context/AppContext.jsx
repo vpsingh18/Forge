@@ -280,7 +280,7 @@ function appReducer(state, action) {
                             ...w,
                             exercises: w.exercises.map(e =>
                                 e.id === action.payload.exerciseId
-                                    ? { ...e, completed: !e.completed }
+                                    ? { ...e, completed: !e.completed, completedAt: e.completed ? null : action.payload.completedAt ?? null }
                                     : e
                             ),
                         }
@@ -504,7 +504,9 @@ function persistActionToDb(action, currentState, currentUser) {
             const workout = currentState.workouts.find(w => w.id === action.payload.workoutId)
             if (!workout) return Promise.resolve()
             const updated = workout.exercises.map(e =>
-                e.id === action.payload.exerciseId ? { ...e, completed: !e.completed } : e
+                e.id === action.payload.exerciseId
+                    ? { ...e, completed: !e.completed, completedAt: e.completed ? null : action.payload.completedAt ?? null }
+                    : e
             )
             return db.updateWorkoutExercises(workout.id, updated)
         }

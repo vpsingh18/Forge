@@ -1,6 +1,6 @@
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { calculateCalories, calculateTotalCalories, findCurrentMember } from '../../utils/helpers'
+import { calculateCalories, calculateTotalCalories, calorieWeight, findCurrentMember, withTickedDurations } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState } from '../../components/ui'
 
@@ -8,16 +8,20 @@ export default function CaloriesBurnt() {
     const { state } = useApp()
     const { user } = useAuth()
     const memberData = findCurrentMember(state.members, user)
-    const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
+    // Ticked exercises use real minutes between ticks, so totals move as the member logs (Realtime keeps state current)
+    const workouts = state.workouts
+        .filter(w => w.memberId === memberData?.id)
+        .map(w => ({ ...w, exercises: withTickedDurations(w.exercises || []) }))
+    const weight = calorieWeight(memberData)
 
-    const totalCalories = workouts.reduce((sum, w) => sum + calculateTotalCalories(w.exercises, memberData?.weight || 75), 0)
+    const totalCalories = workouts.reduce((sum, w) => sum + calculateTotalCalories(w.exercises, weight.kg), 0)
 
     return (
         <PageContainer>
             <PageHeader
                 title="Calories"
                 accentTitle="Burnt"
-                subtitle={`Estimated using MET formula · Based on ${memberData?.weight || 75}kg body weight`}
+                subtitle={`Estimated using MET formula · ${weight.isDefault ? `Based on ${weight.kg}kg default weight (add your weight in Profile)` : `Based on your ${weight.kg}kg body weight`}`}
             />
 
             <Card style={{ textAlign: 'center', padding: 'var(--space-10)' }}>
@@ -34,7 +38,7 @@ export default function CaloriesBurnt() {
                 <EmptyState title="No workouts logged yet" description="Assigned workouts will appear here with estimated calorie expenditure." />
             ) : (
                 workouts.map(workout => {
-                    const planTotal = calculateTotalCalories(workout.exercises, memberData?.weight || 75)
+                    const planTotal = calculateTotalCalories(workout.exercises, weight.kg)
                     return (
                         <Card
                             key={workout.id}
@@ -49,7 +53,7 @@ export default function CaloriesBurnt() {
                         >
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                                 {workout.exercises.map(ex => {
-                                    const cals = calculateCalories(ex.name, memberData?.weight || 75, ex.duration || 10)
+                                    const cals = calculateCalories(ex.name, weight.kg, ex.duration || 10)
                                     const pct = planTotal > 0 ? Math.round((cals / planTotal) * 100) : 0
                                     return (
                                         <div key={ex.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>

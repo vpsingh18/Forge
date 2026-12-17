@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { calculateCalories, calculateTotalCalories, findCurrentMember, generateUuid } from '../../utils/helpers'
+import { calculateCalories, calculateTotalCalories, calorieWeight, findCurrentMember, generateUuid, withTickedDurations } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState } from '../../components/ui'
 
@@ -14,6 +14,7 @@ export default function WorkoutLog() {
 
     const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
+    const weight = calorieWeight(memberData)
     const q = search.trim().toLowerCase()
     const filteredWorkouts = q
         ? workouts.filter(w =>
@@ -27,7 +28,8 @@ export default function WorkoutLog() {
         const workout = workouts.find(w => w.id === workoutId)
         const target = workout?.exercises.find(e => e.id === exerciseId)
         const wasDone = workout ? workout.exercises.every(e => e.completed) : false
-        dispatch({ type: 'TOGGLE_WORKOUT_EXERCISE', payload: { workoutId, exerciseId } })
+        const completedAt = new Date().toISOString()
+        dispatch({ type: 'TOGGLE_WORKOUT_EXERCISE', payload: { workoutId, exerciseId, completedAt } })
 
         if (workout && target && !target.completed && !wasDone && memberData) {
             const nowDone = workout.exercises.every(e => e.id === exerciseId ? true : e.completed)
@@ -45,7 +47,10 @@ export default function WorkoutLog() {
                         id: generateUuid(),
                         memberId: memberData.id,
                         workoutId,
-                        kcal: calculateTotalCalories(workout.exercises, memberData.weight || 75),
+                        // Real minutes between ticks where believable, estimates otherwise
+                        kcal: calculateTotalCalories(withTickedDurations(workout.exercises.map(e =>
+                            e.id === exerciseId ? { ...e, completed: true, completedAt } : e
+                        )), weight.kg),
                         logDate: today,
                         completedAt: new Date().toISOString(),
                     },
@@ -65,7 +70,7 @@ export default function WorkoutLog() {
             <PageHeader
                 title="Workout"
                 accentTitle="Log"
-                subtitle="Track your exercises and mark them complete"
+                subtitle={`Track your exercises and mark them complete${weight.isDefault ? ` · kcal based on ${weight.kg}kg default weight (add your weight in Profile)` : ""}`}
                 actions={workouts.length > 0 ? (
                     <input
                         className="input input-sm"
@@ -104,8 +109,8 @@ export default function WorkoutLog() {
                                 </div>
 
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                                    {workout.exercises.map(ex => {
-                                        const cals = calculateCalories(ex.name, memberData?.weight || 75, ex.duration || 10)
+                                    {withTickedDurations(workout.exercises).map(ex => {
+                                        const cals = calculateCalories(ex.name, weight.kg, ex.duration || 10)
                                         return (
                                             <div
                                                 key={ex.id}
