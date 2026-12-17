@@ -26,6 +26,9 @@ const initialState = {
     payments: [],
     trainerRatings: [],
     renewals: [],
+    challenges: [],
+    challengeParticipants: [],
+    workoutLogs: [],
 }
 
 // Member rates their trainer: replace their earlier rating and update that trainer's average and count
@@ -350,6 +353,56 @@ function appReducer(state, action) {
             }
         }
 
+        // ── Challenges ───────────────────────────
+        // payload: full challenge; adds or replaces by id
+        case 'SAVE_CHALLENGE': {
+            const exists = state.challenges.some(c => c.id === action.payload.id)
+            return {
+                ...state,
+                challenges: exists
+                    ? state.challenges.map(c => c.id === action.payload.id ? action.payload : c)
+                    : [action.payload, ...state.challenges],
+            }
+        }
+
+        case 'DELETE_CHALLENGE':
+            return {
+                ...state,
+                challenges: state.challenges.filter(c => c.id !== action.payload),
+                challengeParticipants: state.challengeParticipants.filter(p => p.challengeId !== action.payload),
+            }
+
+        case 'JOIN_CHALLENGE':
+            return { ...state, challengeParticipants: [...state.challengeParticipants, action.payload] }
+
+        case 'LEAVE_CHALLENGE':
+            return {
+                ...state,
+                challengeParticipants: state.challengeParticipants.filter(p =>
+                    !(p.challengeId === action.payload.challengeId && p.memberId === action.payload.memberId)
+                ),
+            }
+
+        case 'COMPLETE_CHALLENGE':
+            return {
+                ...state,
+                challengeParticipants: state.challengeParticipants.map(p =>
+                    p.challengeId === action.payload.challengeId && p.memberId === action.payload.memberId
+                        ? { ...p, completedAt: action.payload.completedAt }
+                        : p
+                ),
+            }
+
+        // payload: log; memberPatch: the completion's counters/points for that member
+        case 'ADD_WORKOUT_LOG':
+            return {
+                ...state,
+                workoutLogs: [action.payload, ...state.workoutLogs],
+                members: action.memberPatch
+                    ? state.members.map(m => m.id === action.memberPatch.id ? normalizeMemberStatus({ ...m, ...action.memberPatch }) : m)
+                    : state.members,
+            }
+
         case 'BULK_UPDATE_MEMBERSHIPS': {
             const updatesById = new Map(action.payload.records.map(r => [r.id, r]))
             return {
@@ -461,6 +514,20 @@ function persistActionToDb(action, currentState, currentUser) {
             return db.addMessage(action.payload)
         case 'SAVE_SETTINGS':
             return db.saveGymSettings(action.payload, currentUser?.id)
+        case 'SAVE_CHALLENGE':
+            return db.saveChallenge(action.payload, currentUser?.id)
+        case 'DELETE_CHALLENGE':
+            return db.deleteChallenge(action.payload)
+        case 'JOIN_CHALLENGE':
+            return db.joinChallenge(action.payload)
+        case 'LEAVE_CHALLENGE':
+            return db.leaveChallenge(action.payload)
+        case 'COMPLETE_CHALLENGE':
+            return db.completeChallenge(action.payload)
+        case 'ADD_WORKOUT_LOG':
+            // Counters/points are saved only if the database accepted the log; otherwise the
+            // follow-up sync replaces the optimistic values with the stored ones
+            return db.addWorkoutLog(action.payload).then(saved => saved && action.memberPatch && db.updateMember(action.memberPatch))
         default:
             return null
     }

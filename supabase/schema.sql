@@ -490,6 +490,50 @@ as $$
 $$;
 grant execute on function public.get_trainer_ratings() to authenticated;
 
+-- Owner-created challenges. Progress is computed in the app from client_attendance / workout_logs
+-- dated between start_date and end_date (inclusive).
+create table if not exists public.challenges (
+    id uuid primary key default gen_random_uuid(),
+    title text not null,
+    description text,
+    metric text not null check (metric in ('checkins', 'workouts', 'kcal')),
+    target integer not null check (target > 0),
+    reward_points integer not null default 0 check (reward_points >= 0),
+    badge text,
+    start_date date not null,
+    end_date date not null,
+    created_by uuid references public.profiles(id) on delete set null,
+    created_at timestamptz not null default now(),
+    check (end_date >= start_date)
+);
+grant select, insert, update, delete on public.challenges to authenticated;
+
+-- One row per member per joined challenge; completed_at is set once, when the reward is claimed
+create table if not exists public.challenge_participants (
+    id uuid primary key default gen_random_uuid(),
+    challenge_id uuid not null references public.challenges(id) on delete cascade,
+    member_id uuid not null references public.members(id) on delete cascade,
+    joined_at timestamptz not null default now(),
+    completed_at timestamptz,
+    unique (challenge_id, member_id)
+);
+create index if not exists idx_challenge_participants_member on public.challenge_participants(member_id);
+grant select, insert, update, delete on public.challenge_participants to authenticated;
+
+-- One row per workout a member marks complete; kcal from the MET formula at completion time.
+-- log_date is the member's local calendar day (sent by the app), so a workout counts once per local day.
+create table if not exists public.workout_logs (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid not null references public.members(id) on delete cascade,
+    workout_id uuid references public.workouts(id) on delete set null,
+    kcal integer not null default 0 check (kcal >= 0),
+    log_date date not null,
+    completed_at timestamptz not null default now()
+);
+create index if not exists idx_workout_logs_member on public.workout_logs(member_id, completed_at);
+create unique index if not exists uq_workout_logs_member_workout_day on public.workout_logs(member_id, workout_id, log_date);
+grant select, insert, delete on public.workout_logs to authenticated;
+
 -- =============================================================================
 -- 10. Row-Level Security (RLS)
 -- =============================================================================
@@ -510,6 +554,9 @@ alter table public.messages enable row level security;
 alter table public.gym_settings enable row level security;
 alter table public.payments enable row level security;
 alter table public.membership_renewals enable row level security;
+alter table public.challenges enable row level security;
+alter table public.challenge_participants enable row level security;
+alter table public.workout_logs enable row level security;
 
 -- Profiles
 drop policy if exists "profiles_select" on public.profiles;
@@ -723,6 +770,57 @@ create policy "member_update_own_rating" on public.trainer_ratings
                 where m.id = trainer_ratings.member_id and m.profile_id = auth.uid() and m.trainer_id = trainer_ratings.trainer_id)
     );
 
+-- Challenges: owner manages; everyone signed in reads
+drop policy if exists "owner_all_challenges" on public.challenges;
+create policy "owner_all_challenges" on public.challenges
+    for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "authenticated_read_challenges" on public.challenges;
+create policy "authenticated_read_challenges" on public.challenges
+    for select using (auth.role() = 'authenticated');
+
+-- Participants: everyone signed in reads (participant counts); a member joins, leaves or completes
+-- only their own row, and cannot leave or change it once completed
+drop policy if exists "owner_all_challenge_participants" on public.challenge_participants;
+create policy "owner_all_challenge_participants" on public.challenge_participants
+    for all using (public.current_user_role() = 'owner');
+
+drop policy if exists "authenticated_read_challenge_participants" on public.challenge_participants;
+create policy "authenticated_read_challenge_participants" on public.challenge_participants
+    for select using (auth.role() = 'authenticated');
+
+drop policy if exists "member_insert_own_participation" on public.challenge_participants;
+create policy "member_insert_own_participation" on public.challenge_participants
+    for insert with check (
+        completed_at is null
+        and member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+drop policy if exists "member_update_own_participation" on public.challenge_participants;
+create policy "member_update_own_participation" on public.challenge_participants
+    for update using (
+        completed_at is null
+        and member_id in (select id from public.members where profile_id = auth.uid())
+    )
+    with check (member_id in (select id from public.members where profile_id = auth.uid()));
+
+drop policy if exists "member_delete_own_participation" on public.challenge_participants;
+create policy "member_delete_own_participation" on public.challenge_participants
+    for delete using (
+        completed_at is null
+        and member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+-- Workout logs: owner reads all; members read and add their own
+drop policy if exists "owner_read_workout_logs" on public.workout_logs;
+create policy "owner_read_workout_logs" on public.workout_logs
+    for select using (public.current_user_role() = 'owner');
+
+drop policy if exists "member_own_workout_logs" on public.workout_logs;
+create policy "member_own_workout_logs" on public.workout_logs
+    for all using (member_id in (select id from public.members where profile_id = auth.uid()))
+    with check (member_id in (select id from public.members where profile_id = auth.uid()));
+
 -- Messages: sender or receiver can read/insert
 drop policy if exists "messages_own" on public.messages;
 create policy "messages_own" on public.messages
@@ -799,7 +897,7 @@ declare
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
-        'membership_renewals'
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
     ];
 begin
     foreach tbl in array tables loop

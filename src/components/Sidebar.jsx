@@ -36,6 +36,7 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/owner/trainers', icon: Dumbbell, label: 'Trainers' },
             { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule', primary: true },
             { path: '/owner/notifications', icon: Bell, label: 'Notifications' },
+            { path: '/owner/challenges', icon: Flame, label: 'Challenges' },
             { path: '/owner/migration', icon: Database, label: 'Data Migration' },
         ],
         trainer: [

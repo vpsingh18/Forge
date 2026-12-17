@@ -568,3 +568,31 @@ export function downloadRevenueCsv(paymentHistory, exportRange = 'Monthly', expo
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
 }
+
+export const CHALLENGE_METRICS = {
+    checkins: { label: 'Gym check-ins', unit: 'check-ins' },
+    workouts: { label: 'Workouts completed', unit: 'workouts' },
+    kcal: { label: 'Calories burned', unit: 'kcal' },
+}
+
+/**
+ * A member's progress on a challenge, counted only between its start and end dates (inclusive, local days).
+ * Check-ins count distinct days; workouts and kcal come from workout_logs.
+ */
+export function getChallengeProgress(challenge, memberId, clientAttendance = [], workoutLogs = []) {
+    const inWindow = (day) => Boolean(day) && day >= challenge.startDate && day <= challenge.endDate
+    if (challenge.metric === 'checkins') {
+        return new Set(clientAttendance.filter(a => a.memberId === memberId && inWindow(a.date)).map(a => a.date)).size
+    }
+    const logs = workoutLogs.filter(l => l.memberId === memberId && inWindow(l.logDate))
+    return challenge.metric === 'kcal' ? logs.reduce((sum, l) => sum + (l.kcal || 0), 0) : logs.length
+}
+
+if (import.meta.env?.DEV) {
+    const ch = { metric: 'checkins', startDate: '2026-01-01', endDate: '2026-01-31' }
+    const att = [{ memberId: 'm', date: '2026-01-05' }, { memberId: 'm', date: '2026-01-05' }, { memberId: 'm', date: '2026-02-01' }, { memberId: 'x', date: '2026-01-06' }]
+    const logs = [{ memberId: 'm', kcal: 100, logDate: '2026-01-10' }, { memberId: 'm', kcal: 50, logDate: '2025-12-31' }]
+    console.assert(getChallengeProgress(ch, 'm', att, logs) === 1, 'challenge check-ins: distinct in-window days')
+    console.assert(getChallengeProgress({ ...ch, metric: 'kcal' }, 'm', att, logs) === 100, 'challenge kcal: in-window sum')
+    console.assert(getChallengeProgress({ ...ch, metric: 'workouts' }, 'm', att, logs) === 1, 'challenge workouts: in-window count')
+}

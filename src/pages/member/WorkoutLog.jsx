@@ -1,7 +1,7 @@
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { calculateCalories, findCurrentMember } from '../../utils/helpers'
+import { calculateCalories, calculateTotalCalories, findCurrentMember, generateUuid } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState } from '../../components/ui'
 
@@ -31,10 +31,25 @@ export default function WorkoutLog() {
 
         if (workout && target && !target.completed && !wasDone && memberData) {
             const nowDone = workout.exercises.every(e => e.id === exerciseId ? true : e.completed)
-            if (nowDone) {
+            // Un-ticking and re-ticking must not count the same workout twice on one day
+            const today = new Date().toLocaleDateString('en-CA')
+            // The database also enforces this (one log per member, workout and local day) across devices
+            const alreadyLoggedToday = state.workoutLogs.some(l =>
+                l.memberId === memberData.id && l.workoutId === workoutId && l.logDate === today
+            )
+            if (nowDone && !alreadyLoggedToday) {
+                // Dated record for challenges (kcal from the MET formula) plus the completion's counters/points
                 dispatch({
-                    type: 'UPDATE_MEMBER',
+                    type: 'ADD_WORKOUT_LOG',
                     payload: {
+                        id: generateUuid(),
+                        memberId: memberData.id,
+                        workoutId,
+                        kcal: calculateTotalCalories(workout.exercises, memberData.weight || 75),
+                        logDate: today,
+                        completedAt: new Date().toISOString(),
+                    },
+                    memberPatch: {
                         id: memberData.id,
                         totalWorkouts: (memberData.totalWorkouts || 0) + 1,
                         streak: (memberData.streak || 0) + 1,
