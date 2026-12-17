@@ -191,9 +191,11 @@ export default function MemberDashboard() {
                         <p className="ui-form-label">Membership Valid Until</p>
                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>
                             {expiryDate ? formatDate(expiryDate) : '—'}{' '}
-                            <span style={{ color: memberStatus === 'active' ? 'var(--success)' : memberStatus === 'expiring' ? 'var(--warning)' : 'var(--danger)' }}>
-                                {memberStatus === 'active' ? '✓ Active' : memberStatus === 'expiring' ? `⚠ ${daysLeft}d left` : '✕ Expired'}
-                            </span>
+                            {expiryDate && (
+                                <span style={{ color: memberStatus === 'active' ? 'var(--success)' : memberStatus === 'expiring' ? 'var(--warning)' : 'var(--danger)' }}>
+                                    {memberStatus === 'active' ? '✓ Active' : memberStatus === 'expiring' ? `⚠ ${daysLeft}d left` : '✕ Expired'}
+                                </span>
+                            )}
                         </p>
                     </div>
                 }
@@ -223,7 +225,7 @@ export default function MemberDashboard() {
                     trend={!hasGoalTrend ? 'No trend yet' : goalSentiment === 'POSITIVE' ? 'On track' : goalSentiment === 'NEGATIVE' ? 'Off track' : 'Steady'}
                     trendDirection="none"
                     trendVariant={goalSentiment === 'POSITIVE' ? 'success' : goalSentiment === 'NEGATIVE' ? 'danger' : 'info'}
-                    sub={hasGoalTrend ? `Now ${memberWeight}KG · since ${formatDate(firstLog.date)}` : `Now ${memberWeight}KG · log progress to track`}
+                    sub={`Now ${memberWeight ? `${memberWeight}KG` : '—'} · ${hasGoalTrend ? `since ${formatDate(firstLog.date)}` : 'log progress to track'}`}
                 />
                 <StatCard
                     label="Points Earned"
@@ -314,7 +316,7 @@ export default function MemberDashboard() {
 
             <div className="dash-row">
                 {/* Leaderboard — from state members */}
-                <Card title="Leaderboard" headerActions={<span className="tag tag-success" style={{ fontSize: 9 }}>FCR CHALLENGE</span>}>
+                <Card title="Leaderboard">
                     {leaderboard.map((l, i) => (
                         <div key={i} className={`md-lb-row ${l.isYou ? 'md-lb-you' : ''}`}>
                             <span style={{ fontWeight: 800, fontSize: 'var(--text-sm)', width: 16 }}>{l.rank}</span>
