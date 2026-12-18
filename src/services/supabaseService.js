@@ -626,9 +626,8 @@ export const db = {
     async addMember(member) {
         unmarkAccountDeletedLocally(member?.email)
         if (!isSupabaseConfigured || !supabase) return
-        if (member?.email) {
-            await supabase.rpc('restore_user_access', { p_email: member.email }).then(() => {}, () => {})
-        }
+        // No restore_user_access here: a deleted member's old login is retired by the
+        // create-member-account function and a fresh login is created instead
         const { error } = await supabase.from('members').upsert(toDbMember(member), { onConflict: 'gym_id,email' })
         if (error) throw error
     },
@@ -1098,4 +1097,17 @@ export async function startGymSubscription(interval) {
         throw new Error(body?.error || 'Could not start the subscription.')
     }
     return data
+}
+
+// Lowercased emails already used by a Forge account or record (any gym/role) or by a login with no profile.
+// Fails open (empty set) on error: the create-member-account function still rejects registered emails.
+export async function fetchEmailsInUse(emails) {
+    const list = [...new Set(emails.map(e => (e || '').trim().toLowerCase()).filter(Boolean))]
+    if (!isSupabaseConfigured || !supabase || list.length === 0) return new Set()
+    const { data, error } = await supabase.rpc('emails_in_use', { p_emails: list })
+    if (error) {
+        console.error('Supabase emails_in_use error:', error.message)
+        return new Set()
+    }
+    return new Set(data || [])
 }

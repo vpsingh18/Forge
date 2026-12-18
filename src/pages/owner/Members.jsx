@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
+import { useEmailInUse } from '../../hooks/useEmailInUse'
 import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
@@ -285,13 +286,20 @@ export default function Members() {
     const phoneRegex = /^\+?[\d\s-]{10,}$/
 
     const normalizedEmail = form.email.trim().toLowerCase()
-    const isDuplicateEmail = mode === 'add' && normalizedEmail !== ''
-        && state.members.some(m => (m.email || '').trim().toLowerCase() === normalizedEmail)
-    const isEmailOk = form.email.trim() !== '' && emailRegex.test(form.email) && !isDuplicateEmail
+    const sameEmail = (e) => (e || '').trim().toLowerCase() === normalizedEmail
+    const originalEmail = mode === 'edit' ? (state.members.find(m => m.id === form.id)?.email || '') : ''
+    // Check only a new address: a member keeps their own email while editing
+    const emailChanged = (mode === 'add' || mode === 'edit') && normalizedEmail !== '' && !sameEmail(originalEmail)
+    const isDuplicateEmail = emailChanged && state.members.some(m => sameEmail(m.email))
+    const usedByOtherRole = emailChanged && (sameEmail(user?.email) || state.trainers.some(t => sameEmail(t.email)))
+    const emailInUse = useEmailInUse(form.email, emailChanged)
+    const isEmailTaken = !isDuplicateEmail && (usedByOtherRole || emailInUse.taken)
+    const isEmailOk = form.email.trim() !== '' && emailRegex.test(form.email) && !isDuplicateEmail && !isEmailTaken && !emailInUse.pending
     const isPhoneOk = form.phone.trim() === '' || phoneRegex.test(form.phone)
 
     const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format'
-        : isDuplicateEmail ? 'A member with this email already exists' : ''
+        : isDuplicateEmail ? 'A member with this email already exists'
+        : isEmailTaken ? 'This email is already used by another Forge account' : ''
     const phoneError = form.phone && !phoneRegex.test(form.phone) ? 'Invalid phone format' : ''
 
     const isNonNegative = (v) => String(v ?? '') === '' || Number(v) >= 0
