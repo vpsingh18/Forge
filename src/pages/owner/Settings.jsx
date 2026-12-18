@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { DEFAULT_GYM_SETTINGS } from '../../utils/helpers'
 import { Save, CheckCircle2, Plus, Trash2 } from 'lucide-react'
 import ChangePasswordCard from '../../components/ChangePasswordCard'
+import BillingCard from './BillingCard'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, FormField, FormGrid, Select } from '../../components/ui'
 
@@ -176,6 +177,8 @@ export default function Settings() {
                     </FormField>
                 </Card>
             </form>
+
+            <BillingCard title={sectionTitle('Billing')} gymName={current.gymName || user?.gymName} />
 
             <ChangePasswordCard />
         </PageContainer>

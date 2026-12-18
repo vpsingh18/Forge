@@ -423,6 +423,9 @@ function isLatestProgressLog(logs, log) {
     return (logs || []).every(l => !l.date || l.date <= log.date)
 }
 
+// Reducer-only actions that load server data; everything else is a user change that gets persisted
+const SYNC_ACTIONS = new Set(['LOAD_ALL_DATA', 'RESET_DATA'])
+
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
         case 'ADD_MEMBER':
@@ -640,6 +643,9 @@ export function AppProvider({ children }) {
 
     // Optimistic dispatch + automatic Supabase persistence & sync on every change
     const dispatch = useCallback((action) => {
+        // Read-only gym (trial over and unpaid, or payment grace over): refuse every user change up front
+        // instead of showing it and having the database reject it. Data loading still goes through.
+        if (isSupabaseConfigured && userRef.current?.gymReadOnly && !SYNC_ACTIONS.has(action.type)) return
         const currentState = stateRef.current
         rawDispatch(action)
         if (!isSupabaseConfigured) {

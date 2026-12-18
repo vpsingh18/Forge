@@ -24,6 +24,12 @@ export default function DashboardLayout({ children }) {
             <div className="dashboard-bottom">
                 <Sidebar />
                 <main className="dashboard-content">
+                    {user?.gymReadOnly && (
+                        <div className="gym-readonly-banner" role="status">
+                            This gym&apos;s Forge subscription isn&apos;t paid, so Forge is read-only.
+                            {user.role === 'owner' ? ' Subscribe in Settings → Billing to make changes again.' : ' Ask your gym owner to renew it.'}
+                        </div>
+                    )}
                     {children}
                 </main>
             </div>

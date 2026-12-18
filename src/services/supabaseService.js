@@ -620,7 +620,7 @@ export const db = {
         if (member?.email) {
             await supabase.rpc('restore_user_access', { p_email: member.email }).then(() => {}, () => {})
         }
-        const { error } = await supabase.from('members').upsert(toDbMember(member), { onConflict: 'email' })
+        const { error } = await supabase.from('members').upsert(toDbMember(member), { onConflict: 'gym_id,email' })
         if (error) console.error('Supabase addMember error:', error.message)
     },
 
@@ -700,7 +700,7 @@ export const db = {
         records.forEach(r => unmarkAccountDeletedLocally(r?.email))
         if (!isSupabaseConfigured || !supabase) return
         const rows = records.map(toDbMember)
-        const { error } = await supabase.from('members').upsert(rows, { onConflict: 'email' })
+        const { error } = await supabase.from('members').upsert(rows, { onConflict: 'gym_id,email' })
         if (error) console.error('Supabase bulkImportMembers error:', error.message)
     },
 
@@ -710,7 +710,7 @@ export const db = {
         if (trainer?.email) {
             await supabase.rpc('restore_user_access', { p_email: trainer.email }).then(() => {}, () => {})
         }
-        const { error } = await supabase.from('trainers').upsert(toDbTrainer(trainer), { onConflict: 'email' })
+        const { error } = await supabase.from('trainers').upsert(toDbTrainer(trainer), { onConflict: 'gym_id,email' })
         if (error) console.error('Supabase addTrainer error:', error.message)
     },
 
@@ -754,7 +754,7 @@ export const db = {
     async bulkImportTrainers(records) {
         if (!isSupabaseConfigured || !supabase || !records.length) return
         const rows = records.map(toDbTrainer)
-        const { error } = await supabase.from('trainers').upsert(rows, { onConflict: 'email' })
+        const { error } = await supabase.from('trainers').upsert(rows, { onConflict: 'gym_id,email' })
         if (error) console.error('Supabase bulkImportTrainers error:', error.message)
     },
 
@@ -1064,4 +1064,29 @@ export const db = {
         }, { onConflict: 'owner_id' })
         if (error) console.error('Supabase saveGymSettings error:', error.message)
     },
+}
+
+// ── Gym Billing (Razorpay) ─────────────────────────────────────────────────────
+
+export async function fetchGymBilling() {
+    if (!isSupabaseConfigured || !supabase) return null
+    const { data, error } = await supabase
+        .from('gyms')
+        .select('subscription_status, billing_status, billing_interval, grace_until, trial_ends_at, billing_exempt')
+        .maybeSingle()
+    if (error) {
+        console.error('Supabase fetchGymBilling error:', error.message)
+        return null
+    }
+    return data
+}
+
+// Creates the subscription server-side; returns { subscriptionId, keyId } for Razorpay Checkout.
+export async function startGymSubscription(interval) {
+    const { data, error } = await supabase.functions.invoke('create-subscription', { body: { interval } })
+    if (error) {
+        const body = await error.context?.json?.().catch(() => null)
+        throw new Error(body?.error || 'Could not start the subscription.')
+    }
+    return data
 }
