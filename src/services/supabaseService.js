@@ -101,6 +101,16 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
                 warning: error.message,
             }
         }
+        // Supabase returns a placeholder user with no identities (and no error) when the email is already registered
+        if (data?.user && data.user.identities?.length === 0) {
+            return {
+                created: false,
+                emailSent: false,
+                tempPassword,
+                email: cleanEmail,
+                warning: 'A Forge login already exists for this email, so no new account or temporary password was created.',
+            }
+        }
         return {
             created: Boolean(data?.user),
             emailSent: false,
