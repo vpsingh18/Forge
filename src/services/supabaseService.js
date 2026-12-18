@@ -66,10 +66,14 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
         // FunctionsHttpError carries the function's Response; its JSON body has the real reason
         const body = await error?.context?.json?.().catch(() => null)
         functionError = body?.error || error?.message || functionError
+        // The function answered and refused (read-only gym, not an owner, email taken): don't bypass it with the fallback
+        if (error?.name === 'FunctionsHttpError') {
+            return { created: false, emailSent: false, tempPassword, email: cleanEmail, warning: functionError }
+        }
     } catch (err) {
         functionError = err?.message || functionError
     }
-    // Fall through to client-side isolated signup, but tell the owner why automatic email failed
+    // Fallback only when the function could not be reached; tell the owner why automatic email failed
 
     // 2. Fallback: non-persisting client signUp so the Owner's active session is preserved
     try {
