@@ -5,6 +5,10 @@ const corsHeaders = {
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
 }
 
+// Owner-typed values go into the email HTML; escape them so they render as text, not markup
+const escapeHtml = (value: unknown) =>
+    String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
+
 Deno.serve(async (req) => {
     if (req.method === 'OPTIONS') {
         return new Response('ok', { headers: corsHeaders })
@@ -89,7 +93,11 @@ Deno.serve(async (req) => {
         let emailError = null
 
         if (resendApiKey) {
-            const safeUrl = loginUrl || `${supabaseUrl}`
+            const safeUrl = escapeHtml(loginUrl || supabaseUrl)
+            const safeName = escapeHtml(name || 'Member')
+            const safeGym = escapeHtml(gymName || 'Forge Fitness Hub')
+            const safeEmail = escapeHtml(email.trim())
+            const safePassword = escapeHtml(tempPassword)
             const res = await fetch('https://api.resend.com/emails', {
                 method: 'POST',
                 headers: {
@@ -103,11 +111,11 @@ Deno.serve(async (req) => {
                     html: `
                         <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #0f0f0f; color: #f5f5f5; border-radius: 12px;">
                             <h2 style="color: #f59e0b; margin-top: 0;">FORGE.</h2>
-                            <p>Hi ${name || 'Member'},</p>
-                            <p>Your membership account for <strong>${gymName || 'Forge Fitness Hub'}</strong> has been created.</p>
+                            <p>Hi ${safeName},</p>
+                            <p>Your membership account for <strong>${safeGym}</strong> has been created.</p>
                             <div style="background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; margin: 16px 0;">
-                                <p style="margin: 4px 0;"><strong>Login Email:</strong> ${email.trim()}</p>
-                                <p style="margin: 4px 0;"><strong>Temporary Password:</strong> <code>${tempPassword}</code></p>
+                                <p style="margin: 4px 0;"><strong>Login Email:</strong> ${safeEmail}</p>
+                                <p style="margin: 4px 0;"><strong>Temporary Password:</strong> <code>${safePassword}</code></p>
                             </div>
                             <p>Please sign in using these credentials. You will be asked to immediately set a new password before accessing your member dashboard.</p>
                             <p style="margin-top: 20px;">

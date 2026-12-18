@@ -43,6 +43,7 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
     }
 
     // 1. Try Edge Function (creates confirmed user + sends email via Resend)
+    let functionError = 'unknown error'
     try {
         const { data, error } = await supabase.functions.invoke('create-member-account', {
             body: {
@@ -62,9 +63,13 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
                 warning: data.emailSent ? null : (data.emailError || 'Account created, but automated email delivery is not configured.'),
             }
         }
-    } catch {
-        // Fall through to client-side isolated signup
+        // FunctionsHttpError carries the function's Response; its JSON body has the real reason
+        const body = await error?.context?.json?.().catch(() => null)
+        functionError = body?.error || error?.message || functionError
+    } catch (err) {
+        functionError = err?.message || functionError
     }
+    // Fall through to client-side isolated signup, but tell the owner why automatic email failed
 
     // 2. Fallback: non-persisting client signUp so the Owner's active session is preserved
     try {
@@ -106,7 +111,7 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
             emailSent: false,
             tempPassword,
             email: cleanEmail,
-            warning: 'Member login account created. Deploy the create-member-account Edge Function with RESEND_API_KEY to send temporary password emails automatically.',
+            warning: `Automatic email unavailable (${functionError}). Member login account created; share the temporary password manually.`,
         }
     } catch (err) {
         return {
