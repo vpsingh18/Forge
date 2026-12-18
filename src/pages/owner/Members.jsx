@@ -284,10 +284,14 @@ export default function Members() {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     const phoneRegex = /^\+?[\d\s-]{10,}$/
 
-    const isEmailOk = form.email.trim() !== '' && emailRegex.test(form.email)
+    const normalizedEmail = form.email.trim().toLowerCase()
+    const isDuplicateEmail = mode === 'add' && normalizedEmail !== ''
+        && state.members.some(m => (m.email || '').trim().toLowerCase() === normalizedEmail)
+    const isEmailOk = form.email.trim() !== '' && emailRegex.test(form.email) && !isDuplicateEmail
     const isPhoneOk = form.phone.trim() === '' || phoneRegex.test(form.phone)
 
-    const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format' : ''
+    const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format'
+        : isDuplicateEmail ? 'A member with this email already exists' : ''
     const phoneError = form.phone && !phoneRegex.test(form.phone) ? 'Invalid phone format' : ''
 
     const isNonNegative = (v) => String(v ?? '') === '' || Number(v) >= 0
@@ -852,9 +856,24 @@ export default function Members() {
             <Modal
                 isOpen={!!accountCreatedInfo}
                 onClose={() => setAccountCreatedInfo(null)}
-                title="Member Account Created"
+                title={accountCreatedInfo?.created === false ? 'Login Account Not Created' : 'Member Account Created'}
             >
-                {accountCreatedInfo && (() => {
+                {accountCreatedInfo?.created === false && (
+                    <div className="ui-form">
+                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                            <strong style={{ color: 'var(--text-primary)' }}>{accountCreatedInfo.name}</strong> was added, but no Forge login was created for {accountCreatedInfo.email}.
+                        </p>
+                        <div className="tag tag-warning" style={{ padding: '10px 12px', borderRadius: 'var(--radius-md)', justifyContent: 'flex-start', whiteSpace: 'normal', textTransform: 'none', lineHeight: 1.4 }}>
+                            {accountCreatedInfo.warning || 'Failed to create the member login account.'}
+                        </div>
+                        <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => setAccountCreatedInfo(null)}>
+                                Done
+                            </button>
+                        </div>
+                    </div>
+                )}
+                {accountCreatedInfo && accountCreatedInfo.created !== false && (() => {
                     const loginUrl = typeof window !== 'undefined' ? `${window.location.origin}/login` : ''
                     const credText = `Welcome to ${accountCreatedInfo.gymName}!\nLogin URL: ${loginUrl}\nEmail: ${accountCreatedInfo.email}\nTemporary Password: ${accountCreatedInfo.tempPassword}\nNote: You will be asked to reset your password immediately after signing in.`
                     const mailtoHref = `mailto:${encodeURIComponent(accountCreatedInfo.email)}?subject=${encodeURIComponent(`${accountCreatedInfo.gymName} - ${accountCreatedInfo.name} - Forge Login Credentials`)}&body=${encodeURIComponent(credText)}`

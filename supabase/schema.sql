@@ -37,13 +37,89 @@ as $$
 $$;
 
 -- -----------------------------------------------------------------------------
+-- 1b. Gyms (tenants). Each profile belongs to exactly one gym.
+-- -----------------------------------------------------------------------------
+create table if not exists public.gyms (
+    id uuid primary key default gen_random_uuid(),
+    name text not null,
+    created_at timestamptz not null default now()
+);
+-- New tables are not auto-granted to API roles on this project. Read only: RLS limits users to their
+-- own gym; no client role may write gyms (subscription status is changed server-side).
+grant select on public.gyms to authenticated, service_role;
+
+-- Nullable until sign-up assigns a gym (later tenancy task); then made NOT NULL.
+alter table public.profiles add column if not exists gym_id uuid references public.gyms(id);
+create index if not exists idx_profiles_gym on public.profiles(gym_id);
+
+-- Current user's gym; used as the gym_id column default and in RLS policies.
+create or replace function public.current_user_gym_id()
+returns uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select gym_id from public.profiles where id = auth.uid();
+$$;
+
+-- Subscription state; set server-side only (manually or by billing). 'inactive' makes the gym read-only.
+alter table public.gyms add column if not exists subscription_status text not null default 'active'
+    check (subscription_status in ('active', 'inactive'));
+
+-- Razorpay billing (written only by the billing Edge Functions, as service role).
+-- A new gym gets a 14-day trial; after that it must have a paid subscription to write. A failed renewal
+-- sets grace_until = now() + 7 days; once that passes the gym is read-only until a payment succeeds.
+-- billing_exempt gyms (the pre-SaaS beta gym) never need to pay. No scheduled job is needed: the rule
+-- below is evaluated against now() on every write.
+alter table public.gyms add column if not exists razorpay_subscription_id text unique;
+alter table public.gyms add column if not exists billing_interval text check (billing_interval in ('monthly', 'yearly'));
+alter table public.gyms add column if not exists grace_until timestamptz;
+alter table public.gyms add column if not exists billing_status text; -- Razorpay subscription status, e.g. created/active/pending/halted
+alter table public.gyms add column if not exists trial_ends_at timestamptz not null default now() + interval '14 days';
+alter table public.gyms add column if not exists billing_exempt boolean not null default false;
+grant update (razorpay_subscription_id, billing_interval, grace_until, billing_status) on public.gyms to service_role;
+
+-- The single source of truth for "may this gym write?". Used by RLS (via current_gym_is_active),
+-- the app (rpc current_gym_is_active) and the Edge Functions (rpc gym_is_active, service role).
+create or replace function public.gym_is_active(p_gym uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select coalesce((
+        select g.subscription_status = 'active' and (
+            g.billing_exempt
+            or (g.billing_status in ('authenticated', 'active', 'pending', 'halted')
+                and (g.grace_until is null or g.grace_until > now()))
+            or g.trial_ends_at > now())
+        from public.gyms g where g.id = p_gym), false);
+$$;
+-- Any gym's status is not for clients to probe; they use current_gym_is_active() for their own gym.
+revoke execute on function public.gym_is_active(uuid) from public, anon, authenticated;
+grant execute on function public.gym_is_active(uuid) to service_role;
+
+-- False when the caller has no gym or their gym may not write (see gym_is_active); gates every write.
+create or replace function public.current_gym_is_active()
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select public.gym_is_active(public.current_user_gym_id());
+$$;
+
+-- -----------------------------------------------------------------------------
 -- 2. Trainers
 -- -----------------------------------------------------------------------------
 create table if not exists public.trainers (
     id uuid primary key default gen_random_uuid(),
     profile_id uuid unique references public.profiles(id) on delete set null,
     name text not null,
-    email text unique not null,
+    email text not null, -- unique per gym (uq_trainers_gym_email)
     phone text,
     specialization text default 'General Conditioning',
     experience integer default 0,
@@ -63,7 +139,7 @@ create table if not exists public.members (
     profile_id uuid unique references public.profiles(id) on delete set null,
     trainer_id uuid references public.trainers(id) on delete set null,
     name text not null,
-    email text unique not null,
+    email text not null, -- unique per gym (uq_members_gym_email)
     phone text,
     age integer,
     dob date,
@@ -108,7 +184,67 @@ alter table public.members add column if not exists body_water numeric(4,1);
 create index if not exists idx_members_trainer on public.members(trainer_id);
 create index if not exists idx_members_expiry on public.members(expiry_date);
 
--- Auto-create profile row AND link/create trainer or member row when a user signs up
+-- Links a trainer/member profile to the record an owner added with the same email.
+-- Trainers and members never get a record created for them: only owners add them.
+-- A gymless profile links only when exactly one gym has an unlinked record for the email
+-- (one person = one gym); it then joins that gym. Internal: called by the trigger and RPC below.
+create or replace function public.link_role_record(p_uid uuid)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_prof  record;
+    v_tbl   text;
+    v_count integer;
+    v_gym   uuid;
+begin
+    select id, role, email, gym_id, deleted_at into v_prof
+    from public.profiles
+    where id = p_uid;
+
+    if not found or v_prof.deleted_at is not null or v_prof.role not in ('trainer', 'member') then
+        return;
+    end if;
+
+    v_tbl := case v_prof.role when 'trainer' then 'trainers' else 'members' end;
+
+    execute format('select gym_id from public.%I where profile_id = $1 limit 1', v_tbl)
+        into v_gym using p_uid;
+
+    if v_gym is null then
+        execute format(
+            'select count(*) from public.%I
+             where profile_id is null and gym_id is not null and lower(email) = lower($1)
+               and ($2::uuid is null or gym_id = $2)', v_tbl)
+            into v_count using v_prof.email, v_prof.gym_id;
+
+        if v_count <> 1 then
+            return;
+        end if;
+
+        execute format(
+            'update public.%I set profile_id = $3
+             where profile_id is null and gym_id is not null and lower(email) = lower($1)
+               and ($2::uuid is null or gym_id = $2)
+             returning gym_id', v_tbl)
+            into v_gym using v_prof.email, v_prof.gym_id, p_uid;
+    end if;
+
+    update public.profiles
+    set gym_id = coalesce(gym_id, v_gym),
+        role_record_created = true
+    where id = p_uid;
+end;
+$$;
+
+revoke execute on function public.link_role_record(uuid) from public, anon, authenticated;
+
+-- On sign-up: create the profile; an owner also gets a new gym; a trainer/member links to the
+-- owner-added record for their email (or stays gymless until an owner adds them).
+-- raw_app_meta_data.gym_id is set only by the create-member-account Edge Function (service role);
+-- it pins the account to the provisioning owner's gym so linking never picks another gym.
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
@@ -120,21 +256,23 @@ declare
     v_name text := coalesce(new.raw_user_meta_data->>'name', split_part(new.email, '@', 1));
     v_gym  text := coalesce(new.raw_user_meta_data->>'gym_name', 'Forge Fitness Hub');
     v_must_reset boolean := coalesce((new.raw_user_meta_data->>'must_reset_password')::boolean, false);
+    v_gym_id uuid;
+    v_gym_hint uuid := nullif(new.raw_app_meta_data->>'gym_id', '')::uuid;
 begin
-    insert into public.profiles (id, role, name, email, gym_name, must_reset_password, role_record_created)
-    values (new.id, v_role, v_name, new.email, v_gym, v_must_reset, (v_role in ('trainer', 'member')))
+    insert into public.profiles (id, role, name, email, gym_name, must_reset_password, role_record_created, gym_id)
+    values (new.id, v_role, v_name, new.email, v_gym, v_must_reset, false,
+            case when v_role = 'owner' then null else v_gym_hint end)
     on conflict (id) do nothing;
 
-    if v_role = 'trainer' then
-        insert into public.trainers (profile_id, name, email, specialization, status, join_date)
-        values (new.id, v_name, new.email, 'General Conditioning', 'active', current_date)
-        on conflict (email) do update
-            set profile_id = coalesce(public.trainers.profile_id, excluded.profile_id);
-    elsif v_role = 'member' then
-        insert into public.members (profile_id, name, email, membership_type, status, join_date, amount_paid)
-        values (new.id, v_name, new.email, 'regular', 'active', current_date, 0)
-        on conflict (email) do update
-            set profile_id = coalesce(public.members.profile_id, excluded.profile_id);
+    if not found then
+        return new;
+    end if;
+
+    if v_role = 'owner' then
+        insert into public.gyms (name) values (v_gym) returning id into v_gym_id;
+        update public.profiles set gym_id = v_gym_id where id = new.id;
+    else
+        perform public.link_role_record(new.id);
     end if;
 
     return new;
@@ -146,61 +284,54 @@ create trigger on_auth_user_created
     after insert on auth.users
     for each row execute function public.handle_new_user();
 
--- Idempotent RPC so existing users or owner-precreated members/trainers link on login.
--- Never regenerates rows for deleted/revoked users or profiles whose record was already created and later deleted.
+-- Idempotent RPC so a trainer/member links on login to a record the owner added after they signed up.
 create or replace function public.link_own_role_record()
 returns void
 language plpgsql
 security definer
 set search_path = public
 as $$
-declare
-    v_uid   uuid := auth.uid();
-    v_prof  record;
 begin
-    if v_uid is null then
-        return;
-    end if;
-
-    select id, role, name, email, deleted_at, role_record_created into v_prof
-    from public.profiles
-    where id = v_uid;
-
-    if not found or v_prof.deleted_at is not null then
-        return;
-    end if;
-
-    if v_prof.role = 'trainer' then
-        update public.trainers
-        set profile_id = v_uid
-        where profile_id is null and lower(email) = lower(v_prof.email);
-
-        if exists (select 1 from public.trainers where profile_id = v_uid) then
-            update public.profiles set role_record_created = true where id = v_uid and not role_record_created;
-        elsif not coalesce(v_prof.role_record_created, false) then
-            insert into public.trainers (profile_id, name, email, specialization, status, join_date)
-            values (v_uid, v_prof.name, v_prof.email, 'General Conditioning', 'active', current_date)
-            on conflict (email) do update set profile_id = v_uid;
-            update public.profiles set role_record_created = true where id = v_uid;
-        end if;
-    elsif v_prof.role = 'member' then
-        update public.members
-        set profile_id = v_uid
-        where profile_id is null and lower(email) = lower(v_prof.email);
-
-        if exists (select 1 from public.members where profile_id = v_uid) then
-            update public.profiles set role_record_created = true where id = v_uid and not role_record_created;
-        elsif not coalesce(v_prof.role_record_created, false) then
-            insert into public.members (profile_id, name, email, membership_type, status, join_date, amount_paid)
-            values (v_uid, v_prof.name, v_prof.email, 'regular', 'active', current_date, 0)
-            on conflict (email) do update set profile_id = v_uid;
-            update public.profiles set role_record_created = true where id = v_uid;
-        end if;
+    if auth.uid() is not null then
+        perform public.link_role_record(auth.uid());
     end if;
 end;
 $$;
 
--- Revoke login access when an owner deletes a member or trainer so they cannot regenerate on login
+-- RLS cannot restrict columns, so identity fields on profiles are guarded here. Server-side code (sign-up
+-- trigger, SECURITY DEFINER functions, service role) runs as another db role and is not affected.
+-- gym_id and role: never changed from the app (no self-escalation or moving into another gym).
+-- deleted_at: never on your own profile; an owner may set it on other profiles of their gym (RLS confines it).
+create or replace function public.protect_profile_fields()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+    if current_user not in ('authenticated', 'anon') then
+        return new;
+    end if;
+
+    if new.gym_id is distinct from old.gym_id or new.role is distinct from old.role then
+        raise exception 'A profile''s gym or role cannot be changed' using errcode = '42501';
+    end if;
+
+    if new.deleted_at is distinct from old.deleted_at
+        and (old.id = auth.uid() or public.current_user_role() is distinct from 'owner') then
+        raise exception 'Only the gym owner can remove or restore another account' using errcode = '42501';
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists protect_profile_gym on public.profiles;
+drop trigger if exists protect_profile_fields on public.profiles;
+create trigger protect_profile_fields
+    before update on public.profiles
+    for each row execute function public.protect_profile_fields();
+
+-- Revoke login access when an owner deletes a member or trainer of their own gym
 create or replace function public.revoke_deleted_user(p_profile_id uuid default null, p_email text default null)
 returns void
 language plpgsql
@@ -208,19 +339,20 @@ security definer
 set search_path = public
 as $$
 begin
-    if public.current_user_role() <> 'owner' then
+    if public.current_user_role() is distinct from 'owner' or not public.current_gym_is_active() then
         return;
     end if;
 
     update public.profiles
     set deleted_at = now(),
         role_record_created = true
-    where (p_profile_id is not null and id = p_profile_id)
-       or (p_email is not null and lower(email) = lower(p_email));
+    where gym_id = public.current_user_gym_id()
+      and ((p_profile_id is not null and id = p_profile_id)
+        or (p_email is not null and lower(email) = lower(p_email)));
 end;
 $$;
 
--- Restore access if an owner intentionally re-adds a previously deleted email
+-- Restore access if an owner intentionally re-adds a previously deleted email of their own gym
 create or replace function public.restore_user_access(p_email text)
 returns void
 language plpgsql
@@ -228,36 +360,16 @@ security definer
 set search_path = public
 as $$
 begin
-    if public.current_user_role() <> 'owner' or p_email is null then
+    if public.current_user_role() is distinct from 'owner' or p_email is null
+        or not public.current_gym_is_active() then
         return;
     end if;
 
     update public.profiles
     set deleted_at = null
-    where lower(email) = lower(p_email);
+    where gym_id = public.current_user_gym_id()
+      and lower(email) = lower(p_email);
 end;
-$$;
-
--- Safe leaderboard RPC so members see gym rankings without exposing PII (email/phone/fees)
-create or replace function public.get_leaderboard()
-returns table (
-    id uuid,
-    profile_id uuid,
-    name text,
-    points integer,
-    streak integer,
-    total_workouts integer,
-    badges text[]
-)
-language sql
-stable
-security definer
-set search_path = public
-as $$
-    select m.id, m.profile_id, m.name, m.points, m.streak, m.total_workouts, m.badges
-    from public.members m
-    where auth.role() = 'authenticated'
-    order by m.points desc;
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -475,21 +587,6 @@ create table if not exists public.trainer_ratings (
 create index if not exists idx_trainer_ratings_trainer on public.trainer_ratings(trainer_id);
 grant select, insert, update on public.trainer_ratings to authenticated;
 
--- Average and count per trainer for everyone signed in; individual ratings stay private (owner + the member who rated)
-create or replace function public.get_trainer_ratings()
-returns table (trainer_id uuid, avg_rating numeric, rating_count integer)
-language sql
-stable
-security definer
-set search_path = public
-as $$
-    select r.trainer_id, round(avg(r.rating), 1), count(*)::integer
-    from public.trainer_ratings r
-    where auth.role() = 'authenticated'
-    group by r.trainer_id;
-$$;
-grant execute on function public.get_trainer_ratings() to authenticated;
-
 -- Owner-created challenges. Progress is computed in the app from client_attendance / workout_logs
 -- dated between start_date and end_date (inclusive).
 create table if not exists public.challenges (
@@ -535,6 +632,132 @@ create unique index if not exists uq_workout_logs_member_workout_day on public.w
 grant select, insert, delete on public.workout_logs to authenticated;
 
 -- =============================================================================
+-- 9b. Gym tenancy columns
+-- Every domain table gets gym_id, defaulting to the inserting user's gym so the
+-- client never has to send it. Nullable until all writers set it (later task).
+-- =============================================================================
+do $$
+declare
+    tbl text;
+    tables text[] := array[
+        'trainers', 'members', 'programs', 'workouts', 'diets',
+        'sessions', 'progress_logs', 'progress_photos',
+        'client_attendance', 'trainer_attendance',
+        'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+    ];
+begin
+    foreach tbl in array tables loop
+        execute format(
+            'alter table public.%I add column if not exists gym_id uuid references public.gyms(id) default public.current_user_gym_id()',
+            tbl);
+        execute format('create index if not exists %I on public.%I(gym_id)', 'idx_' || tbl || '_gym', tbl);
+    end loop;
+end $$;
+
+-- One-time backfill: pre-tenancy data all belongs to a single gym.
+-- Guarded so it only runs while at most one gym exists; once real tenants are
+-- onboarded, a null gym_id is a bug to fix, not something to sweep into a gym.
+do $$
+declare
+    v_gym uuid;
+    tbl text;
+    tables text[] := array[
+        'profiles', 'trainers', 'members', 'programs', 'workouts', 'diets',
+        'sessions', 'progress_logs', 'progress_photos',
+        'client_attendance', 'trainer_attendance',
+        'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+    ];
+begin
+    if (select count(*) from public.gyms) > 1 then
+        return;
+    end if;
+    if not exists (select 1 from public.profiles) then
+        return; -- fresh database: nothing to backfill
+    end if;
+
+    select id into v_gym from public.gyms limit 1;
+    if v_gym is null then
+        -- The pre-SaaS beta gym never has to pay
+        insert into public.gyms (name, billing_exempt)
+        values (coalesce(
+            (select s.gym_name from public.gym_settings s order by s.updated_at limit 1),
+            (select p.gym_name from public.profiles p where p.role = 'owner' order by p.created_at limit 1),
+            'Forge Fitness Hub'), true)
+        returning id into v_gym;
+    end if;
+
+    foreach tbl in array tables loop
+        execute format('update public.%I set gym_id = $1 where gym_id is null', tbl) using v_gym;
+    end loop;
+end $$;
+
+-- Every domain row belongs to a gym. (profiles.gym_id stays nullable: a trainer/member who signs up
+-- before an owner adds them has no gym yet.)
+do $$
+declare
+    tbl text;
+    tables text[] := array[
+        'trainers', 'members', 'programs', 'workouts', 'diets',
+        'sessions', 'progress_logs', 'progress_photos',
+        'client_attendance', 'trainer_attendance',
+        'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+    ];
+begin
+    foreach tbl in array tables loop
+        execute format('alter table public.%I alter column gym_id set not null', tbl);
+    end loop;
+end $$;
+
+-- Trainer/member emails are unique per gym, not platform-wide (another gym may add the same email).
+alter table public.trainers drop constraint if exists trainers_email_key;
+alter table public.members drop constraint if exists members_email_key;
+create unique index if not exists uq_trainers_gym_email on public.trainers(gym_id, email);
+create unique index if not exists uq_members_gym_email on public.members(gym_id, email);
+
+-- Safe leaderboard RPC so members see their gym's rankings without exposing PII (email/phone/fees).
+-- Defined here because it reads gym_id; SECURITY DEFINER bypasses RLS, so it filters by gym itself.
+create or replace function public.get_leaderboard()
+returns table (
+    id uuid,
+    profile_id uuid,
+    name text,
+    points integer,
+    streak integer,
+    total_workouts integer,
+    badges text[]
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select m.id, m.profile_id, m.name, m.points, m.streak, m.total_workouts, m.badges
+    from public.members m
+    where auth.role() = 'authenticated'
+      and m.gym_id = (select public.current_user_gym_id())
+    order by m.points desc;
+$$;
+
+-- Average and count per trainer in the caller's gym; individual ratings stay private (RLS below)
+create or replace function public.get_trainer_ratings()
+returns table (trainer_id uuid, avg_rating numeric, rating_count integer)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select r.trainer_id, round(avg(r.rating), 1), count(*)::integer
+    from public.trainer_ratings r
+    where auth.role() = 'authenticated'
+      and r.gym_id = (select public.current_user_gym_id())
+    group by r.trainer_id;
+$$;
+grant execute on function public.get_trainer_ratings() to authenticated;
+
+-- =============================================================================
 -- 10. Row-Level Security (RLS)
 -- =============================================================================
 alter table public.profiles enable row level security;
@@ -557,6 +780,55 @@ alter table public.membership_renewals enable row level security;
 alter table public.challenges enable row level security;
 alter table public.challenge_participants enable row level security;
 alter table public.workout_logs enable row level security;
+
+-- Gyms: users read only their own gym; writes go through server-side code only.
+alter table public.gyms enable row level security;
+drop policy if exists "gyms_select_own" on public.gyms;
+create policy "gyms_select_own" on public.gyms
+    for select using (id = (select public.current_user_gym_id()));
+
+-- Gym isolation: a RESTRICTIVE policy is ANDed with every permissive policy below, so whatever a
+-- role may do, it can only see or write rows of its own gym (inserts get gym_id by default).
+do $$
+declare
+    tbl text;
+    tables text[] := array[
+        'trainers', 'members', 'programs', 'workouts', 'diets',
+        'sessions', 'progress_logs', 'progress_photos',
+        'client_attendance', 'trainer_attendance',
+        'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+    ];
+begin
+    foreach tbl in array tables loop
+        execute format('drop policy if exists gym_isolation on public.%I', tbl);
+        execute format(
+            'create policy gym_isolation on public.%I as restrictive for all
+             using (gym_id = (select public.current_user_gym_id()))
+             with check (gym_id = (select public.current_user_gym_id()))', tbl);
+
+        -- Inactive subscription = read-only: reads still pass, every write is refused.
+        execute format('drop policy if exists gym_active_insert on public.%I', tbl);
+        execute format('create policy gym_active_insert on public.%I as restrictive for insert
+             with check ((select public.current_gym_is_active()))', tbl);
+        execute format('drop policy if exists gym_active_update on public.%I', tbl);
+        execute format('create policy gym_active_update on public.%I as restrictive for update
+             using ((select public.current_gym_is_active()))', tbl);
+        execute format('drop policy if exists gym_active_delete on public.%I', tbl);
+        execute format('create policy gym_active_delete on public.%I as restrictive for delete
+             using ((select public.current_gym_is_active()))', tbl);
+    end loop;
+end $$;
+
+-- Profiles: your own profile (even before you have a gym) or profiles in your gym
+drop policy if exists "gym_isolation" on public.profiles;
+create policy "gym_isolation" on public.profiles as restrictive for all
+    using (id = auth.uid() or gym_id = (select public.current_user_gym_id()))
+    with check (id = auth.uid() or gym_id = (select public.current_user_gym_id()));
+
+drop policy if exists "gym_active_update" on public.profiles;
+create policy "gym_active_update" on public.profiles as restrictive for update
+    using ((select public.current_gym_is_active()));
 
 -- Profiles
 drop policy if exists "profiles_select" on public.profiles;
@@ -676,6 +948,105 @@ create policy "trainer_update_clients" on public.members
         public.current_user_role() = 'trainer'
         and trainer_id in (select id from public.trainers where profile_id = auth.uid())
     );
+
+-- RLS cannot restrict columns, so plan/payment fields, trainer_id, email and profile_id on members are guarded here: only the owner
+-- (or server contexts with no auth.uid(), e.g. the sign-up trigger and service role) may set them.
+-- Exception: a trainer may set trainer_id from empty to themselves (via claim_member).
+create or replace function public.protect_member_plan_fields()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+    if auth.uid() is null or public.current_user_role() = 'owner' then
+        return new;
+    end if;
+
+    if tg_op = 'INSERT' then
+        -- Self-created member rows always start with no plan and nothing paid
+        new.membership_type := 'regular';
+        new.plan_id := null;
+        new.discount := 0;
+        new.status := 'active';
+        new.join_date := current_date;
+        new.expiry_date := null;
+        new.amount_paid := 0;
+        new.trainer_id := null;
+        return new;
+    end if;
+
+    if new.trainer_id is distinct from old.trainer_id
+        and not (
+            old.trainer_id is null
+            and public.current_user_role() = 'trainer'
+            and new.trainer_id in (select id from public.trainers where profile_id = auth.uid())
+        ) then
+        raise exception 'Only the gym owner can change a member''s trainer'
+            using errcode = '42501';
+    end if;
+
+    -- Login identity: only a member linking an unlinked record to themselves (link_own_role_record) is allowed
+    if new.email is distinct from old.email
+        or (new.profile_id is distinct from old.profile_id
+            and not (
+                old.profile_id is null
+                and new.profile_id = auth.uid()
+                and public.current_user_role() = 'member'
+            )) then
+        raise exception 'Only the gym owner can change a member''s email or linked account'
+            using errcode = '42501';
+    end if;
+
+    if new.membership_type is distinct from old.membership_type
+        or new.plan_id is distinct from old.plan_id
+        or new.discount is distinct from old.discount
+        or new.status is distinct from old.status
+        or new.join_date is distinct from old.join_date
+        or new.expiry_date is distinct from old.expiry_date
+        or new.amount_paid is distinct from old.amount_paid then
+        raise exception 'Only the gym owner can change membership plan or payment details'
+            using errcode = '42501';
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists protect_member_plan_fields on public.members;
+create trigger protect_member_plan_fields
+    before insert or update on public.members
+    for each row execute function public.protect_member_plan_fields();
+
+-- Trainer assigns an unassigned member to themselves. Returns false if the member already has a trainer.
+create or replace function public.claim_member(p_member_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_trainer_id uuid;
+begin
+    if public.current_user_role() is distinct from 'trainer' or not public.current_gym_is_active() then
+        return false;
+    end if;
+
+    select id into v_trainer_id from public.trainers where profile_id = auth.uid();
+    if v_trainer_id is null then
+        return false;
+    end if;
+
+    update public.members
+    set trainer_id = v_trainer_id
+    where id = p_member_id and trainer_id is null
+      and gym_id = public.current_user_gym_id();
+
+    return found;
+end;
+$$;
+
+revoke execute on function public.claim_member(uuid) from public, anon;
+grant execute on function public.claim_member(uuid) to authenticated;
 
 -- Programs: trainers can create/read/delete; authenticated members can read assigned programs
 drop policy if exists "trainer_all_programs" on public.programs;
@@ -836,55 +1207,19 @@ create policy "authenticated_read_settings" on public.gym_settings
     for select using (auth.role() = 'authenticated');
 
 -- =============================================================================
--- 11. Backfill Existing Profiles into Trainers & Members (Idempotent)
+-- 11. Link Existing Profiles to Owner-Added Trainer & Member Records (Idempotent)
+-- Never creates records: trainers and members exist only when an owner adds them.
 -- =============================================================================
-update public.trainers t
-set profile_id = p.id
-from public.profiles p
-where p.role = 'trainer'
-  and t.profile_id is null
-  and lower(t.email) = lower(p.email);
-
-insert into public.trainers (profile_id, name, email, specialization, status, join_date)
-select p.id, p.name, p.email, 'General Conditioning', 'active', coalesce(p.created_at::date, current_date)
-from public.profiles p
-where p.role = 'trainer'
-  and p.deleted_at is null
-  and not coalesce(p.role_record_created, false)
-  and not exists (
-      select 1 from public.trainers t
-      where t.profile_id = p.id or lower(t.email) = lower(p.email)
-  )
-on conflict (email) do update
-    set profile_id = coalesce(public.trainers.profile_id, excluded.profile_id);
-
-update public.members m
-set profile_id = p.id
-from public.profiles p
-where p.role = 'member'
-  and m.profile_id is null
-  and lower(m.email) = lower(p.email);
-
-insert into public.members (profile_id, name, email, membership_type, status, join_date, amount_paid)
-select p.id, p.name, p.email, 'regular', 'active', coalesce(p.created_at::date, current_date), 0
-from public.profiles p
-where p.role = 'member'
-  and p.deleted_at is null
-  and not coalesce(p.role_record_created, false)
-  and not exists (
-      select 1 from public.members m
-      where m.profile_id = p.id or lower(m.email) = lower(p.email)
-  )
-on conflict (email) do update
-    set profile_id = coalesce(public.members.profile_id, excluded.profile_id);
-
-update public.profiles p
-set role_record_created = true
-where not coalesce(p.role_record_created, false)
-  and (
-      exists (select 1 from public.trainers t where t.profile_id = p.id)
-      or exists (select 1 from public.members m where m.profile_id = p.id)
-  );
+do $$
+declare
+    v_id uuid;
+begin
+    for v_id in
+        select id from public.profiles where role in ('trainer', 'member') and deleted_at is null
+    loop
+        perform public.link_role_record(v_id);
+    end loop;
+end $$;
 
 -- =============================================================================
 -- 12. Enable Supabase Realtime for Cross-Device Sync

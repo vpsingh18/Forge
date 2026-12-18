@@ -8,7 +8,7 @@ import './DashboardLayout.css'
 
 export default function DashboardLayout({ children }) {
     const { user } = useAuth()
-    const { state } = useApp()
+    const { state, saveError, clearSaveError } = useApp()
     const themeClass = `theme-${user?.role || 'owner'}`
     // trainers/members may override the gym theme for themselves; owners use the gym-wide theme they set
     const userTheme = user && user.role !== 'owner' ? getUserThemePref(user.id) : ''
@@ -24,6 +24,18 @@ export default function DashboardLayout({ children }) {
             <div className="dashboard-bottom">
                 <Sidebar />
                 <main className="dashboard-content">
+                    {user?.gymReadOnly && (
+                        <div className="gym-readonly-banner" role="status">
+                            This gym&apos;s Forge subscription isn&apos;t paid, so Forge is read-only.
+                            {user.role === 'owner' ? ' Subscribe in Settings → Billing to make changes again.' : ' Ask your gym owner to renew it.'}
+                        </div>
+                    )}
+                    {saveError && (
+                        <div className="save-error-banner" role="alert">
+                            <span>Couldn&apos;t save your change. Check your connection and try again.</span>
+                            <button type="button" className="save-error-dismiss" onClick={clearSaveError} aria-label="Dismiss">×</button>
+                        </div>
+                    )}
                     {children}
                 </main>
             </div>

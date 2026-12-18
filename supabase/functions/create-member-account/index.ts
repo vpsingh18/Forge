@@ -51,13 +51,22 @@ Deno.serve(async (req) => {
         const adminClient = createClient(supabaseUrl, serviceRoleKey)
         const { data: callerProfile } = await adminClient
             .from('profiles')
-            .select('role')
+            .select('role, gym_id')
             .eq('id', caller.id)
             .maybeSingle()
 
-        if (callerProfile?.role !== 'owner') {
+        if (callerProfile?.role !== 'owner' || !callerProfile.gym_id) {
             return new Response(
                 JSON.stringify({ error: 'Only gym owners can provision member accounts.' }),
+                { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+            )
+        }
+
+        // Same rule the database enforces (trial, paid subscription, grace period, exemption)
+        const { data: gymActive } = await adminClient.rpc('gym_is_active', { p_gym: callerProfile.gym_id })
+        if (gymActive !== true) {
+            return new Response(
+                JSON.stringify({ error: 'This gym is read-only until its Forge subscription is paid, so new member accounts cannot be created.' }),
                 { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
             )
         }
@@ -74,6 +83,9 @@ Deno.serve(async (req) => {
             email: email.trim(),
             password: tempPassword,
             email_confirm: true,
+            // The new member joins the caller's gym. app_metadata is settable only server-side, so the
+            // sign-up trigger can trust it (a public sign-up cannot forge it).
+            app_metadata: { gym_id: callerProfile.gym_id },
             user_metadata: {
                 name: name || email.split('@')[0],
                 role: 'member',

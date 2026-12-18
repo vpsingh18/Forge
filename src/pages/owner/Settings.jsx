@@ -4,6 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { DEFAULT_GYM_SETTINGS } from '../../utils/helpers'
 import { Save, CheckCircle2, Plus, Trash2 } from 'lucide-react'
 import ChangePasswordCard from '../../components/ChangePasswordCard'
+import BillingCard from './BillingCard'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, FormField, FormGrid, Select } from '../../components/ui'
 
@@ -56,12 +57,17 @@ export default function Settings() {
     const handleSave = (e) => {
         e.preventDefault()
         const payload = { gymName, currency, logoUrl, theme, tiers }
-        dispatch({ type: 'SAVE_SETTINGS', payload })
+        const saved = dispatch({ type: 'SAVE_SETTINGS', payload })
         updateUserProfile({ gymName })
         document.documentElement.setAttribute('data-theme', theme)
-        setDraft(null)
-        setSavedToast(true)
-        setTimeout(() => setSavedToast(false), 2500)
+        // keep the edits on screen until the save is confirmed, so a failed save can be retried
+        saved.then(ok => {
+            if (!ok) return
+            // edits made while the save was in flight stay
+            setDraft(current => (current === draft ? null : current))
+            setSavedToast(true)
+            setTimeout(() => setSavedToast(false), 2500)
+        })
     }
 
     const updateTier = (index, changes) => {
@@ -176,6 +182,8 @@ export default function Settings() {
                     </FormField>
                 </Card>
             </form>
+
+            <BillingCard title={sectionTitle('Billing')} gymName={current.gymName || user?.gymName} />
 
             <ChangePasswordCard />
         </PageContainer>

@@ -120,6 +120,16 @@
     padding: 4px;
 }
 
+.topbar-search-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.topbar-search-row .btn {
+    flex-shrink: 0;
+}
+
 .topbar-search-item {
     display: flex;
     align-items: center;

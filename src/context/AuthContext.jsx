@@ -44,7 +44,7 @@ async function fetchProfileUser(authUser) {
     let profile = null
     const primary = await supabase
         .from('profiles')
-        .select('id, role, name, email, gym_name, avatar_url, deleted_at, role_record_created')
+        .select('id, role, name, email, gym_name, avatar_url, deleted_at, role_record_created, gym_id')
         .eq('id', authUser.id)
         .maybeSingle()
 
@@ -60,6 +60,14 @@ async function fetchProfileUser(authUser) {
         profile = fallback.data
     }
 
+    // The database decides (trial, paid subscription, grace period, exemption); it refuses all writes
+    // for a read-only gym, so the app blocks them up front too.
+    let gymReadOnly = false
+    if (profile?.gym_id) {
+        const { data: gymActive, error: gymErr } = await supabase.rpc('current_gym_is_active')
+        gymReadOnly = !gymErr && gymActive === false
+    }
+
     return {
         id: authUser.id,
         email: profile?.email || authUser.email,
@@ -71,6 +79,7 @@ async function fetchProfileUser(authUser) {
         mustResetPassword: Boolean(meta.must_reset_password),
         deletedAt: profile?.deleted_at || null,
         roleRecordCreated: profile?.role_record_created,
+        gymReadOnly,
     }
 }
 
