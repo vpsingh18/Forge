@@ -132,7 +132,7 @@ export default function DietBuilder() {
 
     const handleSavePlan = () => {
         if (!selectedMemberId) return
-        dispatch({
+        const saved = dispatch({
             type: 'SAVE_DIET_PLAN',
             payload: {
                 id: `diet-${selectedMemberId}`,
@@ -146,13 +146,21 @@ export default function DietBuilder() {
                 createdAt: new Date().toISOString().split('T')[0],
             }
         })
-        setDrafts(prev => {
-            const next = { ...prev }
-            delete next[selectedMemberId]
-            return next
+        // keep the edits on screen until the save is confirmed, so a failed save can be retried;
+        // edits made while the save was in flight stay
+        const memberId = selectedMemberId
+        const submittedDraft = drafts[memberId]
+        saved.then(ok => {
+            if (!ok) return
+            setDrafts(prev => {
+                if (prev[memberId] !== submittedDraft) return prev
+                const next = { ...prev }
+                delete next[memberId]
+                return next
+            })
+            setSavedToast(true)
+            setTimeout(() => setSavedToast(false), 2500)
         })
-        setSavedToast(true)
-        setTimeout(() => setSavedToast(false), 2500)
     }
 
     const selectedClient = ptClients.find(c => c.id === selectedMemberId)

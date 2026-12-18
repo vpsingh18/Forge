@@ -621,7 +621,7 @@ export const db = {
             await supabase.rpc('restore_user_access', { p_email: member.email }).then(() => {}, () => {})
         }
         const { error } = await supabase.from('members').upsert(toDbMember(member), { onConflict: 'gym_id,email' })
-        if (error) console.error('Supabase addMember error:', error.message)
+        if (error) throw error
     },
 
     async updateMember(payload) {
@@ -662,14 +662,14 @@ export const db = {
 
         if (Object.keys(patch).length === 0) return
         const { error } = await supabase.from('members').update(patch).eq('id', payload.id)
-        if (error) console.error('Supabase updateMember error:', error.message)
+        if (error) throw error
     },
 
     // Trainer assigns an unassigned member to themselves; the next sync corrects the UI if someone else got there first
     async claimMember(memberId) {
         if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
         const { data, error } = await supabase.rpc('claim_member', { p_member_id: memberId })
-        if (error) console.error('Supabase claimMember error:', error.message)
+        if (error) throw error
         else if (!data) console.error('Supabase claimMember: member already has a trainer')
     },
 
@@ -682,7 +682,7 @@ export const db = {
         if (!isSupabaseConfigured || !supabase) return
         if (isUuid(target.id)) {
             const { error } = await supabase.from('members').delete().eq('id', target.id)
-            if (error) console.error('Supabase deleteMember error:', error.message)
+            if (error) throw error
         }
         if (isUuid(target.profileId) || target.email) {
             const { error: rpcErr } = await supabase.rpc('revoke_deleted_user', {
@@ -701,7 +701,7 @@ export const db = {
         if (!isSupabaseConfigured || !supabase) return
         const rows = records.map(toDbMember)
         const { error } = await supabase.from('members').upsert(rows, { onConflict: 'gym_id,email' })
-        if (error) console.error('Supabase bulkImportMembers error:', error.message)
+        if (error) throw error
     },
 
     async addTrainer(trainer) {
@@ -711,7 +711,7 @@ export const db = {
             await supabase.rpc('restore_user_access', { p_email: trainer.email }).then(() => {}, () => {})
         }
         const { error } = await supabase.from('trainers').upsert(toDbTrainer(trainer), { onConflict: 'gym_id,email' })
-        if (error) console.error('Supabase addTrainer error:', error.message)
+        if (error) throw error
     },
 
     async updateTrainer(payload) {
@@ -726,7 +726,7 @@ export const db = {
         if (payload.status !== undefined) patch.status = payload.status
         if (payload.sessionsThisMonth !== undefined) patch.sessions_this_month = Number(payload.sessionsThisMonth)
         const { error } = await supabase.from('trainers').update(patch).eq('id', payload.id)
-        if (error) console.error('Supabase updateTrainer error:', error.message)
+        if (error) throw error
     },
 
     async deleteTrainer(trainerOrId) {
@@ -738,7 +738,7 @@ export const db = {
         if (!isSupabaseConfigured || !supabase) return
         if (isUuid(target.id)) {
             const { error } = await supabase.from('trainers').delete().eq('id', target.id)
-            if (error) console.error('Supabase deleteTrainer error:', error.message)
+            if (error) throw error
         }
         if (isUuid(target.profileId) || target.email) {
             const { error: rpcErr } = await supabase.rpc('revoke_deleted_user', {
@@ -755,7 +755,7 @@ export const db = {
         if (!isSupabaseConfigured || !supabase || !records.length) return
         const rows = records.map(toDbTrainer)
         const { error } = await supabase.from('trainers').upsert(rows, { onConflict: 'gym_id,email' })
-        if (error) console.error('Supabase bulkImportTrainers error:', error.message)
+        if (error) throw error
     },
 
     async addProgram(program) {
@@ -768,19 +768,19 @@ export const db = {
             days: program.days || [],
         }
         const { error } = await supabase.from('programs').insert(row)
-        if (error) console.error('Supabase addProgram error:', error.message)
+        if (error) throw error
     },
 
     async deleteProgram(id) {
         if (!isSupabaseConfigured || !supabase || !isUuid(id)) return
         const { error } = await supabase.from('programs').delete().eq('id', id)
-        if (error) console.error('Supabase deleteProgram error:', error.message)
+        if (error) throw error
     },
 
     async syncMemberProgramWorkouts(memberId, trainerId, program) {
         if (!isSupabaseConfigured || !supabase || !isUuid(memberId) || !program) return
         const { error: delErr } = await supabase.from('workouts').delete().eq('member_id', memberId)
-        if (delErr) console.error('Supabase clear workouts error:', delErr.message)
+        if (delErr) throw delErr
 
         const workouts = programToMemberWorkouts(program, memberId, isUuid(trainerId) ? trainerId : null)
         if (!workouts.length) return
@@ -795,7 +795,7 @@ export const db = {
             exercises: w.exercises,
         }))
         const { error: insErr } = await supabase.from('workouts').insert(rows)
-        if (insErr) console.error('Supabase insert workouts error:', insErr.message)
+        if (insErr) throw insErr
     },
 
     async addProgressLog(memberId, log) {
@@ -814,7 +814,7 @@ export const db = {
             body_water: log.bodyWater ?? null,
             metabolic_age: log.age ?? null,
         })
-        if (error) { console.error('Supabase addProgressLog error:', error.message); return }
+        if (error) throw error
         // One check-in per day: drop that day's older entries only after the new one is saved
         if (log.date && isUuid(log.id)) {
             const { error: delErr } = await supabase.from('progress_logs').delete()
@@ -832,13 +832,13 @@ export const db = {
             caption: photo.caption || null,
             taken_at: photo.date || new Date().toISOString().split('T')[0],
         })
-        if (error) console.error('Supabase addProgressPhoto error:', error.message)
+        if (error) throw error
     },
 
     async deleteProgressPhoto(photoId) {
         if (!isSupabaseConfigured || !supabase || !isUuid(photoId)) return
         const { error } = await supabase.from('progress_photos').delete().eq('id', photoId)
-        if (error) console.error('Supabase deleteProgressPhoto error:', error.message)
+        if (error) throw error
     },
 
     async saveDietPlan(diet) {
@@ -853,7 +853,7 @@ export const db = {
             meals: diet.meals || [],
             updated_at: new Date().toISOString(),
         }, { onConflict: 'member_id' })
-        if (error) console.error('Supabase saveDietPlan error:', error.message)
+        if (error) throw error
     },
 
     async addSession(session) {
@@ -869,13 +869,13 @@ export const db = {
             notes: session.notes || null,
             status: session.status || 'Pending',
         })
-        if (error) console.error('Supabase addSession error:', error.message)
+        if (error) throw error
     },
 
     async updateSessionStatus(id, status) {
         if (!isSupabaseConfigured || !supabase || !isUuid(id)) return
         const { error } = await supabase.from('sessions').update({ status }).eq('id', id)
-        if (error) console.error('Supabase updateSessionStatus error:', error.message)
+        if (error) throw error
     },
 
     async updateSessionAttendance({ id, status, checkIn, checkOut }) {
@@ -885,7 +885,7 @@ export const db = {
         if (checkIn !== undefined) patch.check_in = checkIn || null
         if (checkOut !== undefined) patch.check_out = checkOut || null
         const { error } = await supabase.from('sessions').update(patch).eq('id', id)
-        if (error) console.error('Supabase updateSessionAttendance error:', error.message)
+        if (error) throw error
     },
 
     // One rating per member per trainer: insert or overwrite
@@ -895,7 +895,7 @@ export const db = {
             { trainer_id: trainerId, member_id: memberId, rating, comment: comment || null, updated_at: new Date().toISOString() },
             { onConflict: 'trainer_id,member_id' },
         )
-        if (error) console.error('Supabase upsertTrainerRating error:', error.message)
+        if (error) throw error
     },
 
     async addClientAttendance(record) {
@@ -908,7 +908,7 @@ export const db = {
             time: record.time,
             marked_by: isUuid(record.markedBy) ? record.markedBy : null,
         })
-        if (error) console.error('Supabase addClientAttendance error:', error.message)
+        if (error) throw error
     },
 
     async addPayment(payment, createdBy) {
@@ -922,7 +922,7 @@ export const db = {
             paid_at: payment.paidAt,
             created_by: isUuid(createdBy) ? createdBy : null,
         })
-        if (error) console.error('Supabase addPayment error:', error.message)
+        if (error) throw error
     },
 
     // Add or edit: every field is sent, so the patch always matches the form
@@ -940,13 +940,13 @@ export const db = {
             end_date: challenge.endDate,
             ...(isUuid(createdBy) ? { created_by: createdBy } : {}),
         })
-        if (error) console.error('Supabase saveChallenge error:', error.message)
+        if (error) throw error
     },
 
     async deleteChallenge(id) {
         if (!isSupabaseConfigured || !supabase || !isUuid(id)) return
         const { error } = await supabase.from('challenges').delete().eq('id', id)
-        if (error) console.error('Supabase deleteChallenge error:', error.message)
+        if (error) throw error
     },
 
     async joinChallenge({ id, challengeId, memberId, joinedAt }) {
@@ -957,21 +957,21 @@ export const db = {
             member_id: memberId,
             joined_at: joinedAt,
         })
-        if (error) console.error('Supabase joinChallenge error:', error.message)
+        if (error) throw error
     },
 
     async leaveChallenge({ challengeId, memberId }) {
         if (!isSupabaseConfigured || !supabase || !isUuid(challengeId) || !isUuid(memberId)) return
         const { error } = await supabase.from('challenge_participants').delete()
             .eq('challenge_id', challengeId).eq('member_id', memberId)
-        if (error) console.error('Supabase leaveChallenge error:', error.message)
+        if (error) throw error
     },
 
     async completeChallenge({ challengeId, memberId, completedAt }) {
         if (!isSupabaseConfigured || !supabase || !isUuid(challengeId) || !isUuid(memberId)) return
         const { error } = await supabase.from('challenge_participants').update({ completed_at: completedAt })
             .eq('challenge_id', challengeId).eq('member_id', memberId)
-        if (error) console.error('Supabase completeChallenge error:', error.message)
+        if (error) throw error
     },
 
     // Resolves true only if the row was saved; the unique (member, workout, local day) index
@@ -987,8 +987,8 @@ export const db = {
             completed_at: log.completedAt,
         })
         if (error?.code === '23505') return false
-        if (error) console.error('Supabase addWorkoutLog error:', error.message)
-        return !error
+        if (error) throw error
+        return true
     },
 
     async addRenewal(renewal, createdBy) {
@@ -1005,7 +1005,7 @@ export const db = {
             renewed_at: renewal.renewedAt,
             created_by: isUuid(createdBy) ? createdBy : null,
         })
-        if (error) console.error('Supabase addRenewal error:', error.message)
+        if (error) throw error
     },
 
     async upsertTrainerAttendance(record) {
@@ -1017,13 +1017,13 @@ export const db = {
             check_out: record.clockOut ?? record.checkOut ?? null,
             status: record.status || 'Present',
         }, { onConflict: 'trainer_id,date' })
-        if (error) console.error('Supabase upsertTrainerAttendance error:', error.message)
+        if (error) throw error
     },
 
     async updateWorkoutExercises(workoutId, exercises) {
         if (!isSupabaseConfigured || !supabase || !isUuid(workoutId)) return
         const { error } = await supabase.from('workouts').update({ exercises }).eq('id', workoutId)
-        if (error) console.error('Supabase updateWorkoutExercises error:', error.message)
+        if (error) throw error
     },
 
     async addNotification(notif) {
@@ -1036,7 +1036,7 @@ export const db = {
             channel: notif.channel || 'Push Notification',
             recipient_count: Number(notif.recipientCount || 0),
         })
-        if (error) console.error('Supabase addNotification error:', error.message)
+        if (error) throw error
     },
 
     async addMessage(msg) {
@@ -1048,7 +1048,7 @@ export const db = {
             receiver_id: msg.receiverId,
             content: msg.content,
         })
-        if (error) console.error('Supabase addMessage error:', error.message)
+        if (error) throw error
     },
 
     async saveGymSettings(settings, ownerId) {
@@ -1062,7 +1062,7 @@ export const db = {
             tiers: settings.tiers || DEFAULT_GYM_SETTINGS.tiers,
             updated_at: new Date().toISOString(),
         }, { onConflict: 'owner_id' })
-        if (error) console.error('Supabase saveGymSettings error:', error.message)
+        if (error) throw error
     },
 }
 

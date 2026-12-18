@@ -544,6 +544,7 @@ function persistActionToDb(action, currentState, currentUser) {
 export function AppProvider({ children }) {
     const [state, rawDispatch] = useReducer(appReducer, initialState)
     const [isSyncing, setIsSyncing] = useState(false)
+    const [saveError, setSaveError] = useState(false)
     const { user } = useAuth()
     const stateRef = useRef(state)
     stateRef.current = state
@@ -588,6 +589,12 @@ export function AppProvider({ children }) {
         }, delayMs)
     }, [refreshData])
 
+    useEffect(() => {
+        if (!saveError) return
+        const timer = setTimeout(() => setSaveError(false), 5000)
+        return () => clearTimeout(timer)
+    }, [saveError])
+
     // Initial load + Realtime cross-device sync + focus/interval fallback
     useEffect(() => {
         if (!user) {
@@ -596,6 +603,7 @@ export function AppProvider({ children }) {
                 syncTimerRef.current = null
             }
             rawDispatch({ type: 'RESET_DATA' })
+            setSaveError(false)
             return
         }
         if (!isSupabaseConfigured) return
@@ -641,11 +649,12 @@ export function AppProvider({ children }) {
         }
     }, [user, refreshData, scheduleSync])
 
-    // Optimistic dispatch + automatic Supabase persistence & sync on every change
+    // Optimistic dispatch + automatic Supabase persistence & sync on every change.
+    // Returns a promise that resolves true once the change is stored (or needs no storing), false if it was refused or failed.
     const dispatch = useCallback((action) => {
         // Read-only gym (trial over and unpaid, or payment grace over): refuse every user change up front
         // instead of showing it and having the database reject it. Data loading still goes through.
-        if (isSupabaseConfigured && userRef.current?.gymReadOnly && !SYNC_ACTIONS.has(action.type)) return
+        if (isSupabaseConfigured && userRef.current?.gymReadOnly && !SYNC_ACTIONS.has(action.type)) return Promise.resolve(false)
         const currentState = stateRef.current
         rawDispatch(action)
         if (!isSupabaseConfigured) {
@@ -660,15 +669,20 @@ export function AppProvider({ children }) {
             } else if (action.type === 'ADD_TRAINER') {
                 db.restoreLocalAccess?.(action.payload?.email)
             }
-            return
+            return Promise.resolve(true)
         }
 
         const writePromise = persistActionToDb(action, currentState, userRef.current)
-        if (!writePromise) return
+        if (!writePromise) return Promise.resolve(true)
 
         pendingWritesRef.current += 1
-        Promise.resolve(writePromise)
-            .catch(err => console.error(`Failed to persist ${action.type}:`, err))
+        return Promise.resolve(writePromise)
+            .then(() => true)
+            .catch(err => {
+                console.error(`Failed to persist ${action.type}:`, err)
+                setSaveError(true)
+                return false
+            })
             .finally(() => {
                 pendingWritesRef.current = Math.max(0, pendingWritesRef.current - 1)
                 if (pendingWritesRef.current === 0) {
@@ -678,7 +692,7 @@ export function AppProvider({ children }) {
     }, [scheduleSync])
 
     return (
-        <AppContext.Provider value={{ state, dispatch, isSyncing, refreshData }}>
+        <AppContext.Provider value={{ state, dispatch, isSyncing, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
             {children}
         </AppContext.Provider>
     )
