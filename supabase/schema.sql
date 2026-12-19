@@ -372,6 +372,30 @@ begin
 end;
 $$;
 
+-- Which of these emails already belong to someone in Forge (any gym, any role): an active
+-- profile, a member/trainer record, or a login with no profile. Deleted accounts count as free.
+-- Owners only, and it returns just the matching emails so other gyms' details stay hidden.
+create or replace function public.emails_in_use(p_emails text[])
+returns text[]
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select coalesce(array_agg(distinct n.e), '{}')
+    from unnest(p_emails) as raw(e0)
+    cross join lateral (select lower(trim(raw.e0)) as e) n
+    where public.current_user_role() = 'owner'
+      and (exists (select 1 from public.profiles p where lower(p.email) = n.e and p.deleted_at is null)
+        or exists (select 1 from public.members m where lower(m.email) = n.e)
+        or exists (select 1 from public.trainers t where lower(t.email) = n.e)
+        or exists (select 1 from auth.users u where lower(u.email) = n.e
+                   and not exists (select 1 from public.profiles p2 where p2.id = u.id)));
+$$;
+
+revoke execute on function public.emails_in_use(text[]) from public, anon;
+grant execute on function public.emails_in_use(text[]) to authenticated;
+
 -- -----------------------------------------------------------------------------
 -- 4. Workout Programs & Member Workouts
 -- -----------------------------------------------------------------------------

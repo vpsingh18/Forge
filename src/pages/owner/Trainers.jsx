@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
+import { useAuth } from '../../context/AuthContext'
+import { useEmailInUse } from '../../hooks/useEmailInUse'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, UserPlus, UserMinus } from 'lucide-react'
 import { generateUuid, formatDate } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
@@ -23,6 +25,7 @@ const SPECIALIZATIONS = [
 
 export default function Trainers() {
     const { state, dispatch } = useApp()
+    const { user } = useAuth()
     const [searchParams, setSearchParams] = useSearchParams()
     const search = searchParams.get('q') || ''
     const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
@@ -69,12 +72,21 @@ export default function Trainers() {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
     const phoneRegex = /^\+?[\d\s-]{10,}$/
 
-    const isEmailOk = form.email.trim() !== '' && emailRegex.test(form.email)
+    const sameEmail = (e) => (e || '').trim().toLowerCase() === form.email.trim().toLowerCase()
+    // Check only a new address: a trainer keeps their own email while editing
+    const emailChanged = modalOpen && form.email.trim() !== '' && !(editing && sameEmail(editing.email))
+    const isDuplicateEmail = emailChanged && state.trainers.some(t => t.id !== editing?.id && sameEmail(t.email))
+    const usedByOtherRole = emailChanged && (sameEmail(user?.email) || state.members.some(m => sameEmail(m.email)))
+    const emailInUse = useEmailInUse(form.email, emailChanged)
+    const isEmailTaken = !isDuplicateEmail && (usedByOtherRole || emailInUse.taken)
+    const isEmailOk = form.email.trim() !== '' && emailRegex.test(form.email) && !isDuplicateEmail && !isEmailTaken && !emailInUse.pending
     const isPhoneOk = form.phone.trim() === '' || phoneRegex.test(form.phone)
 
     const isExperienceOk = String(form.experience ?? '') === '' || Number(form.experience) >= 0
 
-    const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format' : ''
+    const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format'
+        : isDuplicateEmail ? 'A trainer with this email already exists'
+        : isEmailTaken ? 'This email is already used by another Forge account' : ''
     const phoneError = form.phone && !phoneRegex.test(form.phone) ? 'Invalid phone format' : ''
     const experienceError = isExperienceOk ? '' : 'Experience cannot be negative'
 
@@ -303,7 +315,7 @@ export default function Trainers() {
 
                     <FormActions>
                         <button className="btn btn-secondary btn-sm" onClick={() => setModalOpen(false)}>Cancel</button>
-                        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!form.name.trim() || !form.email.trim() || !isExperienceOk}>
+                        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!form.name.trim() || !isEmailOk || !isExperienceOk}>
                             {editing ? 'Save Changes' : 'Add Trainer'}
                         </button>
                     </FormActions>
