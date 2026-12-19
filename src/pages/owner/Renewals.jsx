@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, formatDate, daysUntil, generateUuid, resolveMemberPlan, computeMemberStatus, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, generateUuid, resolveMemberPlan, computeMemberStatus, EXPIRING_WINDOW_DAYS, RENEWAL_GRACE_DAYS, lastCompletedRenewalMonth, computeRenewalStats } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, FormField, FormActions, Avatar, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -27,14 +27,28 @@ export default function Renewals() {
 
     const overdue = useMemo(() => {
         return members
-            .filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0 && daysUntil(m.expiryDate) >= -30)
+            .filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0 && daysUntil(m.expiryDate) >= -RENEWAL_GRACE_DAYS)
             .filter(m => m.name.toLowerCase().includes(search.toLowerCase()))
             .sort((a, b) => new Date(a.expiryDate) - new Date(b.expiryDate))
     }, [members, search])
 
     const displayList = activeTab === 'expiring' ? expiringSoon : overdue
-    const totalExpiringAmount = expiringSoon.reduce((s, m) => s + (m.amountPaid || 0), 0)
-    const totalOverdueAmount = overdue.reduce((s, m) => s + (m.amountPaid || 0), 0)
+    const renewalValue = m => Number(resolveMemberPlan(m, state.settings)?.price) || 0
+    const totalExpiringAmount = expiringSoon.reduce((s, m) => s + renewalValue(m), 0)
+    const totalOverdueAmount = overdue.reduce((s, m) => s + renewalValue(m), 0)
+
+    // Last 6 months whose grace period has passed, newest first
+    const monthLabel = month => new Date(`${month}-01T00:00:00`).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
+    const churnHistory = useMemo(() => {
+        const [y, mo] = lastCompletedRenewalMonth().split('-').map(Number)
+        return Array.from({ length: 6 }, (_, i) => {
+            const d = new Date(y, mo - 1 - i, 1)
+            const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+            const stats = computeRenewalStats(state.renewals, members, month)
+            return { id: month, month, ...stats, churned: stats.due - stats.renewed }
+        })
+    }, [state.renewals, members])
+    const latest = churnHistory[0]
 
     const openReminderModal = (target) => {
         const isOverdue = target === 'overdue' || (typeof target === 'object' && computeMemberStatus(target?.expiryDate, target?.status) === 'expired')
@@ -114,7 +128,7 @@ export default function Renewals() {
             key: 'amountPaid',
             label: 'Expected Amount',
             align: 'right',
-            render: m => <span className="font-mono" style={{ fontWeight: 700 }}>{formatCurrency(m.amountPaid || 0, state.settings?.currency)}</span>,
+            render: m => <span className="font-mono" style={{ fontWeight: 700 }}>{formatCurrency(renewalValue(m), state.settings?.currency)}</span>,
         },
         {
             key: 'action',
@@ -133,10 +147,10 @@ export default function Renewals() {
                 actions={sentToast ? <span className="tag tag-success">✓ Reminder sent</span> : null}
             />
 
-            <StatGrid cols={2}>
+            <StatGrid cols={3}>
                 {[
-                    { key: 'expiring', label: 'Expiring Soon', value: expiringSoon.length, trend: `${formatCurrency(totalExpiringAmount)} at risk · next ${EXPIRING_WINDOW_DAYS} days`, variant: 'warning' },
-                    { key: 'overdue', label: 'Overdue Payments', value: overdue.length, trend: `${formatCurrency(totalOverdueAmount)} pending`, variant: 'danger' },
+                    { key: 'expiring', label: 'Expiring Soon', value: expiringSoon.length, trend: `${formatCurrency(totalExpiringAmount, state.settings?.currency)} at risk · next ${EXPIRING_WINDOW_DAYS} days`, variant: 'warning' },
+                    { key: 'overdue', label: 'In Grace Period', value: overdue.length, trend: `${formatCurrency(totalOverdueAmount, state.settings?.currency)} to renew · ${RENEWAL_GRACE_DAYS}-day grace`, variant: 'danger' },
                 ].map(t => (
                     <div
                         key={t.key}
@@ -150,10 +164,16 @@ export default function Renewals() {
                         <StatCard label={t.label} value={t.value} trend={t.trend} trendDirection="none" trendVariant={t.variant} />
                     </div>
                 ))}
+                <StatCard
+                    label={`Renewal Rate (${monthLabel(latest.month)})`}
+                    value={latest.rate == null ? '—' : `${latest.rate}%`}
+                    trend={latest.due ? `${latest.renewed} of ${latest.due} renewed` : 'No memberships were due'}
+                    trendDirection="none"
+                />
             </StatGrid>
 
             <Card
-                title={activeTab === 'expiring' ? 'Expiring Members' : 'Overdue Members'}
+                title={activeTab === 'expiring' ? 'Expiring Members' : 'Members in Grace Period'}
                 subtitle={`${displayList.length} member${displayList.length === 1 ? '' : 's'}`}
                 headerActions={
                     <>
@@ -173,13 +193,26 @@ export default function Renewals() {
                 <DataTable columns={columns} data={displayList} emptyText="No members found." />
             </Card>
 
+            <Card title="Churn History" subtitle="Memberships due each month, by expiry month">
+                <DataTable
+                    columns={[
+                        { key: 'month', label: 'Month', render: r => monthLabel(r.month) },
+                        { key: 'due', label: 'Due', align: 'right' },
+                        { key: 'renewed', label: 'Renewed', align: 'right' },
+                        { key: 'churned', label: 'Churned', align: 'right' },
+                        { key: 'rate', label: 'Renewal Rate', align: 'right', render: r => r.rate == null ? '—' : `${r.rate}%` },
+                    ]}
+                    data={churnHistory}
+                />
+            </Card>
+
             <Modal isOpen={!!notifyModal} onClose={() => setNotifyModal(null)} title="Send Reminder">
                 <div className="ui-form">
                     <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
                         Sending reminder to:{' '}
                         <strong style={{ color: 'var(--text-primary)' }}>
                             {notifyModal === 'expiring' ? `${expiringSoon.length} expiring members` :
-                             notifyModal === 'overdue' ? `${overdue.length} overdue members` :
+                             notifyModal === 'overdue' ? `${overdue.length} members in grace period` :
                              notifyModal?.name}
                         </strong>
                     </p>
