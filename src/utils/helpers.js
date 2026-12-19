@@ -550,6 +550,28 @@ export function setUserThemePref(userId, theme) {
 }
 
 // Payment records joined with member/plan info, newest first (Revenue page + exports)
+// Payment totals for the last `months` calendar months (local time), oldest first; empty months are 0.
+// growth is % vs the previous month, null when that month had no revenue.
+export function monthlyRevenue(payments, months = 7, now = new Date()) {
+    const keyOf = d => `${d.getFullYear()}-${d.getMonth()}`
+    const totals = {}
+    payments.forEach(p => {
+        if (!p.paidAt) return
+        const d = new Date(p.paidAt)
+        if (!Number.isNaN(d.getTime())) totals[keyOf(d)] = (totals[keyOf(d)] || 0) + (Number(p.amount) || 0)
+    })
+    const rows = []
+    for (let i = months; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+        rows.push({ month: d.toLocaleString('en-IN', { month: 'short' }), value: totals[keyOf(d)] || 0 })
+    }
+    // rows[0] is the month before the window, used only for the first month's growth
+    return rows.slice(1).map((r, i) => {
+        const prev = rows[i].value
+        return { ...r, growth: prev > 0 ? Number(((r.value - prev) / prev * 100).toFixed(1)) : null }
+    })
+}
+
 export function buildPaymentHistory(payments, members, settings) {
     return payments.map((p, i) => {
         const m = members.find(mem => mem.id === p.memberId)
