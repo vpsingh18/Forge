@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { findCurrentMember } from '../../utils/helpers'
+import { findCurrentMember, todayISO } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState } from '../../components/ui'
 import { CheckCircle2 } from 'lucide-react'
@@ -11,7 +11,7 @@ export default function DietPlan() {
     const { state } = useApp()
     const { user } = useAuth()
     const memberData = findCurrentMember(state.members, user)
-    const todayKey = new Date().toISOString().split('T')[0]
+    const todayKey = todayISO()
     const storageKey = `forge_diet_checked_${memberData?.id || user?.id || 'guest'}_${todayKey}`
 
     const [checkedMeals, setCheckedMeals] = useState(() => {

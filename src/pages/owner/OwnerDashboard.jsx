@@ -6,7 +6,7 @@ import StatCard from '../../components/StatCard'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Avatar, Select, FormField } from '../../components/ui'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS, monthlyRevenue } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -165,7 +165,7 @@ export default function OwnerDashboard() {
                 <div className="grid-2">
                     <Card title="Revenue Trend" headerActions={<span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Last 7 months</span>} style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                         <ResponsiveContainer width="100%" height={260} minHeight={260}>
-                            <LineChart data={analytics.revenue.breakdown}>
+                            <LineChart data={monthlyRevenue(state.payments)}>
                                 <XAxis dataKey="month" tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} />
                                 <YAxis tick={{ fill: '#6B6B6B', fontSize: 12 }} axisLine={false} tickLine={false} tickFormatter={v => `₹${v / 1000}k`} />
                                 <Tooltip contentStyle={TooltipStyle} formatter={v => [formatCurrency(v), 'Revenue']} />
@@ -187,7 +187,7 @@ export default function OwnerDashboard() {
                                     <Avatar initials={t.initials} shape="rounded" style={{ background: ['var(--accent)', '#EC4899', '#8B5CF6', '#22C55E', '#3B82F6'][i % 5], color: 'var(--bg-primary)' }} />
                                     <div style={{ flex: 1 }}>
                                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{t.name}</p>
-                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{t.clients} clients · {t.retention} retention</p>
+                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{t.clients} members · {t.retention} retention</p>
                                     </div>
                                     <span style={{ fontSize: 'var(--text-sm)', color: 'var(--accent)', fontWeight: 700 }}>★ {t.rating ?? '—'}</span>
                                 </div>

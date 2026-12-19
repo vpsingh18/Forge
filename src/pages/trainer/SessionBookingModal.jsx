@@ -134,7 +134,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
         setTimeout(() => { reset(); onClose() }, 900)
     }
 
-    const STEP_LABELS = ['Select Client', 'Pick Date', 'Time Slot']
+    const STEP_LABELS = ['Select Member', 'Pick Date', 'Time Slot']
 
     return (
         <Modal isOpen={isOpen} onClose={handleClose} title="Book a Session">
@@ -162,10 +162,10 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
 
                 {step === 1 && (
                     <div className="ui-form">
-                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Select a PT client for this session</p>
+                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Select a PT member for this session</p>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)', maxHeight: 300, overflowY: 'auto' }}>
                             {ptClients.length === 0 && (
-                                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-6) 0' }}>No PT clients assigned yet.</p>
+                                <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)', textAlign: 'center', padding: 'var(--space-6) 0' }}>No PT members assigned yet.</p>
                             )}
                             {ptClients.map(c => {
                                 const isSelected = clientId === c.id

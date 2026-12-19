@@ -1,8 +1,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { Camera, CameraOff, Clock, CheckCircle2, PartyPopper } from 'lucide-react'
+import { Camera, CameraOff, Clock, CheckCircle2, PartyPopper, Search, X } from 'lucide-react'
 import jsQR from 'jsqr'
 import Modal from '../../components/Modal'
-import { todayISO, formatDate, checkInQRMemberId, checkInKey, verifyCheckInQR } from '../../utils/helpers'
+import { todayISO, formatDate, timeToMinutes, checkInQRMemberId, checkInKey, verifyCheckInQR } from '../../utils/helpers'
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
@@ -19,6 +19,8 @@ export default function AttendanceModal({
     const [cameraError,     setCameraError]     = useState(null)
     const [scanResult,      setScanResult]      = useState(null)   // { success, name }
     const [sessionComplete, setSessionComplete] = useState(false)  // after clock-out
+    const [manualOpen,      setManualOpen]      = useState(false)  // manual check-in search, for when the camera can't be used
+    const [query,           setQuery]           = useState('')
 
     const videoRef  = useRef(null)
     const canvasRef = useRef(null)
@@ -52,6 +54,8 @@ export default function AttendanceModal({
         stopCamera()
         setScanResult(null)
         setSessionComplete(false)
+        setManualOpen(false)
+        setQuery('')
         onClose()
     }
 
@@ -102,7 +106,7 @@ export default function AttendanceModal({
                 setScanning(true)
                 rafRef.current = requestAnimationFrame(tick)
             })
-            .catch(() => setCameraError('Camera access was denied. Please allow camera permission and try again.'))
+            .catch(() => { setCameraError('Camera access was denied. Please allow camera permission and try again.'); setManualOpen(true) })
     }
 
     // Opened from a session's Check in: start scanning straight away (component is remounted per open)
@@ -141,18 +145,29 @@ export default function AttendanceModal({
             setScanResult({ success: false, error: true, name: 'QR expired or invalid', message: 'Ask the member to open their Attendance page and show the live QR.' })
             return
         }
-        if (member) {
-            const outcome = onMarkClientAttendance(member)
-            setScanResult(outcome?.blocked === 'expired'
+        if (member) checkInMember(member)
+        else setScanResult({ success: false, name: data })
+    }
+
+    // Shared by QR scan and manual check-in, so both follow the same expired / already-in rules
+    function checkInMember(member, manual = false) {
+        const outcome = onMarkClientAttendance(member)
+        setScanResult({
+            manual,
+            ...(outcome?.blocked === 'expired'
                 ? { success: false, expired: true, name: member.name, expiryDate: member.expiryDate }
                 : outcome?.blocked === 'already'
                 ? { success: false, already: true, name: member.name, time: outcome.time }
                 : outcome?.blocked
                 ? { success: false, error: true, name: member.name }
-                : { success: true, name: member.name })
-        } else {
-            setScanResult({ success: false, name: data })
-        }
+                : { success: true, name: member.name }),
+        })
+    }
+
+    function handleManualCheckIn(member) {
+        stopCamera()
+        setQuery('')
+        checkInMember(member, true)
     }
 
     // ── Derived state ─────────────────────────────────────────────────────────
@@ -160,6 +175,12 @@ export default function AttendanceModal({
     const alreadyIn    = !!trainerRecord?.clockIn
     const alreadyOut   = !!trainerRecord?.clockOut
     const markedToday  = (clientAttendance || []).filter(r => r.date === today)
+        .sort((a, b) => (timeToMinutes(b.time) ?? 0) - (timeToMinutes(a.time) ?? 0)) // latest first
+    const q            = query.trim().toLowerCase()
+    const qDigits      = q.replace(/\D/g, '')
+    const manualMatches = !q ? [] : (allMembers?.length ? allMembers : ptClients || [])
+        .filter(m => (m.name || '').toLowerCase().includes(q) || (qDigits && (m.phone || '').replace(/\D/g, '').includes(qDigits)))
+        .slice(0, 8)
 
     return (
         <Modal isOpen={isOpen} onClose={handleClose} title="Mark Attendance">
@@ -167,7 +188,7 @@ export default function AttendanceModal({
 
                 {/* ── Mode tab switcher ── */}
                 <div style={{ display: 'flex', background: 'var(--bg-input)', borderRadius: 'var(--radius-lg)', padding: 3 }}>
-                    {[['self', 'My Attendance'], ['client', 'Client Attendance']].map(([key, label]) => (
+                    {[['self', 'My Attendance'], ['client', 'Member Attendance']].map(([key, label]) => (
                         <button key={key} onClick={() => handleModeChange(key)} style={{
                             flex: 1, padding: '8px 0', border: 'none', borderRadius: 'var(--radius-md)', cursor: 'pointer',
                             fontWeight: 700, fontSize: 'var(--text-xs)',
@@ -255,7 +276,7 @@ export default function AttendanceModal({
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
 
                         {/* QR Scanner area */}
-                        <div style={{ position: 'relative', borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: '#000', aspectRatio: '4/3', maxHeight: 240 }}>
+                        <div style={{ position: 'relative', borderRadius: 'var(--radius-lg)', overflow: 'hidden', background: scanning ? '#000' : 'var(--bg-input)', aspectRatio: '4/3', maxHeight: 240 }}>
                             <video ref={videoRef} style={{ width: '100%', height: '100%', objectFit: 'cover', display: scanning ? 'block' : 'none' }} playsInline muted />
                             <canvas ref={canvasRef} style={{ display: 'none' }} />
 
@@ -263,7 +284,7 @@ export default function AttendanceModal({
                             {!scanning && !scanResult && (
                                 <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 12, background: 'var(--bg-input)' }}>
                                     <Camera size={36} color="var(--text-muted)" />
-                                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>Point camera at client's QR code</p>
+                                    <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-muted)' }}>Point camera at member's QR code</p>
                                     <button className="btn btn-primary btn-sm" onClick={startCamera}>
                                         <Camera size={13} /> Open Camera
                                     </button>
@@ -279,7 +300,7 @@ export default function AttendanceModal({
 
                             {/* Scan result overlay */}
                             {scanResult && (
-                                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, background: scanResult.success ? 'rgba(34,197,94,0.15)' : scanResult.already ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)', backdropFilter: 'blur(4px)' }}>
+                                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, background: scanResult.success ? 'rgba(34,197,94,0.15)' : scanResult.already ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)' }}>
                                     {scanResult.success ? (
                                         <>
                                             <CheckCircle2 size={44} color="#22c55e" />
@@ -310,12 +331,18 @@ export default function AttendanceModal({
                                         <>
                                             <CameraOff size={44} color="#ef4444" />
                                             <p style={{ fontWeight: 700, color: '#ef4444' }}>Unknown QR Code</p>
-                                            <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>Not a registered PT client</p>
+                                            <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>Not a registered member</p>
                                         </>
                                     )}
-                                    <button className="btn btn-secondary btn-sm" style={{ marginTop: 4 }} onClick={() => { setScanResult(null); startCamera() }}>
-                                        Scan Again
-                                    </button>
+                                    {scanResult.manual ? (
+                                        <button className="btn btn-primary btn-sm" style={{ marginTop: 4, minWidth: 120 }} onClick={() => setScanResult(null)}>
+                                            OK
+                                        </button>
+                                    ) : (
+                                        <button className="btn btn-primary btn-sm" style={{ marginTop: 4, minWidth: 120 }} onClick={() => { setScanResult(null); startCamera() }}>
+                                            Scan Again
+                                        </button>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -335,6 +362,57 @@ export default function AttendanceModal({
                             <p style={{ fontSize: 11, color: '#ef4444', background: 'rgba(239,68,68,0.1)', padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-md)' }}>
                                 {cameraError}
                             </p>
+                        )}
+
+                        {/* Manual check-in: fallback when the camera is blocked or the member's phone is dead */}
+                        {!manualOpen ? (
+                            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'center' }} onClick={() => setManualOpen(true)}>
+                                Camera not working? Check in manually
+                            </button>
+                        ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                                <p style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                                    Manual check-in
+                                </p>
+                                {/* search icon and clear button styled like the TopBar search */}
+                                <div style={{ position: 'relative' }}>
+                                    <Search size={15} color="var(--text-muted)" style={{ position: 'absolute', left: 'var(--space-3)', top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }} />
+                                    <input
+                                        className="input"
+                                        type="text"
+                                        placeholder="Search member name or phone"
+                                        aria-label="Search member name or phone"
+                                        value={query}
+                                        onChange={e => setQuery(e.target.value)}
+                                        style={{ paddingLeft: 'var(--space-10)', paddingRight: 34 }}
+                                        autoFocus
+                                    />
+                                    {query && (
+                                        <button
+                                            type="button"
+                                            aria-label="Clear search"
+                                            onClick={() => setQuery('')}
+                                            style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', width: 22, height: 22, borderRadius: 6, border: 'none', background: 'transparent', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}
+                                        >
+                                            <X size={14} />
+                                        </button>
+                                    )}
+                                </div>
+                                {q && manualMatches.length === 0 && (
+                                    <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>No members match "{query.trim()}".</p>
+                                )}
+                                {manualMatches.map(m => (
+                                    <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)', padding: 'var(--space-2) var(--space-3)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)' }}>
+                                        <div style={{ minWidth: 0 }}>
+                                            <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</div>
+                                            {m.phone && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{m.phone}</div>}
+                                        </div>
+                                        <button type="button" className="btn btn-primary btn-sm" onClick={() => handleManualCheckIn(m)}>
+                                            Check in
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
                         )}
 
                         {/* Today's marked clients */}

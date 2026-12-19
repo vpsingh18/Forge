@@ -3,11 +3,12 @@ import { useSearchParams } from 'react-router-dom'
 import { Save, Pencil, ChevronDown, ChevronUp, CheckCircle2, Calendar, CalendarDays, Clock } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getStatusTag, findCurrentTrainer, computeMemberStatus, sessionDisplay, sortSessionsNewestFirst } from '../../utils/helpers'
+import { getStatusTag, findCurrentTrainer, computeMemberStatus, sessionDisplay, sortSessionsNewestFirst, programToMemberWorkouts } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
+import ProgramHistory from '../../components/ProgramHistory'
 import '../owner/Members.css'
 
 export default function Clients() {
@@ -116,6 +117,8 @@ export default function Clients() {
                 memberId: programClient.id,
                 trainerId: trainerData?.id || null,
                 program,
+                workouts: programToMemberWorkouts(program, programClient.id, trainerData?.id || null),
+                archivedAt: new Date().toISOString(),
             }
         })
         setAssignSaved(true)
@@ -138,8 +141,8 @@ export default function Clients() {
         <PageContainer>
             <PageHeader
                 title="My"
-                accentTitle="Clients"
-                subtitle={`${myClients.length} client${myClients.length !== 1 ? 's' : ''} · ${myClients.filter(c => c.membershipType === 'pt').length} on Personal Training`}
+                accentTitle="Members"
+                subtitle={`${myClients.length} member${myClients.length !== 1 ? 's' : ''} · ${myClients.filter(c => c.membershipType === 'pt').length} on Personal Training`}
                 actions={myClients.length > 0 ? (
                     <>
                         <input
@@ -159,11 +162,11 @@ export default function Clients() {
             />
 
             {myClients.length === 0 ? (
-                <EmptyState title="No clients assigned yet." />
+                <EmptyState title="No members assigned yet." />
             ) : (
                 <>
                     {filteredClients.length === 0 ? (
-                        <EmptyState title="No clients match your search." />
+                        <EmptyState title="No members match your search." />
                     ) : (
                 <div className="card-grid">
                     {filteredClients.map(client => {
@@ -303,7 +306,19 @@ export default function Clients() {
                 <div className="ui-form">
                     <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
                         Select a workout program to assign. Create programs in <strong>Workout Builder</strong>.
+                        {programClient?.assignedProgramId ? ' Their current workouts move to Previous programs.' : ''}
                     </p>
+
+                    {programClient && (state.workoutHistory || []).some(w => w.memberId === programClient.id) && (
+                        <div>
+                            <p className="ui-form-label" style={{ marginBottom: 'var(--space-2)' }}>Previous programs</p>
+                            <ProgramHistory
+                                history={state.workoutHistory.filter(w => w.memberId === programClient.id)}
+                                programs={state.programs}
+                                trainers={state.trainers}
+                            />
+                        </div>
+                    )}
 
                     {state.programs.length === 0 ? (
                         <EmptyState
@@ -418,7 +433,7 @@ export default function Clients() {
                             style={{ minWidth: 168, opacity: selectedProgId ? 1 : 0.5 }}
                         >
                             <Calendar size={14} />
-                            {assignSaved ? '✓ Program Assigned!' : 'Assign to Client'}
+                            {assignSaved ? '✓ Program Assigned!' : 'Assign to Member'}
                         </button>
                     </FormActions>
                 </div>

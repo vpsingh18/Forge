@@ -29,12 +29,12 @@ const ROLE_PAGES = {
     ],
     trainer: [
         { label: 'Trainer Hub', keywords: 'dashboard overview attendance sessions', path: '/trainer', icon: LayoutDashboard },
-        { label: 'My Clients', keywords: 'members body composition program', path: '/trainer/clients', icon: Users },
+        { label: 'My Members', keywords: 'members body composition program', path: '/trainer/members', icon: Users },
         { label: 'Workout Plans', keywords: 'builder exercises sets reps', path: '/trainer/workout-builder', icon: Dumbbell },
         { label: 'Diet Charts', keywords: 'nutrition meals calories macros', path: '/trainer/diet-builder', icon: UtensilsCrossed },
         { label: 'Progress Tracking', keywords: 'measurements trends weight body fat', path: '/trainer/progress', icon: TrendingUp },
         { label: 'Progress Photos', keywords: 'gallery check-in images', path: '/trainer/photos', icon: Camera },
-        { label: 'Messages', keywords: 'chat clients inbox', path: '/trainer/messages', icon: MessageSquare },
+        { label: 'Messages', keywords: 'chat members inbox', path: '/trainer/messages', icon: MessageSquare },
         { label: 'My Profile', keywords: 'account specialization coach', path: '/trainer/profile', icon: UserCircle },
     ],
     member: [
@@ -150,7 +150,7 @@ export default function TopBar() {
             title: count > 1 ? `${count} new messages from ${person.name}` : `New message from ${person.name}`,
             message: last.content,
             sentAt: formatDate(last.sentAt).replace(/ \d{4}$/, ''),
-            path: role === 'trainer' ? `/trainer/messages?clientId=${person.id}` : '/member/messages',
+            path: role === 'trainer' ? `/trainer/messages?memberId=${person.id}` : '/member/messages',
         }))
     })()
     // Member PT session alerts, derived from their sessions (booked / cancelled), today onwards.
@@ -247,7 +247,7 @@ export default function TopBar() {
                         id: `trainer-${t.id}`,
                         category: 'Trainers',
                         title: t.name,
-                        subtitle: `${t.specialization} · ${t.clientCount || 0} clients`,
+                        subtitle: `${t.specialization} · ${t.clientCount || 0} members`,
                         path: `/owner/trainers?q=${encodeURIComponent(t.name)}`,
                         icon: Dumbbell,
                     })
@@ -280,10 +280,10 @@ export default function TopBar() {
                 ) {
                     results.push({
                         id: `client-${c.id}`,
-                        category: 'My Clients',
+                        category: 'My Members',
                         title: c.name,
                         subtitle: `${c.goal} · ${c.membershipType === 'pt' ? 'PT' : 'Regular'}`,
-                        path: `/trainer/clients?q=${encodeURIComponent(c.name)}`,
+                        path: `/trainer/members?q=${encodeURIComponent(c.name)}`,
                         icon: Users,
                     })
                 }
@@ -448,7 +448,7 @@ export default function TopBar() {
         role === 'owner'
             ? 'Search members, trainers, reports... (Ctrl+K)'
             : role === 'trainer'
-                ? 'Search clients, programs, pages... (Ctrl+K)'
+                ? 'Search members, programs, pages... (Ctrl+K)'
                 : 'Search workouts, diet, pages... (Ctrl+K)'
 
     const renderSearchDropdown = () => (

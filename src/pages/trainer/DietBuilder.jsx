@@ -1,7 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { findCurrentTrainer } from '../../utils/helpers'
+import { findCurrentTrainer, todayISO } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, FormField, FormActions, Select } from '../../components/ui'
 import { Plus, Trash2, Save, UtensilsCrossed, CheckCircle2, Flame, Target, Sparkles } from 'lucide-react'
@@ -143,7 +143,7 @@ export default function DietBuilder() {
                 targetCarbs: Number(targets.carbs) || 260,
                 targetFat: Number(targets.fat) || 70,
                 meals,
-                createdAt: new Date().toISOString().split('T')[0],
+                createdAt: todayISO(),
             }
         })
         // keep the edits on screen until the save is confirmed, so a failed save can be retried;
@@ -171,7 +171,7 @@ export default function DietBuilder() {
             <PageHeader
                 title="Diet"
                 accentTitle="Builder"
-                subtitle="Create and assign personalised meal plans for PT clients"
+                subtitle="Create and assign personalised meal plans for PT members"
             />
 
             {/* ══ Setup, Targets & Quick-Add Controls Panel ══ */}
@@ -189,13 +189,13 @@ export default function DietBuilder() {
                     accentColor="var(--accent)"
                     title={
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                            <Target size={16} color="var(--accent)" /> Client &amp; Daily Targets
+                            <Target size={16} color="var(--accent)" /> Member &amp; Daily Targets
                         </span>
                     }
-                    subtitle="Select client and adjust calorie/macro goals"
+                    subtitle="Select member and adjust calorie/macro goals"
                 >
                     <div className="db-targets-grid">
-                        <FormField label="PT Client">
+                        <FormField label="PT Member">
                             <Select value={selectedMemberId} onChange={e => setSelectedMemberId(e.target.value)}>
                                 {ptClients.map(c => (
                                     <option key={c.id} value={c.id}>{c.name} ({c.goal})</option>

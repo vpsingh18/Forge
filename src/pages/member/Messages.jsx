@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar } from '../../components/ui'
-import { generateUuid, findCurrentMember, isUuid } from '../../utils/helpers'
+import { generateUuid, findCurrentMember, isUuid, todayISO } from '../../utils/helpers'
 import { Send } from 'lucide-react'
 
 export default function Messages() {
@@ -41,7 +41,7 @@ export default function Messages() {
             senderId: memberChatId,
             receiverId: trainerChatId,
             content: text.trim(),
-            sentAt: new Date().toISOString().split('T')[0]
+            sentAt: todayISO()
         }
         dispatch({ type: 'ADD_MESSAGE', payload: msg })
         setText('')

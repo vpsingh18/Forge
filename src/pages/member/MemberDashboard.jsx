@@ -134,7 +134,7 @@ export default function MemberDashboard() {
     const dietPlan = state.diets.find(d => d.memberId === memberData?.id) ?? null
     const checkedMeals = (() => {
         try {
-            return JSON.parse(localStorage.getItem(`forge_diet_checked_${memberData?.id || user?.id || 'guest'}_${new Date().toISOString().split('T')[0]}`)) || {}
+            return JSON.parse(localStorage.getItem(`forge_diet_checked_${memberData?.id || user?.id || 'guest'}_${todayISO()}`)) || {}
         } catch {
             return {}
         }

@@ -1,7 +1,8 @@
 import { createClient } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
-import { DEFAULT_GYM_SETTINGS, isUuid, programToMemberWorkouts, computeMemberStatus } from '../utils/helpers'
+import { DEFAULT_GYM_SETTINGS, isUuid, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
 import {
+    getLocalMemberAccounts,
     saveLocalMemberAccount,
     removeLocalMemberAccount,
     markAccountDeletedLocally,
@@ -138,6 +139,34 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
     }
 }
 
+// Change a member's/trainer's email on their login, profile and record together (server-side, owner only),
+// so the login and the record never disagree. Returns { ok, emailsSent, emailError } or { ok: false, error }.
+export async function changeAccountEmail({ kind, id, oldEmail, newEmail, gymName }) {
+    const cleanEmail = (newEmail || '').trim().toLowerCase()
+    if (!isSupabaseConfigured || !supabase) {
+        // Demo mode: move the locally saved demo login to the new email
+        const oldKey = (oldEmail || '').trim().toLowerCase()
+        const account = getLocalMemberAccounts()[oldKey]
+        if (account) {
+            saveLocalMemberAccount(cleanEmail, account)
+            removeLocalMemberAccount(oldKey)
+        }
+        return { ok: true, emailsSent: 0, emailError: null }
+    }
+    if (!isUuid(id)) return { ok: false, error: 'This record has not been saved yet. Try again in a moment.' }
+    try {
+        const { data, error } = await supabase.functions.invoke('change-account-email', {
+            body: { kind, id, newEmail: cleanEmail, gymName },
+        })
+        if (!error) return { ok: true, emailsSent: data?.emailsSent ?? 0, emailError: data?.emailError ?? null, loginChanged: Boolean(data?.loginChanged) }
+        // FunctionsHttpError carries the function's Response; its JSON body has the real reason
+        const body = await error?.context?.json?.().catch(() => null)
+        return { ok: false, error: body?.error || error.message || 'Could not change the email.' }
+    } catch (err) {
+        return { ok: false, error: err?.message || 'Could not change the email.' }
+    }
+}
+
 // ── Row Mappers (DB snake_case <-> App camelCase) ─────────────────────────────
 
 export function fromDbMember(row) {
@@ -203,7 +232,7 @@ export function toDbMember(m) {
         assigned_program_id: isUuid(m.assignedProgramId) ? m.assignedProgramId : null,
         trainer_id: isUuid(m.trainerId) ? m.trainerId : null,
         status: computeMemberStatus(m.expiryDate, m.status || 'active'),
-        join_date: m.joinDate || new Date().toISOString().split('T')[0],
+        join_date: m.joinDate || todayISO(),
         expiry_date: m.expiryDate || null,
         amount_paid: Number(m.amountPaid ?? 0),
         streak: Number(m.streak ?? 0),
@@ -246,7 +275,7 @@ export function toDbTrainer(t) {
         experience: Number(t.experience ?? 0),
         certifications: t.certifications || [],
         status: t.status || 'active',
-        join_date: t.joinDate || new Date().toISOString().split('T')[0],
+        join_date: t.joinDate || todayISO(),
         sessions_this_month: Number(t.sessionsThisMonth ?? 0),
     }
     if (isUuid(t.id)) row.id = t.id
@@ -263,7 +292,7 @@ export function fromDbDiet(row) {
         targetCarbs: row.target_carbs,
         targetFat: row.target_fat,
         meals: row.meals || [],
-        createdAt: row.created_at?.split('T')[0] || '',
+        createdAt: row.created_at ? toISODate(new Date(row.created_at)) : '',
     }
 }
 
@@ -291,6 +320,21 @@ export function fromDbClientAttendance(row) {
         date: row.date,
         time: row.time,
         markedBy: row.marked_by,
+    }
+}
+
+export function fromDbWorkout(w) {
+    return {
+        id: w.id,
+        memberId: w.member_id,
+        trainerId: w.trainer_id,
+        programId: w.program_id || null,
+        programName: w.program_name || null,
+        name: w.name,
+        day: w.day,
+        exercises: w.exercises || [],
+        createdAt: w.created_at ? toISODate(new Date(w.created_at)) : '',
+        archivedAt: w.archived_at || null,
     }
 }
 
@@ -327,7 +371,7 @@ export function fromDbMessage(row) {
         senderId: row.sender_id,
         receiverId: row.receiver_id,
         content: row.content,
-        sentAt: row.sent_at?.split('T')[0] || '',
+        sentAt: row.sent_at ? toISODate(new Date(row.sent_at)) : '',
         createdAt: row.sent_at || '',
     }
 }
@@ -492,7 +536,7 @@ export async function fetchAllData() {
             memberId: row.member_id,
             url: row.photo_url,
             caption: row.caption || '',
-            date: row.taken_at || row.created_at?.split('T')[0] || '',
+            date: row.taken_at || (row.created_at ? toISODate(new Date(row.created_at)) : ''),
         })
     }
 
@@ -511,19 +555,14 @@ export async function fetchAllData() {
     return {
         members,
         trainers,
-        workouts: (workoutsRes.data || []).map(w => ({
-            id: w.id,
-            memberId: w.member_id,
-            trainerId: w.trainer_id,
-            programId: w.program_id || null,
-            name: w.name,
-            day: w.day,
-            exercises: w.exercises || [],
-        })),
+        // Archived workouts (replaced by a newer program) are history; everything else is current
+        workouts: (workoutsRes.data || []).filter(w => !w.archived_at).map(fromDbWorkout),
+        workoutHistory: (workoutsRes.data || []).filter(w => w.archived_at).map(fromDbWorkout),
         diets: (dietsRes.data || []).map(fromDbDiet),
         programs: (programsRes.data || []).map(p => ({
             ...p,
-            createdAt: p.created_at?.split('T')[0] || '',
+            createdAt: p.created_at ? toISODate(new Date(p.created_at)) : '',
+            createdBy: p.created_by || null,
             days: p.days || [],
         })),
         progressLogs,
@@ -779,6 +818,7 @@ export const db = {
         if (!isSupabaseConfigured || !supabase) return
         const row = {
             ...(isUuid(program.id) ? { id: program.id } : {}),
+            ...(isUuid(program.createdBy) ? { created_by: program.createdBy } : {}),
             name: program.name,
             goal: program.goal || null,
             level: program.level || null,
@@ -794,25 +834,30 @@ export const db = {
         if (error) throw error
     },
 
-    async syncMemberProgramWorkouts(memberId, trainerId, program) {
-        if (!isSupabaseConfigured || !supabase || !isUuid(memberId) || !program) return
-        const { error: delErr } = await supabase.from('workouts').delete().eq('member_id', memberId)
-        if (delErr) throw delErr
-
-        const workouts = programToMemberWorkouts(program, memberId, isUuid(trainerId) ? trainerId : null)
-        if (!workouts.length) return
-
-        const rows = workouts.map(w => ({
+    // Save the new program's workouts first, then archive the member's previous ones (kept as history).
+    // A failed save leaves the old workouts untouched; if only the archive step fails, both sets show
+    // until the next assignment, which is better than none.
+    async swapMemberProgramWorkouts(memberId, workouts, archivedAt) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
+        const rows = workouts.filter(w => isUuid(w.id)).map(w => ({
             id: w.id,
-            member_id: w.memberId,
+            member_id: memberId,
             trainer_id: isUuid(w.trainerId) ? w.trainerId : null,
             program_id: isUuid(w.programId) ? w.programId : null,
+            program_name: w.programName || null,
             name: w.name,
             day: w.day,
             exercises: w.exercises,
         }))
-        const { error: insErr } = await supabase.from('workouts').insert(rows)
-        if (insErr) throw insErr
+        if (rows.length) {
+            const { error: insErr } = await supabase.from('workouts').insert(rows)
+            if (insErr) throw insErr
+        }
+        let archive = supabase.from('workouts').update({ archived_at: archivedAt })
+            .eq('member_id', memberId).is('archived_at', null)
+        if (rows.length) archive = archive.not('id', 'in', `(${rows.map(r => r.id).join(',')})`)
+        const { error: archErr } = await archive
+        if (archErr) throw archErr
     },
 
     async addProgressLog(memberId, log) {
@@ -820,7 +865,7 @@ export const db = {
         const { error } = await supabase.from('progress_logs').insert({
             ...(isUuid(log.id) ? { id: log.id } : {}),
             member_id: memberId,
-            date: log.date || new Date().toISOString().split('T')[0],
+            date: log.date || todayISO(),
             weight: log.weight ?? null,
             bmi: log.bmi ?? null,
             body_fat: log.bodyFat ?? null,
@@ -847,7 +892,7 @@ export const db = {
             member_id: memberId,
             photo_url: photo.url,
             caption: photo.caption || null,
-            taken_at: photo.date || new Date().toISOString().split('T')[0],
+            taken_at: photo.date || todayISO(),
         })
         if (error) throw error
     },

@@ -4,7 +4,7 @@ import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, DataTable, Select, FormActions } from '../../components/ui'
 import Modal from '../../components/Modal'
 import MiniCalendar from '../../components/MiniCalendar'
-import { formatDate, todayISO } from '../../utils/helpers'
+import { formatDate, todayISO, timeToMinutes } from '../../utils/helpers'
 
 const toISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
@@ -28,7 +28,9 @@ export default function AttendanceLog() {
     const [customFrom, setCustomFrom] = useState(today.slice(0, 8) + '01')
     const [customTo, setCustomTo] = useState(today)
     const [rangeDraft, setRangeDraft] = useState(null) // { from, to } while the custom-range popup is open
+    const [view, setView] = useState('members') // 'members' | 'trainers'
     const [memberId, setMemberId] = useState('All')
+    const [trainerId, setTrainerId] = useState('All')
 
     const isCustom = dateRange === 'Custom'
     const [fromDate, toDate] = isCustom ? [customFrom, customTo] : presetRange(dateRange)
@@ -42,8 +44,23 @@ export default function AttendanceLog() {
 
     const records = useMemo(() => (state.clientAttendance || [])
         .filter(r => (!fromDate || r.date >= fromDate) && (!toDate || r.date <= toDate) && (memberId === 'All' || r.memberId === memberId))
-        .sort((a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '')),
+        .sort((a, b) => b.date.localeCompare(a.date) || (timeToMinutes(b.time) ?? 0) - (timeToMinutes(a.time) ?? 0)),
     [state.clientAttendance, fromDate, toDate, memberId])
+
+    const trainerRecords = useMemo(() => (state.trainerAttendance || [])
+        .filter(r => (!fromDate || r.date >= fromDate) && (!toDate || r.date <= toDate) && (trainerId === 'All' || r.trainerId === trainerId))
+        .sort((a, b) => b.date.localeCompare(a.date) || (timeToMinutes(b.clockIn) ?? 0) - (timeToMinutes(a.clockIn) ?? 0)),
+    [state.trainerAttendance, fromDate, toDate, trainerId])
+
+    const isTrainers = view === 'trainers'
+    const rows = isTrainers ? trainerRecords : records
+
+    const trainerColumns = [
+        { key: 'date', label: 'Date', render: r => formatDate(r.date) },
+        { key: 'trainer', label: 'Trainer', render: r => state.trainers.find(t => t.id === r.trainerId)?.name || '—' },
+        { key: 'clockIn', label: 'Clock In', render: r => r.clockIn || '—' },
+        { key: 'clockOut', label: 'Clock Out', render: r => r.clockOut || '—' },
+    ]
 
     const columns = [
         { key: 'date', label: 'Date', render: r => formatDate(r.date) },
@@ -55,20 +72,32 @@ export default function AttendanceLog() {
     return (
         <PageContainer>
             <PageHeader
-                title="Member"
+                title={isTrainers ? 'Trainer' : 'Member'}
                 accentTitle="Attendance"
-                subtitle="Check-in history across the gym"
+                subtitle={isTrainers ? 'Trainer clock-in history' : 'Check-in history across the gym'}
             />
 
             <Card
-                title="Check-ins"
-                subtitle={`${records.length} record${records.length === 1 ? '' : 's'}`}
+                title={isTrainers ? 'Clock-ins' : 'Check-ins'}
+                subtitle={`${rows.length} record${rows.length === 1 ? '' : 's'}`}
                 headerActions={
                     <>
-                        <Select size="sm" style={{ width: 180 }} value={memberId} onChange={e => setMemberId(e.target.value)}>
-                            <option value="All">All members</option>
-                            {state.members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-                        </Select>
+                        {[['members', 'Members'], ['trainers', 'Trainers']].map(([key, label]) => (
+                            <button key={key} type="button" aria-pressed={view === key} className={`btn ${view === key ? 'btn-primary' : 'btn-secondary'} btn-sm`} onClick={() => setView(key)}>
+                                {label}
+                            </button>
+                        ))}
+                        {isTrainers ? (
+                            <Select size="sm" style={{ width: 180 }} value={trainerId} onChange={e => setTrainerId(e.target.value)}>
+                                <option value="All">All trainers</option>
+                                {state.trainers.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                            </Select>
+                        ) : (
+                            <Select size="sm" style={{ width: 180 }} value={memberId} onChange={e => setMemberId(e.target.value)}>
+                                <option value="All">All members</option>
+                                {state.members.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                            </Select>
+                        )}
                         {isCustom && (
                             <button className="btn btn-secondary btn-sm" onClick={() => setRangeDraft({ from: customFrom, to: customTo })}>
                                 {formatDate(customFrom)} – {formatDate(customTo)}
@@ -84,7 +113,7 @@ export default function AttendanceLog() {
                     </>
                 }
             >
-                <DataTable columns={columns} data={records} emptyText="No check-ins found for these filters." />
+                <DataTable columns={isTrainers ? trainerColumns : columns} data={rows} emptyText={isTrainers ? 'No clock-ins found for these filters.' : 'No check-ins found for these filters.'} />
             </Card>
 
             {rangeDraft && (

@@ -1,5 +1,5 @@
 // Pure-JS CSV & JSON parser + field mapper for migrating data from legacy gym software
-import { computeMemberStatus } from './helpers'
+import { computeMemberStatus, todayISO, toISODate } from './helpers'
 
 export function parseCSV(text) {
     const rows = []
@@ -98,8 +98,8 @@ export function mapMemberRow(raw, index, existingMembers = [], trainers = []) {
     const goal = pick(raw, ['goal', 'fitness_goal', 'objective']) || 'General Fitness'
     const rawType = pick(raw, ['membershipType', 'membership_type', 'plan_type', 'type', 'tier']).toLowerCase()
     const membershipType = rawType.includes('pt') || rawType.includes('personal') || rawType.includes('premium') ? 'pt' : 'regular'
-    const joinDate = pick(raw, ['joinDate', 'join_date', 'start_date', 'joined']) || new Date().toISOString().split('T')[0]
-    const expiryDate = pick(raw, ['expiryDate', 'expiry_date', 'end_date', 'expiry', 'valid_until']) || new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0]
+    const joinDate = pick(raw, ['joinDate', 'join_date', 'start_date', 'joined']) || todayISO()
+    const expiryDate = pick(raw, ['expiryDate', 'expiry_date', 'end_date', 'expiry', 'valid_until']) || toISODate(new Date(Date.now() + 90 * 86400000))
     const amountPaid = Number(pick(raw, ['amountPaid', 'amount_paid', 'amount', 'fee', 'price']).replace(/[^0-9.]/g, '')) || (membershipType === 'pt' ? 12000 : 4500)
     const trainerRef = pick(raw, ['trainerId', 'trainer_id', 'trainer', 'trainer_name'])
     const matchedTrainer = trainers.find(t =>
@@ -155,7 +155,7 @@ export function mapTrainerRow(raw, index, existingTrainers = []) {
     const rating = Number(pick(raw, ['rating'])) || 4.7
     const certsRaw = pick(raw, ['certifications', 'certs', 'certificates'])
     const certifications = certsRaw ? certsRaw.split(/[;|]/).map(s => s.trim()).filter(Boolean) : ['CPT Certified']
-    const joinDate = pick(raw, ['joinDate', 'join_date', 'start_date']) || new Date().toISOString().split('T')[0]
+    const joinDate = pick(raw, ['joinDate', 'join_date', 'start_date']) || todayISO()
 
     const duplicate = existingTrainers.find(t =>
         (email && t.email?.toLowerCase() === email.toLowerCase()) ||
