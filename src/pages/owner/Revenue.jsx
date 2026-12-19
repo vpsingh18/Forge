@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
-import { formatCurrency, formatDate, buildPaymentHistory, downloadRevenueCsv } from '../../utils/helpers'
+import { formatCurrency, formatDate, buildPaymentHistory, downloadRevenueCsv, monthlyRevenue } from '../../utils/helpers'
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, Cell } from 'recharts'
 import StatCard from '../../components/StatCard'
 import { Download } from 'lucide-react'
@@ -13,7 +13,7 @@ const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', 
 
 export default function Revenue() {
     const { state } = useApp()
-    const { analytics, members, payments } = state
+    const { members, payments } = state
 
     const [search, setSearch] = useState('')
     const [dateRange, setDateRange] = useState('1 Month')
@@ -23,14 +23,7 @@ export default function Revenue() {
     const [exportPlan, setExportPlan] = useState('All Plans')
 
     // ── Computed MoM Data ──
-    const chartData = analytics.revenue.breakdown.map((item, index, arr) => {
-        const prevValue = index > 0 ? arr[index - 1].value : item.value;
-        const growth = prevValue > 0 ? ((item.value - prevValue) / prevValue) * 100 : 0;
-        return {
-            ...item,
-            growth: parseFloat(growth.toFixed(1))
-        }
-    })
+    const chartData = useMemo(() => monthlyRevenue(payments), [payments])
 
     // Payment history from individual payment records (each stamped when it was recorded)
     const paymentHistory = useMemo(() => buildPaymentHistory(payments, members, state.settings), [payments, members, state.settings])
@@ -44,7 +37,7 @@ export default function Revenue() {
         const d = new Date(p.date)
         return d.getFullYear() === currentYear && d.getMonth() === now.getMonth()
     }))
-    const prevMonthRevenue = analytics.revenue.lastMonth
+    const prevMonthRevenue = chartData[chartData.length - 2].value
     const growthPct = prevMonthRevenue > 0 ? Number(((thisMonthRevenue - prevMonthRevenue) / prevMonthRevenue * 100).toFixed(1)) : 0
 
     // Filter payment history
@@ -237,7 +230,7 @@ export default function Revenue() {
                             <CartesianGrid strokeDasharray="3 3" stroke="#2A2A2A" vertical={false} />
                             <XAxis dataKey="month" tick={{ fill: '#6B6B6B', fontSize: 11 }} axisLine={false} tickLine={false} />
                             <YAxis tick={{ fill: '#6B6B6B', fontSize: 11 }} axisLine={false} tickLine={false} />
-                            <Tooltip contentStyle={TooltipStyle} formatter={v => [`${v}%`, 'Growth']} cursor={{ fill: '#2A2A2A' }} />
+                            <Tooltip contentStyle={TooltipStyle} formatter={v => [v == null ? '—' : `${v}%`, 'Growth']} cursor={{ fill: '#2A2A2A' }} />
                             <Bar dataKey="growth" radius={[4, 4, 0, 0]}>
                                 {chartData.map((entry, index) => (
                                     <Cell key={`cell-${index}`} fill={entry.growth >= 0 ? '#22C55E' : '#EF4444'} />
