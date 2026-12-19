@@ -251,6 +251,7 @@ export default function Revenue() {
             {/* ── Payment History Table ── */}
             <Card title="Payment History" subtitle={`Showing ${filteredHistory.length} transactions`}>
                 <DataTable
+                    className="ui-table--stack"
                     columns={paymentColumns}
                     data={filteredHistory}
                     rowKey={(p, i) => p.id + i}

@@ -163,6 +163,7 @@ export default function Schedule() {
 
             <Card title="Session Roster">
                 <DataTable
+                    className="ui-table--stack"
                     columns={columns}
                     data={filteredSessions}
                     emptyText="No sessions found for this filter."
