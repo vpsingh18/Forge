@@ -19,6 +19,8 @@ export default function AttendanceModal({
     const [cameraError,     setCameraError]     = useState(null)
     const [scanResult,      setScanResult]      = useState(null)   // { success, name }
     const [sessionComplete, setSessionComplete] = useState(false)  // after clock-out
+    const [manualOpen,      setManualOpen]      = useState(false)  // manual check-in search, for when the camera can't be used
+    const [query,           setQuery]           = useState('')
 
     const videoRef  = useRef(null)
     const canvasRef = useRef(null)
@@ -52,6 +54,8 @@ export default function AttendanceModal({
         stopCamera()
         setScanResult(null)
         setSessionComplete(false)
+        setManualOpen(false)
+        setQuery('')
         onClose()
     }
 
@@ -102,7 +106,7 @@ export default function AttendanceModal({
                 setScanning(true)
                 rafRef.current = requestAnimationFrame(tick)
             })
-            .catch(() => setCameraError('Camera access was denied. Please allow camera permission and try again.'))
+            .catch(() => { setCameraError('Camera access was denied. Please allow camera permission and try again.'); setManualOpen(true) })
     }
 
     // Opened from a session's Check in: start scanning straight away (component is remounted per open)
@@ -136,18 +140,29 @@ export default function AttendanceModal({
         // Look up in ALL members (not just PT) so any client's QR works
         const searchList = allMembers?.length ? allMembers : ptClients
         const member = searchList.find(c => c.id === data)
-        if (member) {
-            const outcome = onMarkClientAttendance(member)
-            setScanResult(outcome?.blocked === 'expired'
+        if (member) checkInMember(member)
+        else setScanResult({ success: false, name: data })
+    }
+
+    // Shared by QR scan and manual check-in, so both follow the same expired / already-in rules
+    function checkInMember(member, manual = false) {
+        const outcome = onMarkClientAttendance(member)
+        setScanResult({
+            manual,
+            ...(outcome?.blocked === 'expired'
                 ? { success: false, expired: true, name: member.name, expiryDate: member.expiryDate }
                 : outcome?.blocked === 'already'
                 ? { success: false, already: true, name: member.name, time: outcome.time }
                 : outcome?.blocked
                 ? { success: false, error: true, name: member.name }
-                : { success: true, name: member.name })
-        } else {
-            setScanResult({ success: false, name: data })
-        }
+                : { success: true, name: member.name }),
+        })
+    }
+
+    function handleManualCheckIn(member) {
+        stopCamera()
+        setQuery('')
+        checkInMember(member, true)
     }
 
     // ── Derived state ─────────────────────────────────────────────────────────
@@ -155,6 +170,11 @@ export default function AttendanceModal({
     const alreadyIn    = !!trainerRecord?.clockIn
     const alreadyOut   = !!trainerRecord?.clockOut
     const markedToday  = (clientAttendance || []).filter(r => r.date === today)
+    const q            = query.trim().toLowerCase()
+    const qDigits      = q.replace(/\D/g, '')
+    const manualMatches = !q ? [] : (allMembers?.length ? allMembers : ptClients || [])
+        .filter(m => (m.name || '').toLowerCase().includes(q) || (qDigits && (m.phone || '').replace(/\D/g, '').includes(qDigits)))
+        .slice(0, 8)
 
     return (
         <Modal isOpen={isOpen} onClose={handleClose} title="Mark Attendance">
@@ -308,9 +328,15 @@ export default function AttendanceModal({
                                             <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>Not a registered PT client</p>
                                         </>
                                     )}
-                                    <button className="btn btn-secondary btn-sm" style={{ marginTop: 4 }} onClick={() => { setScanResult(null); startCamera() }}>
-                                        Scan Again
-                                    </button>
+                                    {scanResult.manual ? (
+                                        <button className="btn btn-secondary btn-sm" style={{ marginTop: 4 }} onClick={() => setScanResult(null)}>
+                                            OK
+                                        </button>
+                                    ) : (
+                                        <button className="btn btn-secondary btn-sm" style={{ marginTop: 4 }} onClick={() => { setScanResult(null); startCamera() }}>
+                                            Scan Again
+                                        </button>
+                                    )}
                                 </div>
                             )}
                         </div>
@@ -330,6 +356,42 @@ export default function AttendanceModal({
                             <p style={{ fontSize: 11, color: '#ef4444', background: 'rgba(239,68,68,0.1)', padding: 'var(--space-2) var(--space-3)', borderRadius: 'var(--radius-md)' }}>
                                 {cameraError}
                             </p>
+                        )}
+
+                        {/* Manual check-in: fallback when the camera is blocked or the member's phone is dead */}
+                        {!manualOpen ? (
+                            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'center' }} onClick={() => setManualOpen(true)}>
+                                Camera not working? Check in manually
+                            </button>
+                        ) : (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+                                <p style={{ fontSize: 10, color: 'var(--text-muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                                    Manual check-in
+                                </p>
+                                <input
+                                    className="input"
+                                    type="search"
+                                    placeholder="Search member name or phone"
+                                    aria-label="Search member name or phone"
+                                    value={query}
+                                    onChange={e => setQuery(e.target.value)}
+                                    autoFocus
+                                />
+                                {q && manualMatches.length === 0 && (
+                                    <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>No members match "{query.trim()}".</p>
+                                )}
+                                {manualMatches.map(m => (
+                                    <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-2)', padding: 'var(--space-2) var(--space-3)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)' }}>
+                                        <div style={{ minWidth: 0 }}>
+                                            <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</div>
+                                            {m.phone && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{m.phone}</div>}
+                                        </div>
+                                        <button type="button" className="btn btn-primary btn-sm" onClick={() => handleManualCheckIn(m)}>
+                                            Check in
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
                         )}
 
                         {/* Today's marked clients */}
