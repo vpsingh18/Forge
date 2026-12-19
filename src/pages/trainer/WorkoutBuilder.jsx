@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { generateUuid } from '../../utils/helpers'
-import { Plus, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'lucide-react'
+import { Plus, Check, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'lucide-react'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -149,6 +149,9 @@ export default function WorkoutBuilder() {
     const [viewingDayId, setViewingDayId] = useState(null)
     const builderScrollRef = useRef(null)
     const lastAddedExIdRef = useRef(null)
+    const [justAdded, setJustAdded] = useState(null)
+    const justAddedTimerRef = useRef(null)
+    useEffect(() => () => clearTimeout(justAddedTimerRef.current), [])
 
     const viewingProgram = viewingProgramId
         ? programs.find(p => p.id === viewingProgramId) ?? null
@@ -198,6 +201,10 @@ export default function WorkoutBuilder() {
         setDays(prev => prev.map(d =>
             d.id === activeDayId ? { ...d, exercises: [...d.exercises, newEx] } : d
         ))
+        // On phones the builder sits below the library, so confirm on the tapped button itself
+        setJustAdded(ex.name)
+        clearTimeout(justAddedTimerRef.current)
+        justAddedTimerRef.current = setTimeout(() => setJustAdded(null), 1200)
     }
 
     useEffect(() => {
@@ -350,9 +357,10 @@ export default function WorkoutBuilder() {
                                         onClick={() => addExercise(ex)}
                                         disabled={!activeDayId}
                                         title={activeDayId ? `Add to ${activeDay?.label || activeDay?.day}` : 'Select a day first'}
-                                        style={{ width: 28, height: 28, borderRadius: '50%', background: activeDayId ? 'var(--accent)' : 'var(--bg-card)', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: activeDayId ? 'pointer' : 'not-allowed', flexShrink: 0, transition: 'transform 0.15s, opacity 0.15s', opacity: activeDayId ? 1 : 0.35 }}
+                                        aria-label={justAdded === ex.name ? `Added ${ex.name} to ${activeDay?.label || activeDay?.day}` : `Add ${ex.name}`}
+                                        style={{ width: 28, height: 28, borderRadius: '50%', background: justAdded === ex.name ? 'var(--success)' : activeDayId ? 'var(--accent)' : 'var(--bg-card)', border: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: activeDayId ? 'pointer' : 'not-allowed', flexShrink: 0, transition: 'transform 0.15s, opacity 0.15s', opacity: activeDayId ? 1 : 0.35 }}
                                     >
-                                        <Plus size={15} color="#fff" />
+                                        {justAdded === ex.name ? <Check size={15} color="#fff" /> : <Plus size={15} color="#fff" />}
                                     </button>
                                 </div>
                             )
