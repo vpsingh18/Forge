@@ -1108,13 +1108,96 @@ create policy "trainer_assigned_diets" on public.diets
         or member_id in (select id from public.members where profile_id = auth.uid())
     );
 
--- Sessions: trainers and members involved can read/create/update
+-- Sessions: the trainer has full access to their sessions; the member can read and update (cancel) theirs only.
+-- What a member may change is limited further by the protect_member_session_update trigger.
 drop policy if exists "trainer_member_sessions" on public.sessions;
-create policy "trainer_member_sessions" on public.sessions
+drop policy if exists "trainer_own_sessions" on public.sessions;
+create policy "trainer_own_sessions" on public.sessions
     for all using (
         trainer_id in (select id from public.trainers where profile_id = auth.uid())
-        or member_id in (select id from public.members where profile_id = auth.uid())
     );
+
+drop policy if exists "member_read_own_sessions" on public.sessions;
+create policy "member_read_own_sessions" on public.sessions
+    for select using (
+        member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+drop policy if exists "member_update_own_sessions" on public.sessions;
+create policy "member_update_own_sessions" on public.sessions
+    for update using (
+        member_id in (select id from public.members where profile_id = auth.uid())
+    ) with check (
+        member_id in (select id from public.members where profile_id = auth.uid())
+    );
+
+-- Members may only change a session's status, and only to:
+--   * Cancelled (from Pending/Confirmed) at least 12 hours before it starts (gym time: Asia/Kolkata), or
+--   * the app's close-out of past days: checked in -> Completed, Confirmed -> No-show, Pending -> Cancelled.
+-- Mirrors MEMBER_CANCEL_NOTICE_HOURS in src/utils/helpers.js. Owners, trainers and the service role are unaffected.
+create or replace function public.protect_member_session_update()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+    v_start_time time;
+    v_today date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+    if public.current_user_role() is distinct from 'member' then
+        return new;
+    end if;
+
+    if (to_jsonb(new) - 'status') is distinct from (to_jsonb(old) - 'status') then
+        raise exception 'Members can only cancel a PT session'
+            using errcode = '42501';
+    end if;
+
+    if new.status = old.status then
+        return new;
+    end if;
+
+    if old.status not in ('Pending', 'Confirmed') then
+        raise exception 'This PT session can no longer be changed'
+            using errcode = '42501';
+    end if;
+
+    -- Close-out of a past day, same rules as the app's auto-close in AppContext
+    if old.date < v_today then
+        if (new.status = 'Completed' and old.check_in is not null)
+            or (new.status = 'No-show' and old.status = 'Confirmed' and old.check_in is null)
+            or (new.status = 'Cancelled' and old.status = 'Pending' and old.check_in is null) then
+            return new;
+        end if;
+        raise exception 'Invalid status change for a past PT session'
+            using errcode = '42501';
+    end if;
+
+    if new.status <> 'Cancelled' then
+        raise exception 'Members can only cancel a PT session'
+            using errcode = '42501';
+    end if;
+
+    begin
+        v_start_time := old.time_from::time;  -- accepts '07:00' and '07:00 AM'
+    exception when others then
+        v_start_time := null;  -- unparseable time: allow, as the app does
+    end;
+
+    if v_start_time is not null
+        and ((old.date + v_start_time) at time zone 'Asia/Kolkata') < now() + interval '12 hours' then
+        raise exception 'PT sessions can only be cancelled at least 12 hours before they start. Contact your trainer.'
+            using errcode = '42501';
+    end if;
+
+    return new;
+end;
+$$;
+
+drop trigger if exists protect_member_session_update on public.sessions;
+create trigger protect_member_session_update
+    before update on public.sessions
+    for each row execute function public.protect_member_session_update();
 
 -- Progress logs & photos
 drop policy if exists "trainer_member_progress_logs" on public.progress_logs;

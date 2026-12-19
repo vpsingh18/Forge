@@ -1,9 +1,9 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { findCurrentMember, todayISO, sessionDisplay, sortSessionsNewestFirst } from '../../utils/helpers'
+import { findCurrentMember, todayISO, sessionDisplay, sortSessionsNewestFirst, memberCanCancelSession, rememberSelfCancelled, MEMBER_CANCEL_NOTICE_HOURS, formatDate, formatTime12 } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, EmptyState } from '../../components/ui'
+import { PageHeader, Card, EmptyState, FormActions } from '../../components/ui'
 import Modal from '../../components/Modal'
 import QRCode from '../../components/QRCode'
 import { CalendarDays, Clock, XCircle, QrCode } from 'lucide-react'
@@ -17,6 +17,7 @@ export default function BookSessions() {
 
     const [tab, setTab] = useState('upcoming')
     const [qrSession, setQrSession] = useState(null)
+    const [cancelTarget, setCancelTarget] = useState(null)
 
     const myBookings = useMemo(() => {
         return (state.sessions || [])
@@ -32,13 +33,9 @@ export default function BookSessions() {
     }, [myBookings])
 
     const handleCancel = (id) => {
-        // Remember own cancellations so the TopBar bell doesn't alert the member about them
-        const key = `forge_self_cancelled_${user?.id || 'member'}`
-        try {
-            const prev = JSON.parse(localStorage.getItem(key))
-            localStorage.setItem(key, JSON.stringify([...(Array.isArray(prev) ? prev : []), id]))
-        } catch { /* ignore storage errors */ }
+        rememberSelfCancelled(user?.id || 'member', id)
         dispatch({ type: 'CANCEL_SESSION', payload: id })
+        setCancelTarget(null)
     }
 
     return (
@@ -94,11 +91,13 @@ export default function BookSessions() {
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                                         <span className={`tag ${display.tag}`}>{display.label}</span>
-                                        {tab === 'upcoming' && !b.checkIn && (
-                                            <button className="btn btn-ghost btn-sm btn-danger-text" onClick={(e) => { e.stopPropagation(); handleCancel(b.id) }} title="Cancel session">
+                                        {tab === 'upcoming' && !b.checkIn && (memberCanCancelSession(b) ? (
+                                            <button className="btn btn-ghost btn-sm btn-danger-text" onClick={(e) => { e.stopPropagation(); setCancelTarget(b) }} title="Cancel session">
                                                 <XCircle size={15} /> Cancel
                                             </button>
-                                        )}
+                                        ) : (
+                                            <span style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Within {MEMBER_CANCEL_NOTICE_HOURS}h, contact your trainer to cancel</span>
+                                        ))}
                                     </div>
                                 </Card>
                             )
@@ -116,6 +115,22 @@ export default function BookSessions() {
                             Show this to your trainer at the start of the session. One scan checks you in for the session and the gym.
                         </p>
                     </div>
+                )}
+            </Modal>
+
+            <Modal isOpen={!!cancelTarget} onClose={() => setCancelTarget(null)} title="Cancel Session">
+                {cancelTarget && (
+                    <>
+                        <p>
+                            Cancel your session with {state.trainers.find(t => t.id === cancelTarget.trainerId)?.name || 'your trainer'} on {formatDate(cancelTarget.date)} · {formatTime12(cancelTarget.timeFrom)}?
+                        </p>
+                        <FormActions>
+                            <button className="btn btn-secondary btn-sm" onClick={() => setCancelTarget(null)}>Keep session</button>
+                            <button className="btn btn-danger-outline btn-sm" onClick={() => handleCancel(cancelTarget.id)}>
+                                <XCircle size={14} /> Cancel session
+                            </button>
+                        </FormActions>
+                    </>
                 )}
             </Modal>
 

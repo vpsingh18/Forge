@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes, formatTime12 } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes, formatTime12, rememberSelfCancelled } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
@@ -27,6 +27,10 @@ export default function TrainerDashboard() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
     const navigate = useNavigate()
+    const cancelSession = (id) => {
+        rememberSelfCancelled(user?.id || 'trainer', id)
+        dispatch({ type: 'CANCEL_SESSION', payload: id })
+    }
 
     const trainerData = findCurrentTrainer(state.trainers, user)
     const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
@@ -298,7 +302,7 @@ export default function TrainerDashboard() {
                                                         <button className="btn btn-primary btn-sm" onClick={() => setAttendanceModal('scan')}>Check in</button>
                                                         <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
                                                     </>}
-                                                    <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Cancel</button>
+                                                    <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => cancelSession(s.id)}>Cancel</button>
                                                 </div>
                                             )}
                                             {s.checkIn && !s.checkOut && (
@@ -332,7 +336,7 @@ export default function TrainerDashboard() {
                                             <span className="font-mono td-upcoming-time">{formatTime12(s.timeFrom)}</span>
                                             <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.clientName}</span>
                                             <span className={`tag ${disp.tag}`} style={{ fontSize: 9 }}>{disp.label}</span>
-                                            <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Cancel</button>
+                                            <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => cancelSession(s.id)}>Cancel</button>
                                         </div>
                                     )
                                 })}

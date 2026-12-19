@@ -159,6 +159,27 @@ export function timeToMinutes(time) {
     return h * 60 + Number(m[2])
 }
 
+// Members may cancel a PT session only up to this many hours before it starts
+export const MEMBER_CANCEL_NOTICE_HOURS = 12
+
+// True when the session starts at least MEMBER_CANCEL_NOTICE_HOURS from now (unparseable times count as cancellable)
+export function memberCanCancelSession(session, now = new Date()) {
+    const d = parseLocalDate(session.date)
+    const mins = timeToMinutes(session.timeFrom)
+    if (!d || mins == null) return true
+    d.setMinutes(mins)
+    return d.getTime() - now.getTime() >= MEMBER_CANCEL_NOTICE_HOURS * 3600000
+}
+
+// Remember sessions this user cancelled themselves, so the TopBar bell doesn't alert them about it (per device)
+export function rememberSelfCancelled(userKey, sessionId) {
+    const key = `forge_self_cancelled_${userKey}`
+    try {
+        const prev = JSON.parse(localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify([...(Array.isArray(prev) ? prev : []), sessionId]))
+    } catch { /* ignore storage errors */ }
+}
+
 export const HEATMAP_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 export const HEATMAP_HOURS = ['6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p', '2p', '3p', '4p', '5p', '6p', '7p', '8p']
 
