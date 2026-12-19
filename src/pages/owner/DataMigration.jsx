@@ -1,5 +1,7 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
+import { useAuth } from '../../context/AuthContext'
+import { fetchEmailsInUse } from '../../services/supabaseService'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, DataTable, Select } from '../../components/ui'
 import {
@@ -31,6 +33,7 @@ const CATEGORIES = [
 
 export default function DataMigration() {
     const { state, dispatch } = useApp()
+    const { user } = useAuth()
     const [category, setCategory] = useState('members')
     const [rawText, setRawText] = useState('')
     const [fileName, setFileName] = useState('')
@@ -40,7 +43,7 @@ export default function DataMigration() {
 
     const parsed = useMemo(() => parseImportInput(rawText), [rawText])
 
-    const validatedRows = useMemo(() => {
+    const mappedRows = useMemo(() => {
         if (parsed.records.length === 0) return []
         if (category === 'members') {
             return parsed.records.map((r, i) => mapMemberRow(r, i, state.members, state.trainers))
@@ -50,6 +53,35 @@ export default function DataMigration() {
         }
         return parsed.records.map((r, i) => mapMembershipUpdateRow(r, i, state.members))
     }, [parsed.records, category, state.members, state.trainers])
+
+    // Member/trainer imports: reject emails used by another Forge account (other role, other gym, or orphan login)
+    const checksEmails = category === 'members' || category === 'trainers'
+    const rowEmailsKey = useMemo(() => checksEmails
+        ? [...new Set(mappedRows.map(r => (r.data?.email || '').trim().toLowerCase()).filter(Boolean))].join(',')
+        : '', [mappedRows, checksEmails])
+    const [emailsInUse, setEmailsInUse] = useState({ key: '', taken: new Set() })
+    useEffect(() => {
+        if (!rowEmailsKey) return
+        let cancelled = false
+        fetchEmailsInUse(rowEmailsKey.split(',')).then(taken => {
+            if (!cancelled) setEmailsInUse({ key: rowEmailsKey, taken })
+        })
+        return () => { cancelled = true }
+    }, [rowEmailsKey])
+    const emailCheckPending = rowEmailsKey !== '' && emailsInUse.key !== rowEmailsKey
+
+    const validatedRows = useMemo(() => {
+        if (!checksEmails) return mappedRows
+        const norm = (e) => (e || '').trim().toLowerCase()
+        // Same-role emails in this gym are duplicates (skip/update), not conflicts
+        const sameRole = new Set((category === 'members' ? state.members : state.trainers).map(x => norm(x.email)))
+        const otherRole = new Set([norm(user?.email), ...(category === 'members' ? state.trainers : state.members).map(x => norm(x.email))])
+        return mappedRows.map(r => {
+            const e = norm(r.data?.email)
+            if (!r.valid || !e || sameRole.has(e) || !(otherRole.has(e) || emailsInUse.taken.has(e))) return r
+            return { ...r, valid: false, errors: ['Email already used by another Forge account', ...(r.errors || [])] }
+        })
+    }, [mappedRows, checksEmails, category, state.members, state.trainers, user?.email, emailsInUse])
 
     const stats = useMemo(() => {
         const valid = validatedRows.filter(r => r.valid && (!r.isDuplicate || duplicateMode === 'update')).length
@@ -309,7 +341,7 @@ export default function DataMigration() {
                             )}
                             <button
                                 className="btn btn-primary btn-sm"
-                                disabled={stats.valid === 0}
+                                disabled={stats.valid === 0 || emailCheckPending}
                                 onClick={handleImport}
                             >
                                 <Database size={14} /> Import {stats.valid} Record{stats.valid === 1 ? '' : 's'}

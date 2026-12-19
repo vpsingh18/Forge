@@ -79,6 +79,28 @@ Deno.serve(async (req) => {
             )
         }
 
+        // Fresh start for an email whose account was deleted: retire the old login by moving it to a
+        // placeholder address (its history stays attached to it, unseen) so a new login can be created.
+        const cleanEmail = email.trim().toLowerCase()
+        const { data: deletedProfile } = await adminClient
+            .from('profiles')
+            .select('id')
+            .eq('email', cleanEmail)
+            .not('deleted_at', 'is', null)
+            .maybeSingle()
+        if (deletedProfile) {
+            // shortcut: placeholder lives on the Forge team Gmail (Auth rejects test domains); move it to the Forge domain once verified
+            const retiredEmail = `forgefitnessapp.team+retired-${deletedProfile.id}@gmail.com`
+            const { error: retireErr } = await adminClient.auth.admin.updateUserById(deletedProfile.id, { email: retiredEmail, email_confirm: true })
+            if (retireErr) {
+                return new Response(
+                    JSON.stringify({ error: `Could not free this email from a deleted account: ${retireErr.message}` }),
+                    { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+                )
+            }
+            await adminClient.from('profiles').update({ email: retiredEmail }).eq('id', deletedProfile.id)
+        }
+
         const { data: createdData, error: createErr } = await adminClient.auth.admin.createUser({
             email: email.trim(),
             password: tempPassword,
@@ -120,21 +142,44 @@ Deno.serve(async (req) => {
                     from: fromEmail,
                     to: [email.trim()],
                     subject: `Welcome to ${gymName || 'Forge Fitness Hub'} — Your Temporary Login Credentials`,
+                    // Table layout with inline styles: the form email clients render reliably. Forge dark theme, amber accent.
                     html: `
-                        <div style="font-family: sans-serif; max-width: 520px; margin: 0 auto; padding: 24px; background: #0f0f0f; color: #f5f5f5; border-radius: 12px;">
-                            <h2 style="color: #f59e0b; margin-top: 0;">FORGE.</h2>
-                            <p>Hi ${safeName},</p>
-                            <p>Your membership account for <strong>${safeGym}</strong> has been created.</p>
-                            <div style="background: #1a1a1a; border: 1px solid #2a2a2a; border-radius: 8px; padding: 16px; margin: 16px 0;">
-                                <p style="margin: 4px 0;"><strong>Login Email:</strong> ${safeEmail}</p>
-                                <p style="margin: 4px 0;"><strong>Temporary Password:</strong> <code>${safePassword}</code></p>
-                            </div>
-                            <p>Please sign in using these credentials. You will be asked to immediately set a new password before accessing your member dashboard.</p>
-                            <p style="margin-top: 20px;">
-                                <a href="${safeUrl}" style="display: inline-block; padding: 10px 18px; background: #f59e0b; color: #0f0f0f; text-decoration: none; font-weight: 700; border-radius: 8px;">Sign In to Forge</a>
-                            </p>
-                        </div>
-                    `,
+<div style="margin:0;padding:32px 12px;background:#0a0a0a;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;margin:0 auto;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#e5e5e5;">
+    <tr><td style="background:#16120a;background-image:linear-gradient(135deg,#2a1d06 0%,#120e06 55%,#0f0f0f 100%);border:1px solid #2a2a2a;border-radius:16px;padding:44px 24px;text-align:center;">
+      <div style="font-size:40px;font-weight:800;letter-spacing:6px;color:#f59e0b;">FORGE.</div>
+      <div style="margin-top:10px;font-size:12px;letter-spacing:3px;text-transform:uppercase;color:#a3a3a3;">${safeGym}</div>
+    </td></tr>
+    <tr><td style="height:16px;"></td></tr>
+    <tr><td style="background:#141414;border:1px solid #2a2a2a;border-radius:16px;padding:32px 28px;font-size:15px;line-height:1.6;">
+      <p style="margin:0 0 16px;">Hi ${safeName},</p>
+      <p style="margin:0 0 16px;color:#d4d4d4;"><strong style="color:#ffffff;">${safeGym}</strong> has created your Forge member account. Forge is where you'll log workouts, follow your diet plan, book sessions and track your progress.</p>
+      <p style="margin:0 0 24px;color:#d4d4d4;">Sign in with the details below. You'll be asked to set your own password straight away.</p>
+      <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 auto 28px;"><tr><td style="border-radius:999px;background:#f59e0b;">
+        <a href="${safeUrl}" style="display:inline-block;padding:12px 28px;font-size:14px;font-weight:700;color:#0f0f0f;text-decoration:none;border-radius:999px;">Sign In to Forge &rarr;</a>
+      </td></tr></table>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border:1px solid #2a2a2a;border-radius:12px;background:#0f0f0f;">
+        <tr>
+          <td width="50%" style="padding:18px 16px;text-align:center;vertical-align:top;">
+            <div style="font-size:13px;font-weight:700;color:#ffffff;margin-bottom:6px;">Login Email</div>
+            <div style="font-size:14px;color:#d4d4d4;word-break:break-all;">${safeEmail}</div>
+          </td>
+          <td width="50%" style="padding:18px 16px;text-align:center;vertical-align:top;border-left:1px solid #2a2a2a;">
+            <div style="font-size:13px;font-weight:700;color:#ffffff;margin-bottom:6px;">Temporary Password</div>
+            <div style="font-size:15px;font-family:'SFMono-Regular',Menlo,Consolas,monospace;color:#f59e0b;letter-spacing:1px;">${safePassword}</div>
+          </td>
+        </tr>
+      </table>
+      <p style="margin:28px 0 0;color:#d4d4d4;">See you at the gym,</p>
+      <p style="margin:8px 0 0;color:#ffffff;font-weight:600;">The ${safeGym} team</p>
+    </td></tr>
+    <tr><td style="padding:24px 16px 0;text-align:center;font-size:12px;line-height:1.6;color:#737373;">
+      This email was sent to <span style="color:#a3a3a3;">${safeEmail}</span> because ${safeGym} created a Forge account for you.<br>
+      If you weren't expecting it, you can ignore this email.<br>
+      <span style="color:#f59e0b;font-weight:700;letter-spacing:2px;">FORGE.</span> &middot; Gym management
+    </td></tr>
+  </table>
+</div>`,
                 }),
             })
             if (res.ok) {

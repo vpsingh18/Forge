@@ -43,6 +43,7 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
     }
 
     // 1. Try Edge Function (creates confirmed user + sends email via Resend)
+    let functionError = 'unknown error'
     try {
         const { data, error } = await supabase.functions.invoke('create-member-account', {
             body: {
@@ -62,9 +63,17 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
                 warning: data.emailSent ? null : (data.emailError || 'Account created, but automated email delivery is not configured.'),
             }
         }
-    } catch {
-        // Fall through to client-side isolated signup
+        // FunctionsHttpError carries the function's Response; its JSON body has the real reason
+        const body = await error?.context?.json?.().catch(() => null)
+        functionError = body?.error || error?.message || functionError
+        // The function answered and refused (read-only gym, not an owner, email taken): don't bypass it with the fallback
+        if (error?.name === 'FunctionsHttpError') {
+            return { created: false, emailSent: false, tempPassword, email: cleanEmail, warning: functionError }
+        }
+    } catch (err) {
+        functionError = err?.message || functionError
     }
+    // Fallback only when the function could not be reached; tell the owner why automatic email failed
 
     // 2. Fallback: non-persisting client signUp so the Owner's active session is preserved
     try {
@@ -116,7 +125,7 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
             emailSent: false,
             tempPassword,
             email: cleanEmail,
-            warning: 'Member login account created. Deploy the create-member-account Edge Function with RESEND_API_KEY to send temporary password emails automatically.',
+            warning: `Automatic email unavailable (${functionError}). Member login account created; share the temporary password manually.`,
         }
     } catch (err) {
         return {
@@ -619,9 +628,8 @@ export const db = {
     async addMember(member) {
         unmarkAccountDeletedLocally(member?.email)
         if (!isSupabaseConfigured || !supabase) return
-        if (member?.email) {
-            await supabase.rpc('restore_user_access', { p_email: member.email }).then(() => {}, () => {})
-        }
+        // No restore_user_access here: a deleted member's old login is retired by the
+        // create-member-account function and a fresh login is created instead
         const { error } = await supabase.from('members').upsert(toDbMember(member), { onConflict: 'gym_id,email' })
         if (error) throw error
     },
@@ -1092,4 +1100,17 @@ export async function startGymSubscription(interval) {
         throw new Error(body?.error || 'Could not start the subscription.')
     }
     return data
+}
+
+// Lowercased emails already used by a Forge account or record (any gym/role) or by a login with no profile.
+// Fails open (empty set) on error: the create-member-account function still rejects registered emails.
+export async function fetchEmailsInUse(emails) {
+    const list = [...new Set(emails.map(e => (e || '').trim().toLowerCase()).filter(Boolean))]
+    if (!isSupabaseConfigured || !supabase || list.length === 0) return new Set()
+    const { data, error } = await supabase.rpc('emails_in_use', { p_emails: list })
+    if (error) {
+        console.error('Supabase emails_in_use error:', error.message)
+        return new Set()
+    }
+    return new Set(data || [])
 }
