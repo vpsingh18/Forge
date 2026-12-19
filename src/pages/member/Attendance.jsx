@@ -1,10 +1,10 @@
-import { useMemo } from 'react'
+import { useMemo, useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import QRCode from '../../components/QRCode'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState } from '../../components/ui'
-import { findCurrentMember, computeMemberStatus } from '../../utils/helpers'
+import { findCurrentMember, computeMemberStatus, checkInWindow, checkInKey, checkInCode } from '../../utils/helpers'
 
 export default function Attendance() {
     const { state } = useApp()
@@ -12,6 +12,20 @@ export default function Attendance() {
     const memberData = findCurrentMember(state.members, user)
     const memberId = memberData?.id || user?.id || 'member-1'
     const memberStatus = computeMemberStatus(memberData?.expiryDate, memberData?.status)
+    // Rotating, signed check-in QR: changes every window so a screenshot soon stops working
+    const [qrWindow, setQrWindow] = useState(checkInWindow)
+    const [qrValue, setQrValue] = useState('')
+    const qrKey = checkInKey(memberData, memberId)
+    useEffect(() => {
+        const t = setInterval(() => setQrWindow(checkInWindow()), 1000)
+        return () => clearInterval(t)
+    }, [])
+    useEffect(() => {
+        if (!qrKey) return
+        let live = true
+        checkInCode(qrKey, memberId, qrWindow).then(v => { if (live) setQrValue(v) })
+        return () => { live = false }
+    }, [qrKey, memberId, qrWindow])
 
     const myRecords = useMemo(() => {
         return (state.clientAttendance || [])
@@ -31,14 +45,13 @@ export default function Attendance() {
                 <Card title="Your Check-in QR" style={{ textAlign: 'center' }}>
 
                     <div style={{ width: 192, height: 192, margin: '0 auto var(--space-6)', position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <QRCode value={memberId} size={176} />
+                        {qrKey && qrValue
+                            ? <QRCode value={qrValue} size={176} />
+                            : <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>Check-in QR unavailable. Reload the page or ask the front desk.</p>}
                         <div style={{ position: 'absolute', inset: 0, borderRadius: 16, boxShadow: '0 0 30px rgba(245,158,11,0.25)', pointerEvents: 'none' }} />
                     </div>
 
-                    <p style={{ fontWeight: 700, marginBottom: 'var(--space-2)' }}>{memberData?.name || user?.name}</p>
-                    <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-4)' }}>
-                        ID: {memberId}
-                    </p>
+                    <p style={{ fontWeight: 700, marginBottom: 'var(--space-4)' }}>{memberData?.name || user?.name}</p>
                     {memberData?.expiryDate && (
                         <span className={`tag ${memberStatus === 'active' ? 'tag-success' : memberStatus === 'expiring' ? 'tag-warning' : 'tag-danger'}`}>
                             {memberStatus === 'active' ? '✓ Active Member' : memberStatus === 'expiring' ? '⚠ Expiring Soon' : '✕ Membership Expired'}

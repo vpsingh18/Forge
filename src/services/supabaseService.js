@@ -174,6 +174,7 @@ export function fromDbMember(row) {
         totalWorkouts: row.total_workouts ?? 0,
         points: row.points ?? 0,
         badges: row.badges || [],
+        checkinSecret: row.checkin_secret || null, // read-only: never sent back in toDbMember
         avatar: null,
     }
 }

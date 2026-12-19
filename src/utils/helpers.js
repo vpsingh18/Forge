@@ -1,5 +1,6 @@
 import { MET_VALUES } from '../data/workouts'
 import { membershipPlans as LEGACY_PLANS } from '../data/plans'
+import { isSupabaseConfigured } from '../lib/supabase'
 
 /**
  * Parse a YYYY-MM-DD or ISO date string to local midnight Date
@@ -109,6 +110,38 @@ export function formatCurrency(amount, currencySetting = 'INR (₹)') {
 export function todayISO() {
     const d = new Date()
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+// Member check-in QR is "<memberId>.<sig>": sig = first 64 bits of HMAC-SHA256(member's checkin_secret, "<memberId>.<30s window>")
+export function checkInWindow(now = Date.now()) {
+    return Math.floor(now / 30000)
+}
+
+// Signing key for a member's QR. Demo mode has no database secrets, so it falls back to the member id (demo data only).
+export function checkInKey(member, memberId) {
+    return member?.checkinSecret || (!isSupabaseConfigured ? memberId : null)
+}
+
+export async function checkInCode(key, memberId, window = checkInWindow()) {
+    const enc = new TextEncoder()
+    const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(`${memberId}.${window}`)), 0, 8)
+    return `${memberId}.${[...sig].map(b => b.toString(16).padStart(2, '0')).join('')}`
+}
+
+export function checkInQRMemberId(data) {
+    const dot = data.lastIndexOf('.')
+    return dot > 0 ? data.slice(0, dot) : null
+}
+
+// True if data is this member's QR, correctly signed, from the current window or one either side (~60s of validity)
+export async function verifyCheckInQR(data, key, memberId, now = Date.now()) {
+    if (!key) return false
+    const w = checkInWindow(now)
+    for (const win of [w, w - 1, w + 1]) {
+        if (await checkInCode(key, memberId, win) === data) return true
+    }
+    return false
 }
 
 // Share of members whose membership hasn't expired, as "85%"; "—" with no members

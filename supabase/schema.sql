@@ -166,6 +166,7 @@ create table if not exists public.members (
     total_workouts integer not null default 0,
     points integer not null default 0,
     badges text[] default '{}',
+    checkin_secret text not null default replace(gen_random_uuid()::text, '-', ''), -- signs the member's rotating check-in QR
     created_at timestamptz not null default now()
 );
 
@@ -182,6 +183,8 @@ alter table public.members add column if not exists visceral_fat integer;
 alter table public.members add column if not exists muscle_mass numeric(5,2);
 alter table public.members add column if not exists bone_mass numeric(4,2);
 alter table public.members add column if not exists body_water numeric(4,1);
+-- Volatile default: each existing row gets its own random secret
+alter table public.members add column if not exists checkin_secret text not null default replace(gen_random_uuid()::text, '-', '');
 
 create index if not exists idx_members_trainer on public.members(trainer_id);
 create index if not exists idx_members_expiry on public.members(expiry_date);
@@ -975,7 +978,7 @@ create policy "trainer_update_clients" on public.members
         and trainer_id in (select id from public.trainers where profile_id = auth.uid())
     );
 
--- RLS cannot restrict columns, so plan/payment fields, trainer_id, email and profile_id on members are guarded here: only the owner
+-- RLS cannot restrict columns, so plan/payment fields, trainer_id, email, profile_id and checkin_secret on members are guarded here: only the owner
 -- (or server contexts with no auth.uid(), e.g. the sign-up trigger and service role) may set them.
 -- Exception: a trainer may set trainer_id from empty to themselves (via claim_member).
 create or replace function public.protect_member_plan_fields()
@@ -998,7 +1001,13 @@ begin
         new.expiry_date := null;
         new.amount_paid := 0;
         new.trainer_id := null;
+        new.checkin_secret := replace(gen_random_uuid()::text, '-', '');
         return new;
+    end if;
+
+    if new.checkin_secret is distinct from old.checkin_secret then
+        raise exception 'Only the gym owner can change a member''s check-in secret'
+            using errcode = '42501';
     end if;
 
     if new.trainer_id is distinct from old.trainer_id
