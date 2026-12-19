@@ -380,7 +380,7 @@ export default function TrainerDashboard() {
                 title="My Member Roster"
                 headerActions={
                     <>
-                        <span className="tag tag-success">★ {clientCount} clients</span>
+                        <span className="tag tag-success">★ {clientCount} members</span>
                         <button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/members')}>View All →</button>
                     </>
                 }

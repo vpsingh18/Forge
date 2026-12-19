@@ -187,7 +187,7 @@ export default function OwnerDashboard() {
                                     <Avatar initials={t.initials} shape="rounded" style={{ background: ['var(--accent)', '#EC4899', '#8B5CF6', '#22C55E', '#3B82F6'][i % 5], color: 'var(--bg-primary)' }} />
                                     <div style={{ flex: 1 }}>
                                         <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{t.name}</p>
-                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{t.clients} clients · {t.retention} retention</p>
+                                        <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{t.clients} members · {t.retention} retention</p>
                                     </div>
                                     <span style={{ fontSize: 'var(--text-sm)', color: 'var(--accent)', fontWeight: 700 }}>★ {t.rating ?? '—'}</span>
                                 </div>

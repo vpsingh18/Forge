@@ -162,7 +162,7 @@ export default function TrainerMessages() {
                 <div className={`tm-layout ${mobileChatOpen ? 'tm-show-chat' : 'tm-show-list'}`}>
                     <Card className="tm-list" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
                         <p className="ui-form-label" style={{ marginBottom: 4 }}>
-                            Clients ({myClients.length})
+                            Members ({myClients.length})
                         </p>
                         {myClients.map(c => {
                             const active = c.id === selectedMemberId
@@ -203,7 +203,7 @@ export default function TrainerMessages() {
                             </div>
                             {!clientChatId && (
                                 <span className="tag tag-warning">
-                                    Client hasn&apos;t signed up yet
+                                    Member hasn&apos;t signed up yet
                                 </span>
                             )}
                         </div>

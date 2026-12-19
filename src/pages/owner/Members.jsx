@@ -602,7 +602,7 @@ export default function Members() {
                                     <option value="">— Unassigned —</option>
                                     {state.trainers.map(t => (
                                         <option key={t.id} value={t.id}>
-                                            {t.name} ({t.specialization} · {t.clientCount || 0} clients)
+                                            {t.name} ({t.specialization} · {t.clientCount || 0} members)
                                         </option>
                                     ))}
                                 </Select>
@@ -811,7 +811,7 @@ export default function Members() {
                                             )}
                                         </div>
                                         <div className="trainer-select-sub">
-                                            {t.specialization} · <Star size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.rating || '—'} · <Users size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.clientCount || 0} clients
+                                            {t.specialization} · <Star size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.rating || '—'} · <Users size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.clientCount || 0} members
                                         </div>
                                     </div>
                                     {isSelected && <span className="tag tag-success">Selected</span>}

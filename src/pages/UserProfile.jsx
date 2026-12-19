@@ -136,7 +136,7 @@ export default function UserProfile() {
                                 <Star size={16} /> Rating {trainerData?.rating || '4.8'}
                             </div>
                             <p className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 4 }}>
-                                {trainerData?.clientCount || 0} active clients · {trainerData?.experience || 0} yrs exp
+                                {trainerData?.clientCount || 0} active members · {trainerData?.experience || 0} yrs exp
                             </p>
                         </>
                     ) : (
