@@ -6,7 +6,10 @@ import { PageHeader, Card, StatGrid, DataTable, FormActions, Avatar, Select } fr
 import StatCard from '../../components/StatCard'
 import Modal from '../../components/Modal'
 import { CalendarDays, Clock, CheckCircle2, XCircle } from 'lucide-react'
-import { todayISO } from '../../utils/helpers'
+import { todayISO, sessionDisplay } from '../../utils/helpers'
+
+// Past dates are closed: same rule as the member's PT Sessions page (sessionDisplay)
+const isOpen = (s, status, today) => s.status === status && sessionDisplay(s, today).group === 'upcoming'
 
 export default function Schedule() {
     const { state, dispatch } = useApp()
@@ -20,15 +23,15 @@ export default function Schedule() {
     const allSessions = useMemo(() => state.sessions || [], [state.sessions])
 
     const todaySessions = allSessions.filter(s => s.date === todayDate)
-    const upcomingSessions = allSessions.filter(s => s.status === 'Confirmed')
-    const pendingSessions = allSessions.filter(s => s.status === 'Pending')
+    const upcomingSessions = allSessions.filter(s => isOpen(s, 'Confirmed', todayDate))
+    const pendingSessions = allSessions.filter(s => isOpen(s, 'Pending', todayDate))
 
     const filteredSessions = useMemo(() => {
         const q = search.trim().toLowerCase()
         return allSessions.filter(s => {
             if (dateFilter === 'Today' && s.date !== todayDate) return false
-            if (dateFilter === 'Upcoming' && s.status !== 'Confirmed') return false
-            if (dateFilter === 'Pending' && s.status !== 'Pending') return false
+            if (dateFilter === 'Upcoming' && !isOpen(s, 'Confirmed', todayDate)) return false
+            if (dateFilter === 'Pending' && !isOpen(s, 'Pending', todayDate)) return false
             if (q) {
                 const trainer = state.trainers.find(t => t.id === s.trainerId)
                 const match =
@@ -92,11 +95,10 @@ export default function Schedule() {
         {
             key: 'status',
             label: 'Status',
-            render: s => (
-                <span className={`tag tag-${s.status === 'Confirmed' ? 'success' : s.status === 'Pending' ? 'warning' : 'danger'}`}>
-                    {s.status}
-                </span>
-            ),
+            render: s => {
+                const d = sessionDisplay(s, todayDate)
+                return <span className={`tag ${d.tag}`}>{d.label}</span>
+            },
         },
         {
             key: 'action',
@@ -177,8 +179,8 @@ export default function Schedule() {
                                     Trainer: {selectedTrainer?.name || 'Assigned Trainer'}
                                 </p>
                             </div>
-                            <span className={`tag tag-${selectedSession.status === 'Confirmed' ? 'success' : selectedSession.status === 'Pending' ? 'warning' : 'danger'}`}>
-                                {selectedSession.status}
+                            <span className={`tag ${sessionDisplay(selectedSession, todayDate).tag}`}>
+                                {sessionDisplay(selectedSession, todayDate).label}
                             </span>
                         </div>
 
@@ -198,7 +200,7 @@ export default function Schedule() {
                                     <XCircle size={14} /> Cancel Session
                                 </button>
                             )}
-                            {selectedSession.status === 'Pending' && (
+                            {isOpen(selectedSession, 'Pending', todayDate) && (
                                 <button className="btn btn-primary btn-sm" onClick={() => handleConfirm(selectedSession.id)}>
                                     <CheckCircle2 size={14} /> Confirm Session
                                 </button>

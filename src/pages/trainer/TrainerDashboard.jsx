@@ -292,10 +292,13 @@ export default function TrainerDashboard() {
                                                 </div>
                                             </div>
                                             <span className={`tag ${disp.tag}`} style={{ fontSize: 9, flexShrink: 0 }}>{disp.label}</span>
-                                            {s.status === 'Confirmed' && !s.checkIn && (
+                                            {(s.status === 'Confirmed' || s.status === 'Pending') && !s.checkIn && (
                                                 <div className="td-session-actions">
-                                                    <button className="btn btn-primary btn-sm" onClick={() => setAttendanceModal('scan')}>Check in</button>
-                                                    <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
+                                                    {s.status === 'Confirmed' && <>
+                                                        <button className="btn btn-primary btn-sm" onClick={() => setAttendanceModal('scan')}>Check in</button>
+                                                        <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status: 'No-show' } })}>No-show</button>
+                                                    </>}
+                                                    <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Cancel</button>
                                                 </div>
                                             )}
                                             {s.checkIn && !s.checkOut && (
@@ -329,6 +332,7 @@ export default function TrainerDashboard() {
                                             <span className="font-mono td-upcoming-time">{formatTime12(s.timeFrom)}</span>
                                             <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{s.clientName}</span>
                                             <span className={`tag ${disp.tag}`} style={{ fontSize: 9 }}>{disp.label}</span>
+                                            <button className="btn btn-ghost btn-sm btn-danger-text" onClick={() => dispatch({ type: 'CANCEL_SESSION', payload: s.id })}>Cancel</button>
                                         </div>
                                     )
                                 })}

@@ -219,7 +219,7 @@ export function formatTime12(t) {
 export function sessionDisplay(session, today = todayISO()) {
     const { status, date } = session
     if (status === 'Cancelled') return { group: 'cancelled', label: 'Cancelled', tag: 'tag-danger' }
-    if (status === 'Completed') return { group: 'history', label: 'Attended', tag: 'tag-success' }
+    if (status === 'Completed') return { group: 'history', label: 'Completed', tag: 'tag-success' }
     if (status === 'No-show') return { group: 'history', label: 'No-show', tag: 'tag-danger' }
     if (date < today) return { group: 'history', label: status === 'Confirmed' ? 'Not marked' : 'Not confirmed', tag: 'tag-info' }
     return { group: 'upcoming', label: status, tag: status === 'Confirmed' ? 'tag-success' : 'tag-warning' }

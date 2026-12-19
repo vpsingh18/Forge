@@ -3,7 +3,7 @@ import { analytics } from '../data/analytics'
 import { useAuth } from './AuthContext'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { fetchAllData, subscribeToRealtimeChanges, db } from '../services/supabaseService'
-import { DEFAULT_GYM_SETTINGS, programToMemberWorkouts, computeMemberStatus } from '../utils/helpers'
+import { DEFAULT_GYM_SETTINGS, programToMemberWorkouts, computeMemberStatus, todayISO } from '../utils/helpers'
 
 const AppContext = createContext(null)
 
@@ -696,6 +696,17 @@ export function AppProvider({ children }) {
                 }
             })
     }, [scheduleSync])
+
+    // Close sessions from past days that were never resolved: attended -> Completed, Confirmed -> No-show, Pending -> Cancelled
+    useEffect(() => {
+        if (isDataLoading) return
+        const today = todayISO()
+        for (const s of state.sessions) {
+            if (s.date >= today || (s.status !== 'Confirmed' && s.status !== 'Pending')) continue
+            const status = s.checkIn ? 'Completed' : s.status === 'Confirmed' ? 'No-show' : 'Cancelled'
+            dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status } })
+        }
+    }, [state.sessions, isDataLoading, dispatch])
 
     return (
         <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
