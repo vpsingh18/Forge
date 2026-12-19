@@ -7,14 +7,14 @@ import { useEmailInUse } from '../../hooks/useEmailInUse'
 import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
-import { PageHeader, Select, Avatar } from '../../components/ui'
+import { PageHeader, Select, Avatar, DateInput } from '../../components/ui'
 import PageContainer from '../../layouts/PageContainer'
 import './Members.css'
 
 /* ── Factory: always produces a fresh default with today's date ── */
 function freshMember() {
     return {
-        name: '', email: '', phone: '', age: '', dob: '',
+        name: '', email: '', phone: '', age: '', dob: '', gender: '',
         goal: 'General Fitness', membershipType: 'regular', trainerId: '',
         status: 'active', joinDate: new Date().toISOString().split('T')[0],
         expiryDate: '', amountPaid: '', planId: '', discount: '',
@@ -22,6 +22,8 @@ function freshMember() {
         points: 0, badges: [], avatar: null
     }
 }
+
+const GENDERS = ['Male', 'Female', 'Others', 'Prefer not to Say']
 
 const GOALS = ['Muscle Gain', 'Weight Loss', 'Strength', 'General Fitness', 'Flexibility', 'Stamina', 'Toning']
 
@@ -62,6 +64,7 @@ function memberToForm(member) {
         amountPaid: member.amountPaid != null ? String(member.amountPaid) : '',
         discount: member.discount != null ? String(member.discount) : '',
         dob: member.dob || '',
+        gender: member.gender || '',
         planId: member.planId || '',
         trainerId: member.trainerId || ''
     }
@@ -223,8 +226,8 @@ export default function Members() {
             if (key === 'expiryDate') {
                 next.status = computeMemberStatus(value, prev.status)
             }
-            if (key === 'dob' && value && value <= new Date().toLocaleDateString('en-CA')) {
-                next.age = ageFromDob(value)
+            if (key === 'dob') {
+                next.age = value && value <= new Date().toLocaleDateString('en-CA') ? ageFromDob(value) : ''
             }
             return next
         })
@@ -306,6 +309,7 @@ export default function Members() {
     const today = new Date().toLocaleDateString('en-CA') // local YYYY-MM-DD
     const ageError = isNonNegative(form.age) ? '' : 'Age cannot be negative'
     const dobError = form.dob && form.dob > today ? 'Date of birth cannot be in the future' : ''
+    const isDobOk = mode !== 'add' || form.dob !== '' // required for new members; older records may lack one
     const planPrice = selectedPlan ? Number(selectedPlan.price) || 0 : null
     const discountError = discountMode === 'percent'
         ? (discountPct === '' || (Number(discountPct) >= 0 && Number(discountPct) <= 100) ? '' : 'Discount must be between 0% and 100%')
@@ -314,7 +318,7 @@ export default function Members() {
             : planPrice == null ? 'Discount cannot be negative' : `Discount must be between 0 and ${formatCurrency(planPrice, currencySetting)}`)
     const amountError = isNonNegative(form.amountPaid) ? '' : 'Amount cannot be negative'
 
-    const canProceedStep1 = form.name.trim() && isEmailOk && isPhoneOk && !ageError && !dobError
+    const canProceedStep1 = form.name.trim() && isEmailOk && isPhoneOk && !ageError && !dobError && isDobOk
     const canSavePlan = form.planId && form.joinDate && !discountError && !amountError
 
     // ── Save ──
@@ -568,16 +572,22 @@ export default function Members() {
                                     {phoneError && <span className="ui-form-error">{phoneError}</span>}
                                 </div>
                             </div>
-                            <div className="ui-form-grid ui-form-grid--2">
+                            <div className="ui-form-grid ui-form-grid--3">
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Date of Birth{mode === 'add' ? ' *' : ''}</label>
+                                    <DateInput max={today} value={form.dob} onChange={e => handleField('dob', e.target.value)} style={dobError ? { borderColor: 'var(--danger)' } : {}} />
+                                    {dobError && <span className="ui-form-error">{dobError}</span>}
+                                </div>
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Age</label>
-                                    <input className="input" type="number" min="0" value={form.age} onChange={e => handleField('age', e.target.value)} readOnly={!!form.dob} title={form.dob ? 'Calculated from date of birth' : undefined} placeholder="28" style={ageError ? { borderColor: 'var(--danger)' } : {}} />
+                                    <input className="input" value={form.age} readOnly title="Calculated from date of birth" placeholder="—" style={{ opacity: 0.7, ...(ageError ? { borderColor: 'var(--danger)' } : {}) }} />
                                     {ageError && <span className="ui-form-error">{ageError}</span>}
                                 </div>
                                 <div className="ui-form-field">
-                                    <label className="ui-form-label">Date of Birth</label>
-                                    <input className="input" type="date" max={today} value={form.dob} onChange={e => handleField('dob', e.target.value)} style={dobError ? { borderColor: 'var(--danger)' } : {}} />
-                                    {dobError && <span className="ui-form-error">{dobError}</span>}
+                                    <label className="ui-form-label">Gender</label>
+                                    <Select value={form.gender} onChange={e => handleField('gender', e.target.value)} placeholder="Select">
+                                        {GENDERS.map(g => <option key={g} value={g}>{g}</option>)}
+                                    </Select>
                                 </div>
                             </div>
                             <div className="ui-form-field">
@@ -629,13 +639,11 @@ export default function Members() {
                             <div className="ui-form-grid ui-form-grid--2">
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Joining Date *</label>
-                                    <input className="input" type="date" value={form.joinDate} onChange={e => handleJoinDateChange(e.target.value)} />
+                                    <DateInput value={form.joinDate} onChange={e => handleJoinDateChange(e.target.value)} />
                                 </div>
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Expiry Date</label>
-                                    <input
-                                        className="input"
-                                        type="date"
+                                    <DateInput
                                         value={form.expiryDate}
                                         readOnly={mode !== 'edit'}
                                         onChange={e => mode === 'edit' && handleField('expiryDate', e.target.value)}
