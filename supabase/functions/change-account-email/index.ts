@@ -1,7 +1,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-// Changes a member's or trainer's email everywhere it is used: their login (auth user), their profile
-// and their member/trainer record, so linking by email keeps working. Owner-only, own gym only.
+// Changes a member's or trainer's email everywhere it is stored: their login (auth user and its metadata
+// copy), their profile and their member/trainer record, so linking by email keeps working. Owner-only, own gym only.
 // Steps that already succeeded are undone if a later one fails. Both the old and the new address are
 // told about the change. The account itself (and all its data) stays the same.
 
@@ -86,13 +86,20 @@ Deno.serve(async (req) => {
             profileId = prof?.id || null
         }
 
-        // 1) login email
+        // 1) login email, plus the copy of it kept in the login's metadata (user_metadata.email)
+        let oldMeta: Record<string, unknown> = {}
         if (profileId) {
-            const { error } = await adminClient.auth.admin.updateUserById(profileId, { email: cleanEmail, email_confirm: true })
+            const { data: authUser } = await adminClient.auth.admin.getUserById(profileId)
+            oldMeta = authUser?.user?.user_metadata || {}
+            const { error } = await adminClient.auth.admin.updateUserById(profileId, {
+                email: cleanEmail,
+                email_confirm: true,
+                ...('email' in oldMeta ? { user_metadata: { ...oldMeta, email: cleanEmail } } : {}),
+            })
             if (error) return json({ error: `Could not change the login email: ${error.message}` }, 400)
         }
         const undoLogin = async () => {
-            if (profileId) await adminClient.auth.admin.updateUserById(profileId, { email: oldEmail, email_confirm: true })
+            if (profileId) await adminClient.auth.admin.updateUserById(profileId, { email: oldEmail, email_confirm: true, user_metadata: oldMeta })
         }
 
         // 2) profile email
