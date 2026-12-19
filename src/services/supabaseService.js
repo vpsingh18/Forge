@@ -521,6 +521,7 @@ export async function fetchAllData() {
         programs: (programsRes.data || []).map(p => ({
             ...p,
             createdAt: p.created_at ? toISODate(new Date(p.created_at)) : '',
+            createdBy: p.created_by || null,
             days: p.days || [],
         })),
         progressLogs,
@@ -773,6 +774,7 @@ export const db = {
         if (!isSupabaseConfigured || !supabase) return
         const row = {
             ...(isUuid(program.id) ? { id: program.id } : {}),
+            ...(isUuid(program.createdBy) ? { created_by: program.createdBy } : {}),
             name: program.name,
             goal: program.goal || null,
             level: program.level || null,

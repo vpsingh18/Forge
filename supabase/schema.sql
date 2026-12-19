@@ -910,9 +910,8 @@ create policy "member_read_own_membership_renewals" on public.membership_renewal
         member_id in (select id from public.members where profile_id = auth.uid())
     );
 
+-- Owners don't manage workout plans: they read programs via authenticated_read_programs only
 drop policy if exists "owner_all_programs" on public.programs;
-create policy "owner_all_programs" on public.programs
-    for all using (public.current_user_role() = 'owner');
 
 drop policy if exists "owner_all_workouts" on public.workouts;
 create policy "owner_all_workouts" on public.workouts
@@ -1084,10 +1083,30 @@ $$;
 revoke execute on function public.claim_member(uuid) from public, anon;
 grant execute on function public.claim_member(uuid) to authenticated;
 
--- Programs: trainers can create/read/delete; authenticated members can read assigned programs
+-- Programs: a gym-wide library. Every signed-in user can read (authenticated_read_programs below);
+-- trainers create programs as themselves and may change/delete only their own, and may not delete
+-- one that any member is still assigned to. A program with no recorded creator can't be changed
+-- from the app (backfill created_by for those).
+alter table public.programs alter column created_by set default auth.uid();
+
 drop policy if exists "trainer_all_programs" on public.programs;
-create policy "trainer_all_programs" on public.programs
-    for all using (public.current_user_role() = 'trainer');
+
+drop policy if exists "trainer_insert_own_programs" on public.programs;
+create policy "trainer_insert_own_programs" on public.programs
+    for insert with check (public.current_user_role() = 'trainer' and created_by = auth.uid());
+
+drop policy if exists "trainer_update_own_programs" on public.programs;
+create policy "trainer_update_own_programs" on public.programs
+    for update using (public.current_user_role() = 'trainer' and created_by = auth.uid())
+    with check (created_by = auth.uid());
+
+drop policy if exists "trainer_delete_own_programs" on public.programs;
+create policy "trainer_delete_own_programs" on public.programs
+    for delete using (
+        public.current_user_role() = 'trainer'
+        and created_by = auth.uid()
+        and not exists (select 1 from public.members m where m.assigned_program_id = programs.id)
+    );
 
 drop policy if exists "authenticated_read_programs" on public.programs;
 create policy "authenticated_read_programs" on public.programs
