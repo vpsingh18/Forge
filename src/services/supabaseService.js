@@ -2,6 +2,7 @@ import { createClient } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { DEFAULT_GYM_SETTINGS, isUuid, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
 import {
+    getLocalMemberAccounts,
     saveLocalMemberAccount,
     removeLocalMemberAccount,
     markAccountDeletedLocally,
@@ -135,6 +136,34 @@ export async function provisionMemberAccount({ email, name, gymName = 'Forge Fit
             email: cleanEmail,
             warning: err?.message || 'Failed to auto-create member login account.',
         }
+    }
+}
+
+// Change a member's/trainer's email on their login, profile and record together (server-side, owner only),
+// so the login and the record never disagree. Returns { ok, emailsSent, emailError } or { ok: false, error }.
+export async function changeAccountEmail({ kind, id, oldEmail, newEmail, gymName }) {
+    const cleanEmail = (newEmail || '').trim().toLowerCase()
+    if (!isSupabaseConfigured || !supabase) {
+        // Demo mode: move the locally saved demo login to the new email
+        const oldKey = (oldEmail || '').trim().toLowerCase()
+        const account = getLocalMemberAccounts()[oldKey]
+        if (account) {
+            saveLocalMemberAccount(cleanEmail, account)
+            removeLocalMemberAccount(oldKey)
+        }
+        return { ok: true, emailsSent: 0, emailError: null }
+    }
+    if (!isUuid(id)) return { ok: false, error: 'This record has not been saved yet. Try again in a moment.' }
+    try {
+        const { data, error } = await supabase.functions.invoke('change-account-email', {
+            body: { kind, id, newEmail: cleanEmail, gymName },
+        })
+        if (!error) return { ok: true, emailsSent: data?.emailsSent ?? 0, emailError: data?.emailError ?? null, loginChanged: Boolean(data?.loginChanged) }
+        // FunctionsHttpError carries the function's Response; its JSON body has the real reason
+        const body = await error?.context?.json?.().catch(() => null)
+        return { ok: false, error: body?.error || error.message || 'Could not change the email.' }
+    } catch (err) {
+        return { ok: false, error: err?.message || 'Could not change the email.' }
     }
 }
 
