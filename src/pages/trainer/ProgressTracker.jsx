@@ -139,11 +139,11 @@ export default function ProgressTracker() {
             <PageHeader
                 title="Progress"
                 accentTitle="Tracker"
-                subtitle={`Body composition check-ins · ${clients.length} client${clients.length !== 1 ? 's' : ''}`}
+                subtitle={`Body composition check-ins · ${clients.length} member${clients.length !== 1 ? 's' : ''}`}
             />
 
             {clients.length === 0 ? (
-                <EmptyState title="No clients assigned to you." />
+                <EmptyState title="No members assigned to you." />
             ) : (
                 <div className="card-grid">
                     {clients.map(client => {

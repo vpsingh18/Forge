@@ -10,9 +10,9 @@ const STEPS = {
         { title: 'Data-Driven Decisions', desc: 'Track revenue trends, payment due dates, and class utilization with real-time charts.' }
     ],
     trainer: [
-        { title: 'Welcome, Trainer 🏋️', desc: 'Build customized workout and diet plans for your clients in minutes.' },
-        { title: 'Track Progress', desc: 'Log measurements, capture progress photos, and monitor client improvements over time.' },
-        { title: 'Stay Connected', desc: 'Message your clients directly, view their attendance, and keep them motivated.' }
+        { title: 'Welcome, Trainer 🏋️', desc: 'Build customized workout and diet plans for your members in minutes.' },
+        { title: 'Track Progress', desc: 'Log measurements, capture progress photos, and monitor member improvements over time.' },
+        { title: 'Stay Connected', desc: 'Message your members directly, view their attendance, and keep them motivated.' }
     ],
     member: [
         { title: 'Welcome to Forge 🔥', desc: 'Your personal fitness companion — workouts, nutrition, and progress all in one place.' },

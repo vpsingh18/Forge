@@ -816,9 +816,9 @@ select.input.input-sm {
     max-height: 420px;
   }
 
-  /* Search fields in page headers fill the row (fixed desktop widths are inline) */
+  /* Search fields in page headers get their own full-width row; sharing a row squeezed them to ~40px (fixed desktop widths are inline) */
   .page-header-actions > .input {
-    flex: 1;
+    flex: 1 1 100%;
     width: auto !important;
     min-width: 0;
   }

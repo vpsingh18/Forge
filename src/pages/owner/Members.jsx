@@ -2,12 +2,12 @@ import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { provisionMemberAccount } from '../../services/supabaseService'
+import { provisionMemberAccount, changeAccountEmail } from '../../services/supabaseService'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
-import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO } from '../../utils/helpers'
+import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, parseLocalDate, rankBySearch } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
-import { PageHeader, Select, Avatar, DateInput } from '../../components/ui'
+import { PageHeader, Select, Avatar, DateInput, FormActions } from '../../components/ui'
 import PageContainer from '../../layouts/PageContainer'
 import './Members.css'
 
@@ -16,7 +16,7 @@ function freshMember() {
     return {
         name: '', email: '', phone: '', age: '', dob: '', gender: '',
         goal: 'General Fitness', membershipType: 'regular', trainerId: '',
-        status: 'active', joinDate: new Date().toISOString().split('T')[0],
+        status: 'active', joinDate: todayISO(),
         expiryDate: '', amountPaid: '', planId: '', discount: '',
         streak: 0, totalWorkouts: 0, weight: '', height: '',
         points: 0, badges: [], avatar: null
@@ -28,9 +28,9 @@ const GENDERS = ['Male', 'Female', 'Others', 'Prefer not to Say']
 const GOALS = ['Muscle Gain', 'Weight Loss', 'Strength', 'General Fitness', 'Flexibility', 'Stamina', 'Toning']
 
 function addDays(dateStr, days) {
-    const d = new Date(dateStr)
+    const d = parseLocalDate(dateStr)
     d.setDate(d.getDate() + days)
-    return d.toISOString().split('T')[0]
+    return toISODate(d)
 }
 
 /* ── Percent of plan price → discount amount string, rounded to 2 decimals ── */
@@ -107,6 +107,9 @@ export default function Members() {
     const [selectedTrainerId, setSelectedTrainerId] = useState('')
     const [provisioning, setProvisioning] = useState(false)
     const [accountCreatedInfo, setAccountCreatedInfo] = useState(null)
+    const [emailSaving, setEmailSaving] = useState(false)
+    const [emailSaveError, setEmailSaveError] = useState('')
+    const [emailNotice, setEmailNotice] = useState(null)
     const [copiedCreds, setCopiedCreds] = useState(false)
     const [paymentTarget, setPaymentTarget] = useState(null)
     const [paymentAmount, setPaymentAmount] = useState('')
@@ -124,16 +127,12 @@ export default function Members() {
     const showStep1 = (mode === 'add' || mode === 'edit') && step === 1
     const showStep2 = (mode === 'add' || mode === 'edit') ? step === 2 : mode === 'renew'
 
-    const filtered = state.members.filter(m => {
-        const assignedTrainer = m.trainerId ? state.trainers.find(t => t.id === m.trainerId) : null
-        const effectiveStatus = computeMemberStatus(m.expiryDate, m.status)
-        const q = search.toLowerCase()
-        const matchSearch = m.name.toLowerCase().includes(q) ||
-            m.email.toLowerCase().includes(q) ||
-            (assignedTrainer?.name || '').toLowerCase().includes(q)
-        const matchFilter = filter === 'all' || effectiveStatus === filter
-        return matchSearch && matchFilter
-    })
+    // Name matches first, then email, then the assigned trainer's name
+    const filtered = rankBySearch(
+        state.members.filter(m => filter === 'all' || computeMemberStatus(m.expiryDate, m.status) === filter),
+        m => [m.name, m.email, m.trainerId ? state.trainers.find(t => t.id === m.trainerId)?.name : ''],
+        search,
+    )
 
     // ── Openers ──
     const closeModal = () => {
@@ -150,6 +149,7 @@ export default function Members() {
     }
 
     const openEdit = (member) => {
+        setEmailSaveError('')
         setMode('edit')
         setStep(1)
         const formatted = memberToForm(member)
@@ -160,7 +160,7 @@ export default function Members() {
     }
 
     const openRenew = (member) => {
-        const today = new Date().toISOString().split('T')[0]
+        const today = todayISO()
         const effectiveStatus = computeMemberStatus(member.expiryDate, member.status)
         // Expiring: start the day after current expiry for continuity
         // Expired: start from today
@@ -221,6 +221,7 @@ export default function Members() {
 
     // ── Field handlers ──
     const handleField = (key, value) => {
+        if (key === 'email') setEmailSaveError('')
         setForm(prev => {
             const next = { ...prev, [key]: value }
             if (key === 'expiryDate') {
@@ -302,7 +303,7 @@ export default function Members() {
 
     const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format'
         : isDuplicateEmail ? 'A member with this email already exists'
-        : isEmailTaken ? 'This email is already used by another Forge account' : ''
+        : isEmailTaken ? 'This email is already used by another Forge account' : emailSaveError
     const phoneError = form.phone && !phoneRegex.test(form.phone) ? 'Invalid phone format' : ''
 
     const isNonNegative = (v) => String(v ?? '') === '' || Number(v) >= 0
@@ -320,6 +321,13 @@ export default function Members() {
 
     const canProceedStep1 = form.name.trim() && isEmailOk && isPhoneOk && !ageError && !dobError && isDobOk
     const canSavePlan = form.planId && form.joinDate && !discountError && !amountError
+
+    // What the owner should know after an email change (login updated? were both addresses notified?)
+    const describeEmailChange = (newEmail, result) => !result.loginChanged
+        ? `Email changed to ${newEmail}.`
+        : `Login email changed to ${newEmail}. The password stays the same. ` + (result.emailsSent === 2
+            ? 'Both the old and the new address were sent a notice.'
+            : `The notice emails could not all be sent${result.emailError ? ` (${result.emailError})` : ''}, so please let the member know.`)
 
     // ── Save ──
     const handleSave = async () => {
@@ -363,8 +371,20 @@ export default function Members() {
             return
         } else if (mode === 'edit') {
             if (!canProceedStep1 || discountError) return
+            // The email is their login: change it on the server everywhere first, so login and record never disagree
+            let emailResult = null
+            if (emailChanged) {
+                setEmailSaving(true)
+                emailResult = await changeAccountEmail({
+                    kind: 'member', id: form.id, oldEmail: originalEmail, newEmail: payload.email,
+                    gymName: state.settings?.gymName || user?.gymName,
+                })
+                setEmailSaving(false)
+                if (!emailResult.ok) { setEmailSaveError(emailResult.error); return }
+            }
             // payments are only added via Add / Renew / Record Payment, never by editing the total
-            dispatch({ type: 'UPDATE_MEMBER', payload: { ...payload, amountPaid: existing?.amountPaid || 0 } })
+            dispatch({ type: 'UPDATE_MEMBER', payload: { ...payload, email: emailChanged ? normalizedEmail : payload.email, amountPaid: existing?.amountPaid || 0 } })
+            if (emailResult) setEmailNotice(describeEmailChange(normalizedEmail, emailResult))
         } else if (mode === 'renew') {
             if (!canSavePlan) return
             const amount = payload.amountPaid
@@ -602,7 +622,7 @@ export default function Members() {
                                     <option value="">— Unassigned —</option>
                                     {state.trainers.map(t => (
                                         <option key={t.id} value={t.id}>
-                                            {t.name} ({t.specialization} · {t.clientCount || 0} clients)
+                                            {t.name} ({t.specialization} · {t.clientCount || 0} members)
                                         </option>
                                     ))}
                                 </Select>
@@ -755,8 +775,8 @@ export default function Members() {
                             </button>
                         )}
                         {mode === 'edit' && (
-                            <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!canProceedStep1 || !!discountError}>
-                                {config.saveLabel}
+                            <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!canProceedStep1 || !!discountError || emailSaving}>
+                                {emailSaving ? 'Changing email...' : config.saveLabel}
                             </button>
                         )}
                         {(mode === 'add' && step === 2 || mode === 'renew') && (
@@ -811,7 +831,7 @@ export default function Members() {
                                             )}
                                         </div>
                                         <div className="trainer-select-sub">
-                                            {t.specialization} · <Star size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.rating || '—'} · <Users size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.clientCount || 0} clients
+                                            {t.specialization} · <Star size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.rating || '—'} · <Users size={11} style={{ display: 'inline', verticalAlign: 'middle' }} /> {t.clientCount || 0} members
                                         </div>
                                     </div>
                                     {isSelected && <span className="tag tag-success">Selected</span>}
@@ -963,6 +983,16 @@ export default function Members() {
                     </div>
                 </div>
             </Modal>
+            {emailNotice && (
+                <Modal isOpen onClose={() => setEmailNotice(null)} title="Email Changed">
+                    <div className="ui-form">
+                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{emailNotice}</p>
+                        <FormActions>
+                            <button className="btn btn-primary btn-sm" onClick={() => setEmailNotice(null)}>OK</button>
+                        </FormActions>
+                    </div>
+                </Modal>
+            )}
         </PageContainer>
     )
 }

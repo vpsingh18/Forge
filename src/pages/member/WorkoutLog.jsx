@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext'
 import { calculateCalories, calculateTotalCalories, calorieWeight, findCurrentMember, generateUuid, withTickedDurations } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState } from '../../components/ui'
+import ProgramHistory from '../../components/ProgramHistory'
 
 export default function WorkoutLog() {
     const { state, dispatch } = useApp()
@@ -14,6 +15,7 @@ export default function WorkoutLog() {
 
     const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
+    const history = (state.workoutHistory || []).filter(w => w.memberId === memberData?.id)
     const weight = calorieWeight(memberData)
     const q = search.trim().toLowerCase()
     const filteredWorkouts = q
@@ -135,6 +137,12 @@ export default function WorkoutLog() {
                 </div>
                     )}
                 </>
+            )}
+
+            {history.length > 0 && (
+                <Card title="Past Programs" subtitle="Programs your trainer assigned before your current one">
+                    <ProgramHistory history={history} programs={state.programs} trainers={state.trainers} />
+                </Card>
             )}
         </PageContainer>
     )

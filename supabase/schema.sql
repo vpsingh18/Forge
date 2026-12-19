@@ -126,7 +126,7 @@ create table if not exists public.trainers (
     rating numeric(2,1) default 4.8,
     certifications text[] default '{}',
     status text not null default 'active' check (status in ('active', 'inactive')),
-    join_date date not null default current_date,
+    join_date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     sessions_this_month integer not null default 0,
     created_at timestamptz not null default now()
 );
@@ -159,7 +159,7 @@ create table if not exists public.members (
     discount numeric(10,2) default 0,
     assigned_program_id uuid,
     status text not null default 'active' check (status in ('active', 'expiring', 'expired')),
-    join_date date not null default current_date,
+    join_date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     expiry_date date,
     amount_paid numeric(10,2) default 0,
     streak integer not null default 0,
@@ -423,6 +423,10 @@ create table if not exists public.workouts (
 );
 
 alter table public.workouts add column if not exists program_id uuid;
+-- Assigning a new program archives the old workouts (kept as history) instead of deleting them.
+-- program_name is a snapshot so history still reads right if the program is deleted later.
+alter table public.workouts add column if not exists archived_at timestamptz;
+alter table public.workouts add column if not exists program_name text;
 create index if not exists idx_workouts_member on public.workouts(member_id);
 
 -- -----------------------------------------------------------------------------
@@ -475,7 +479,7 @@ create index if not exists idx_sessions_member on public.sessions(member_id);
 create table if not exists public.progress_logs (
     id uuid primary key default gen_random_uuid(),
     member_id uuid not null references public.members(id) on delete cascade,
-    date date not null default current_date,
+    date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     weight numeric(5,2),
     bmi numeric(4,1),
     body_fat numeric(4,1),
@@ -495,7 +499,7 @@ create table if not exists public.progress_photos (
     member_id uuid not null references public.members(id) on delete cascade,
     photo_url text not null,
     caption text,
-    taken_at date not null default current_date,
+    taken_at date not null default ((now() at time zone 'Asia/Kolkata')::date),
     created_at timestamptz not null default now()
 );
 
@@ -506,7 +510,7 @@ create table if not exists public.client_attendance (
     id uuid primary key default gen_random_uuid(),
     member_id uuid not null references public.members(id) on delete cascade,
     member_name text not null,
-    date date not null default current_date,
+    date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     time text not null,
     marked_by uuid references public.trainers(id) on delete set null,
     created_at timestamptz not null default now()
@@ -517,13 +521,23 @@ create index if not exists idx_client_att_member on public.client_attendance(mem
 create table if not exists public.trainer_attendance (
     id uuid primary key default gen_random_uuid(),
     trainer_id uuid not null references public.trainers(id) on delete cascade,
-    date date not null default current_date,
+    date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     check_in text,
     check_out text,
     status text default 'Present',
     created_at timestamptz not null default now(),
     unique (trainer_id, date)
 );
+
+-- The database runs in UTC; date defaults use the gym's IST date so rows written 00:00–05:30 IST aren't dated yesterday.
+-- shortcut: hard-coded Asia/Kolkata, move to a per-gym timezone setting if gyms outside India are onboarded.
+-- (create table if not exists does not update defaults on existing tables, hence the alters.)
+alter table public.trainers alter column join_date set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.members alter column join_date set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.progress_logs alter column date set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.progress_photos alter column taken_at set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.client_attendance alter column date set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.trainer_attendance alter column date set default ((now() at time zone 'Asia/Kolkata')::date);
 
 -- -----------------------------------------------------------------------------
 -- 9. Notifications, Messages & Gym Settings
@@ -900,9 +914,8 @@ create policy "member_read_own_membership_renewals" on public.membership_renewal
         member_id in (select id from public.members where profile_id = auth.uid())
     );
 
+-- Owners don't manage workout plans: they read programs via authenticated_read_programs only
 drop policy if exists "owner_all_programs" on public.programs;
-create policy "owner_all_programs" on public.programs
-    for all using (public.current_user_role() = 'owner');
 
 drop policy if exists "owner_all_workouts" on public.workouts;
 create policy "owner_all_workouts" on public.workouts
@@ -994,7 +1007,7 @@ begin
         new.plan_id := null;
         new.discount := 0;
         new.status := 'active';
-        new.join_date := current_date;
+        new.join_date := (now() at time zone 'Asia/Kolkata')::date;
         new.expiry_date := null;
         new.amount_paid := 0;
         new.trainer_id := null;
@@ -1074,10 +1087,30 @@ $$;
 revoke execute on function public.claim_member(uuid) from public, anon;
 grant execute on function public.claim_member(uuid) to authenticated;
 
--- Programs: trainers can create/read/delete; authenticated members can read assigned programs
+-- Programs: a gym-wide library. Every signed-in user can read (authenticated_read_programs below);
+-- trainers create programs as themselves and may change/delete only their own, and may not delete
+-- one that any member is still assigned to. A program with no recorded creator can't be changed
+-- from the app (backfill created_by for those).
+alter table public.programs alter column created_by set default auth.uid();
+
 drop policy if exists "trainer_all_programs" on public.programs;
-create policy "trainer_all_programs" on public.programs
-    for all using (public.current_user_role() = 'trainer');
+
+drop policy if exists "trainer_insert_own_programs" on public.programs;
+create policy "trainer_insert_own_programs" on public.programs
+    for insert with check (public.current_user_role() = 'trainer' and created_by = auth.uid());
+
+drop policy if exists "trainer_update_own_programs" on public.programs;
+create policy "trainer_update_own_programs" on public.programs
+    for update using (public.current_user_role() = 'trainer' and created_by = auth.uid())
+    with check (created_by = auth.uid());
+
+drop policy if exists "trainer_delete_own_programs" on public.programs;
+create policy "trainer_delete_own_programs" on public.programs
+    for delete using (
+        public.current_user_role() = 'trainer'
+        and created_by = auth.uid()
+        and not exists (select 1 from public.members m where m.assigned_program_id = programs.id)
+    );
 
 drop policy if exists "authenticated_read_programs" on public.programs;
 create policy "authenticated_read_programs" on public.programs

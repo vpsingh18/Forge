@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
+import { useLocation } from 'react-router-dom'
 import Sidebar from '../components/Sidebar'
+import ErrorBoundary from '../components/ErrorBoundary'
 import TopBar from '../components/TopBar'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
@@ -8,6 +10,7 @@ import './DashboardLayout.css'
 
 export default function DashboardLayout({ children }) {
     const { user } = useAuth()
+    const { pathname } = useLocation()
     const { state, saveError, clearSaveError } = useApp()
     const themeClass = `theme-${user?.role || 'owner'}`
     // trainers/members may override the gym theme for themselves; owners use the gym-wide theme they set
@@ -36,7 +39,8 @@ export default function DashboardLayout({ children }) {
                             <button type="button" className="save-error-dismiss" onClick={clearSaveError} aria-label="Dismiss">×</button>
                         </div>
                     )}
-                    {children}
+                    {/* keyed by path so moving to another page clears a crashed page */}
+                    <ErrorBoundary key={pathname}>{children}</ErrorBoundary>
                 </main>
             </div>
         </div>

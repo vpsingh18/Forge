@@ -104,7 +104,9 @@ export default function App() {
 
       {/* Trainer */}
       <Route path="/trainer" element={<ProtectedRoute allowedRole="trainer"><TrainerDashboard /></ProtectedRoute>} />
-      <Route path="/trainer/clients" element={<ProtectedRoute allowedRole="trainer"><Clients /></ProtectedRoute>} />
+      <Route path="/trainer/members" element={<ProtectedRoute allowedRole="trainer"><Clients /></ProtectedRoute>} />
+      {/* old URL, kept so existing bookmarks still work */}
+      <Route path="/trainer/clients" element={<Navigate to="/trainer/members" replace />} />
       <Route path="/trainer/workout-builder" element={<ProtectedRoute allowedRole="trainer"><WorkoutBuilder /></ProtectedRoute>} />
       <Route path="/trainer/diet-builder" element={<ProtectedRoute allowedRole="trainer"><DietBuilder /></ProtectedRoute>} />
       <Route path="/trainer/progress" element={<ProtectedRoute allowedRole="trainer"><ProgressTracker /></ProtectedRoute>} />

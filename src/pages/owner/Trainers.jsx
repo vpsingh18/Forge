@@ -4,16 +4,17 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, UserPlus, UserMinus } from 'lucide-react'
-import { generateUuid, formatDate } from '../../utils/helpers'
+import { generateUuid, formatDate, todayISO, rankBySearch } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, ActionToolbar, FormField, FormGrid, FormActions, Select, DateInput } from '../../components/ui'
 import Modal from '../../components/Modal'
+import { changeAccountEmail } from '../../services/supabaseService'
 
 const EMPTY_TRAINER = {
     name: '', email: '', phone: '', specialization: 'Strength & Conditioning',
     experience: '', rating: 0, clientCount: 0, activeClients: [],
     certifications: [], status: 'active',
-    joinDate: new Date().toISOString().split('T')[0],
+    joinDate: todayISO(),
     sessionsThisMonth: 0, avatar: null
 }
 
@@ -39,6 +40,9 @@ export default function Trainers() {
     const [certInput, setCertInput] = useState('')
     const [manageClientsTrainerId, setManageClientsTrainerId] = useState(null)
     const [clientSearch, setClientSearch] = useState('')
+    const [emailSaving, setEmailSaving] = useState(false)
+    const [emailSaveError, setEmailSaveError] = useState('')
+    const [emailNotice, setEmailNotice] = useState(null)
 
     const openAdd = () => {
         setEditing(null)
@@ -48,13 +52,17 @@ export default function Trainers() {
     }
 
     const openEdit = (trainer) => {
+        setEmailSaveError('')
         setEditing(trainer)
         setForm({ ...trainer, experience: String(trainer.experience) })
         setCertInput('')
         setModalOpen(true)
     }
 
-    const handleField = (key, value) => setForm(prev => ({ ...prev, [key]: value }))
+    const handleField = (key, value) => {
+        if (key === 'email') setEmailSaveError('')
+        setForm(prev => ({ ...prev, [key]: value }))
+    }
 
     const addCert = () => {
         if (!certInput.trim()) return
@@ -86,18 +94,37 @@ export default function Trainers() {
 
     const emailError = form.email && !emailRegex.test(form.email) ? 'Invalid email format'
         : isDuplicateEmail ? 'A trainer with this email already exists'
-        : isEmailTaken ? 'This email is already used by another Forge account' : ''
+        : isEmailTaken ? 'This email is already used by another Forge account' : emailSaveError
     const phoneError = form.phone && !phoneRegex.test(form.phone) ? 'Invalid phone format' : ''
     const experienceError = isExperienceOk ? '' : 'Experience cannot be negative'
 
-    const handleSave = () => {
+    // What the owner should know after an email change (login updated? were both addresses notified?)
+    const describeEmailChange = (newEmail, result) => !result.loginChanged
+        ? `Email changed to ${newEmail}.`
+        : `Login email changed to ${newEmail}. The password stays the same. ` + (result.emailsSent === 2
+            ? 'Both the old and the new address were sent a notice.'
+            : `The notice emails could not all be sent${result.emailError ? ` (${result.emailError})` : ''}, so please let the trainer know.`)
+
+    const handleSave = async () => {
         if (!form.name.trim() || !isEmailOk || !isPhoneOk || !isExperienceOk) return
 
         if (editing) {
+            // The email is their login: change it on the server everywhere first, so login and record never disagree
+            let emailResult = null
+            if (emailChanged) {
+                setEmailSaving(true)
+                emailResult = await changeAccountEmail({
+                    kind: 'trainer', id: editing.id, oldEmail: editing.email, newEmail: form.email,
+                    gymName: state.settings?.gymName || user?.gymName,
+                })
+                setEmailSaving(false)
+                if (!emailResult.ok) { setEmailSaveError(emailResult.error); return }
+            }
             dispatch({
                 type: 'UPDATE_TRAINER',
-                payload: { ...form, experience: Number(form.experience) }
+                payload: { ...form, email: emailChanged ? form.email.trim().toLowerCase() : form.email, experience: Number(form.experience) }
             })
+            if (emailResult) setEmailNotice(describeEmailChange(form.email.trim().toLowerCase(), emailResult))
         } else {
             dispatch({
                 type: 'ADD_TRAINER',
@@ -123,16 +150,12 @@ export default function Trainers() {
         })
     }
 
-    const filteredTrainers = state.trainers.filter(t => {
-        const q = search.trim().toLowerCase()
-        const matchSearch = !q ||
-            t.name?.toLowerCase().includes(q) ||
-            t.email?.toLowerCase().includes(q) ||
-            t.specialization?.toLowerCase().includes(q) ||
-            (t.certifications || []).some(c => c.toLowerCase().includes(q))
-        const matchStatus = statusFilter === 'all' || t.status === statusFilter
-        return matchSearch && matchStatus
-    })
+    // Name matches first, then email, specialization, certifications
+    const filteredTrainers = rankBySearch(
+        state.trainers.filter(t => statusFilter === 'all' || t.status === statusFilter),
+        t => [t.name, t.email, t.specialization, (t.certifications || []).join(' ')],
+        search,
+    )
 
     return (
         <PageContainer>
@@ -174,7 +197,7 @@ export default function Trainers() {
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
                                 {[
                                     { icon: Star, label: 'Rating', value: trainer.rating != null ? `${trainer.rating} (${trainer.ratingCount})` : '—', mono: true },
-                                    { icon: Users, label: 'Clients', value: trainer.clientCount, mono: true },
+                                    { icon: Users, label: 'Members', value: trainer.clientCount, mono: true },
                                     { icon: Dumbbell, label: 'Sessions/Month', value: trainer.sessionsThisMonth, mono: true },
                                     { icon: Award, label: 'Experience', value: `${trainer.experience} yrs`, mono: false }
                                 ].map((stat) => {
@@ -218,7 +241,7 @@ export default function Trainers() {
                                     }}
                                     title="Assign or modify members"
                                 >
-                                    <Users size={14} /> Clients ({trainer.clientCount || 0})
+                                    <Users size={14} /> Members ({trainer.clientCount || 0})
                                 </button>
                                 <button className="btn btn-ghost btn-sm" onClick={() => openEdit(trainer)} title="Edit">
                                     <Pencil size={14} /> Edit
@@ -315,8 +338,8 @@ export default function Trainers() {
 
                     <FormActions>
                         <button className="btn btn-secondary btn-sm" onClick={() => setModalOpen(false)}>Cancel</button>
-                        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!form.name.trim() || !isEmailOk || !isExperienceOk}>
-                            {editing ? 'Save Changes' : 'Add Trainer'}
+                        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!form.name.trim() || !isEmailOk || !isExperienceOk || emailSaving}>
+                            {emailSaving ? 'Changing email...' : editing ? 'Save Changes' : 'Add Trainer'}
                         </button>
                     </FormActions>
                 </div>
@@ -431,6 +454,16 @@ export default function Trainers() {
                     </FormActions>
                 </div>
             </Modal>
+            {emailNotice && (
+                <Modal isOpen onClose={() => setEmailNotice(null)} title="Email Changed">
+                    <div className="ui-form">
+                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>{emailNotice}</p>
+                        <FormActions>
+                            <button className="btn btn-primary btn-sm" onClick={() => setEmailNotice(null)}>OK</button>
+                        </FormActions>
+                    </div>
+                </Modal>
+            )}
         </PageContainer>
     )
 }

@@ -2,12 +2,12 @@ import { MET_VALUES } from '../data/workouts'
 import { membershipPlans as LEGACY_PLANS } from '../data/plans'
 
 /**
- * Parse a YYYY-MM-DD or ISO date string to local midnight Date
+ * Parse a YYYY-MM-DD or ISO date string to local midnight Date (a full timestamp uses its local day, not its UTC prefix)
  */
-function parseLocalDate(dateString) {
+export function parseLocalDate(dateString) {
     if (!dateString) return null
     const str = String(dateString).trim()
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(str)
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str)
     if (match) {
         return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
     }
@@ -115,6 +115,29 @@ export function todayISO() {
 export function retentionPct(members) {
     if (!members.length) return '—'
     return `${Math.round(members.filter(m => computeMemberStatus(m.expiryDate, m.status) !== 'expired').length / members.length * 100)}%`
+}
+
+// Search ranking: fields are in priority order (e.g. [name, email, trainer]). Lower = better; -1 = no match.
+// Within a field: starts with the query, then a word starts with it, then it appears anywhere.
+export function searchRank(fields, query) {
+    const q = (query || '').trim().toLowerCase()
+    if (!q) return 0
+    for (let i = 0; i < fields.length; i++) {
+        const f = (fields[i] || '').toLowerCase()
+        if (f.startsWith(q)) return i * 3
+        if (f.split(/[\s@._-]+/).some(w => w.startsWith(q))) return i * 3 + 1
+        if (f.includes(q)) return i * 3 + 2
+    }
+    return -1
+}
+
+// Items matching the query, best match first (stable, so equal matches keep their order)
+export function rankBySearch(items, getFields, query) {
+    return items
+        .map(item => ({ item, rank: searchRank(getFields(item), query) }))
+        .filter(r => r.rank >= 0)
+        .sort((a, b) => a.rank - b.rank)
+        .map(r => r.item)
 }
 
 // "07:00" (trainer bookings) or "07:00 AM" (member requests) -> minutes since midnight; null if unparseable
@@ -363,6 +386,8 @@ export function programToMemberWorkouts(program, memberId, trainerId = null) {
         memberId,
         trainerId: trainerId || null,
         programId: program.id,
+        programName: program.name,
+        createdAt: todayISO(),
         name: day.label ? `${program.name} — ${day.label}` : program.name,
         day: day.day || 'Monday',
         exercises: (day.exercises || []).map(ex => {
@@ -550,6 +575,28 @@ export function setUserThemePref(userId, theme) {
 }
 
 // Payment records joined with member/plan info, newest first (Revenue page + exports)
+// Payment totals for the last `months` calendar months (local time), oldest first; empty months are 0.
+// growth is % vs the previous month, null when that month had no revenue.
+export function monthlyRevenue(payments, months = 7, now = new Date()) {
+    const keyOf = d => `${d.getFullYear()}-${d.getMonth()}`
+    const totals = {}
+    payments.forEach(p => {
+        if (!p.paidAt) return
+        const d = new Date(p.paidAt)
+        if (!Number.isNaN(d.getTime())) totals[keyOf(d)] = (totals[keyOf(d)] || 0) + (Number(p.amount) || 0)
+    })
+    const rows = []
+    for (let i = months; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+        rows.push({ month: d.toLocaleString('en-IN', { month: 'short' }), value: totals[keyOf(d)] || 0 })
+    }
+    // rows[0] is the month before the window, used only for the first month's growth
+    return rows.slice(1).map((r, i) => {
+        const prev = rows[i].value
+        return { ...r, growth: prev > 0 ? Number(((r.value - prev) / prev * 100).toFixed(1)) : null }
+    })
+}
+
 export function buildPaymentHistory(payments, members, settings) {
     return payments.map((p, i) => {
         const m = members.find(mem => mem.id === p.memberId)

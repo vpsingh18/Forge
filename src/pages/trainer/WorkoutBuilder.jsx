@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
-import { generateUuid } from '../../utils/helpers'
+import { useAuth } from '../../context/AuthContext'
+import { generateUuid, todayISO } from '../../utils/helpers'
 import { Plus, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'lucide-react'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
@@ -126,6 +127,8 @@ const uid = () => `${++_uid}-${Math.random().toString(36).slice(2, 7)}`
 
 export default function WorkoutBuilder() {
     const { state, dispatch } = useApp()
+    const { user } = useAuth()
+    const [blockedDelete, setBlockedDelete] = useState(null) // { id, names } when a program in use can't be deleted
     const [searchParams, setSearchParams] = useSearchParams()
     const search = searchParams.get('q') || ''
     const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
@@ -263,7 +266,8 @@ export default function WorkoutBuilder() {
             payload: {
                 id: generateUuid(),
                 name: programName.trim(),
-                createdAt: new Date().toISOString().split('T')[0],
+                createdAt: todayISO(),
+                createdBy: user?.id ?? null,
                 days,
             }
         })
@@ -283,7 +287,7 @@ export default function WorkoutBuilder() {
             <PageHeader
                 title="Workout"
                 accentTitle="Builder"
-                subtitle={`${state.programs.length} saved program${state.programs.length !== 1 ? 's' : ''} · Assign to PT clients after saving`}
+                subtitle={`${state.programs.length} saved program${state.programs.length !== 1 ? 's' : ''} · Assign to PT members after saving`}
             />
 
             <div className="wb-workspace">
@@ -536,6 +540,15 @@ export default function WorkoutBuilder() {
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--space-4)', alignItems: 'stretch' }}>
                         {state.programs.map(prog => {
                             const totalEx = prog.days.reduce((a, d) => a + d.exercises.length, 0)
+                            // Only the creator may delete (also enforced by RLS); old programs with no creator are owner-only
+                            const isMine = !!prog.createdBy && prog.createdBy === user?.id
+                            const creatorName = isMine ? 'you' : state.trainers.find(t => t.profileId === prog.createdBy)?.name
+                            const handleDelete = () => {
+                                // Deleting would unlink members (possibly another trainer's) from their program
+                                const users = state.members.filter(m => m.assignedProgramId === prog.id)
+                                if (users.length) setBlockedDelete({ id: prog.id, names: users.map(m => m.name) })
+                                else dispatch({ type: 'DELETE_PROGRAM', payload: prog.id })
+                            }
                             return (
                                 <Card variant="interactive" key={prog.id} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
                                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
@@ -547,6 +560,9 @@ export default function WorkoutBuilder() {
                                             <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginTop: 2 }}>
                                                 {prog.days.length} day{prog.days.length !== 1 ? 's' : ''}/week &middot; {totalEx} exercises &middot; {prog.createdAt}
                                             </p>
+                                            {creatorName && (
+                                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>by {creatorName}</p>
+                                            )}
                                         </div>
                                     </div>
                                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -564,13 +580,23 @@ export default function WorkoutBuilder() {
                                         >
                                             <Eye size={13} /> View
                                         </button>
-                                        <button
-                                            className="btn btn-danger-outline btn-sm"
-                                            onClick={() => dispatch({ type: 'DELETE_PROGRAM', payload: prog.id })}
-                                        >
-                                            <Trash2 size={13} />
-                                        </button>
+                                        {isMine && (
+                                            <button
+                                                className="btn btn-danger-outline btn-sm"
+                                                aria-label={`Delete ${prog.name}`}
+                                                onClick={handleDelete}
+                                            >
+                                                <Trash2 size={13} />
+                                            </button>
+                                        )}
                                     </FormActions>
+                                    {blockedDelete?.id === prog.id && (
+                                        <p role="alert" style={{ fontSize: 'var(--text-xs)', color: 'var(--danger)' }}>
+                                            Can&apos;t delete: assigned to {blockedDelete.names.slice(0, 3).join(', ')}
+                                            {blockedDelete.names.length > 3 ? ` and ${blockedDelete.names.length - 3} more` : ''}.
+                                            {' '}Assign {blockedDelete.names.length === 1 ? 'them' : 'each of them'} a different program first.
+                                        </p>
+                                    )}
                                 </Card>
                             )
                         })}
