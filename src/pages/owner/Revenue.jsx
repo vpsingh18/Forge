@@ -15,7 +15,6 @@ export default function Revenue() {
     const { state } = useApp()
     const { members, payments } = state
 
-    const [search, setSearch] = useState('')
     const [dateRange, setDateRange] = useState('1 Month')
     const [planFilter, setPlanFilter] = useState('All Plans')
     const [exportModal, setExportModal] = useState(false)
@@ -43,9 +42,6 @@ export default function Revenue() {
     // Filter payment history
     const filteredHistory = useMemo(() => {
         return paymentHistory.filter(p => {
-            // Text search
-            if (search && !p.member.toLowerCase().includes(search.toLowerCase()) && !p.receipt.toLowerCase().includes(search.toLowerCase())) return false
-
             // Plan filter
             if (planFilter === 'Premium / PT' && p.type !== 'pt') return false
             if (planFilter === 'Standard / Regular' && p.type === 'pt') return false
@@ -61,7 +57,7 @@ export default function Revenue() {
 
             return true
         })
-    }, [paymentHistory, search, planFilter, dateRange])
+    }, [paymentHistory, planFilter, dateRange])
 
     const handleExport = () => {
         downloadRevenueCsv(paymentHistory, exportRange, exportPlan)
@@ -152,13 +148,6 @@ export default function Revenue() {
                 subtitle="Financial overview and payment history"
                 actions={
                     <>
-                        <input
-                            className="input input-sm"
-                            style={{ width: 200 }}
-                            placeholder="Search member or receipt..."
-                            value={search}
-                            onChange={e => setSearch(e.target.value)}
-                        />
                         <Select size="sm" style={{ width: 150 }} value={planFilter} onChange={e => setPlanFilter(e.target.value)}>
                             <option>All Plans</option>
                             <option>Premium / PT</option>
