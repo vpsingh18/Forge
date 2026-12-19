@@ -66,18 +66,18 @@ export default function ProgressPhotos() {
             <PageHeader
                 title="Progress"
                 accentTitle="Photos"
-                subtitle={`Visual check-ins · ${ptClients.length} PT client${ptClients.length !== 1 ? 's' : ''}`}
+                subtitle={`Visual check-ins · ${ptClients.length} PT member${ptClients.length !== 1 ? 's' : ''}`}
             />
 
             {ptClients.length === 0 ? (
                 <EmptyState
                     icon={<Camera size={40} strokeWidth={1.5} />}
-                    title="No PT clients assigned"
+                    title="No PT members assigned"
                 />
             ) : (
                 <div className="pp-layout">
                     <Card>
-                        <p className="ui-form-label" style={{ marginBottom: 'var(--space-3)' }}>PT Clients</p>
+                        <p className="ui-form-label" style={{ marginBottom: 'var(--space-3)' }}>PT Members</p>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1)' }}>
                             {ptClients.map(c => {
                                 const count = (photos[c.id] ?? []).length

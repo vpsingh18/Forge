@@ -171,7 +171,7 @@ export default function DietBuilder() {
             <PageHeader
                 title="Diet"
                 accentTitle="Builder"
-                subtitle="Create and assign personalised meal plans for PT clients"
+                subtitle="Create and assign personalised meal plans for PT members"
             />
 
             {/* ══ Setup, Targets & Quick-Add Controls Panel ══ */}
@@ -189,13 +189,13 @@ export default function DietBuilder() {
                     accentColor="var(--accent)"
                     title={
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                            <Target size={16} color="var(--accent)" /> Client &amp; Daily Targets
+                            <Target size={16} color="var(--accent)" /> Member &amp; Daily Targets
                         </span>
                     }
-                    subtitle="Select client and adjust calorie/macro goals"
+                    subtitle="Select member and adjust calorie/macro goals"
                 >
                     <div className="db-targets-grid">
-                        <FormField label="PT Client">
+                        <FormField label="PT Member">
                             <Select value={selectedMemberId} onChange={e => setSelectedMemberId(e.target.value)}>
                                 {ptClients.map(c => (
                                     <option key={c.id} value={c.id}>{c.name} ({c.goal})</option>

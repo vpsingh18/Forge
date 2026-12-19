@@ -4,7 +4,7 @@ import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, DataTable, Select, FormActions } from '../../components/ui'
 import Modal from '../../components/Modal'
 import MiniCalendar from '../../components/MiniCalendar'
-import { formatDate, todayISO } from '../../utils/helpers'
+import { formatDate, todayISO, timeToMinutes } from '../../utils/helpers'
 
 const toISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
@@ -44,12 +44,12 @@ export default function AttendanceLog() {
 
     const records = useMemo(() => (state.clientAttendance || [])
         .filter(r => (!fromDate || r.date >= fromDate) && (!toDate || r.date <= toDate) && (memberId === 'All' || r.memberId === memberId))
-        .sort((a, b) => b.date.localeCompare(a.date) || (b.time || '').localeCompare(a.time || '')),
+        .sort((a, b) => b.date.localeCompare(a.date) || (timeToMinutes(b.time) ?? 0) - (timeToMinutes(a.time) ?? 0)),
     [state.clientAttendance, fromDate, toDate, memberId])
 
     const trainerRecords = useMemo(() => (state.trainerAttendance || [])
         .filter(r => (!fromDate || r.date >= fromDate) && (!toDate || r.date <= toDate) && (trainerId === 'All' || r.trainerId === trainerId))
-        .sort((a, b) => b.date.localeCompare(a.date) || (b.clockIn || '').localeCompare(a.clockIn || '')),
+        .sort((a, b) => b.date.localeCompare(a.date) || (timeToMinutes(b.clockIn) ?? 0) - (timeToMinutes(a.clockIn) ?? 0)),
     [state.trainerAttendance, fromDate, toDate, trainerId])
 
     const isTrainers = view === 'trainers'

@@ -27,11 +27,11 @@ export default function TrainerMessages() {
     }, [state.members, state.messages, trainerData?.id])
 
     const [searchParams] = useSearchParams()
-    const [selectedId, setSelectedId] = useState(() => searchParams.get('clientId') || '')
+    const [selectedId, setSelectedId] = useState(() => searchParams.get('memberId') || '')
     const selectedMemberId = myClients.some(c => c.id === selectedId) ? selectedId : (myClients[0]?.id || '')
     // Phones show the client list or one chat, like a messaging app; desktop shows both
-    const [mobileChatOpen, setMobileChatOpen] = useState(() => Boolean(searchParams.get('clientId')))
-    const clientParam = searchParams.get('clientId') || ''
+    const [mobileChatOpen, setMobileChatOpen] = useState(() => Boolean(searchParams.get('memberId')))
+    const clientParam = searchParams.get('memberId') || ''
     const [lastClientParam, setLastClientParam] = useState(clientParam)
     if (clientParam !== lastClientParam) {
         setLastClientParam(clientParam)
@@ -151,13 +151,13 @@ export default function TrainerMessages() {
     return (
         <PageContainer variant="fullHeight" className={mobileChatOpen ? 'tm-chat-open' : ''}>
             <PageHeader
-                title="Client"
+                title="Member"
                 accentTitle="Messages"
-                subtitle="Chat directly with your assigned clients"
+                subtitle="Chat directly with your assigned members"
             />
 
             {myClients.length === 0 ? (
-                <EmptyState title="No clients assigned to you yet." />
+                <EmptyState title="No members assigned to you yet." />
             ) : (
                 <div className={`tm-layout ${mobileChatOpen ? 'tm-show-chat' : 'tm-show-list'}`}>
                     <Card className="tm-list" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
@@ -193,7 +193,7 @@ export default function TrainerMessages() {
 
                     <Card className="tm-chat" style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
                         <div style={{ borderBottom: '1px solid var(--border)', paddingBottom: 'var(--space-3)', marginBottom: 'var(--space-3)', display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 'var(--space-3)' }}>
-                            <button type="button" className="tm-back" aria-label="Back to clients" onClick={() => { markSeen(selectedMemberId); setMobileChatOpen(false) }}>
+                            <button type="button" className="tm-back" aria-label="Back to members" onClick={() => { markSeen(selectedMemberId); setMobileChatOpen(false) }}>
                                 <ArrowLeft size={18} />
                             </button>
                             {selectedClient && <Avatar name={selectedClient.name} size="sm" />}
@@ -227,7 +227,7 @@ export default function TrainerMessages() {
 
                         <div style={{ borderTop: '1px solid var(--border)', paddingTop: 'var(--space-4)', display: 'flex', gap: 'var(--space-3)', alignItems: 'flex-end', marginTop: 'var(--space-2)' }}>
                             <textarea
-                                placeholder={clientChatId ? `Message ${selectedClient?.name}...` : 'Client must sign up to receive messages'}
+                                placeholder={clientChatId ? `Message ${selectedClient?.name}...` : 'Member must sign up to receive messages'}
                                 value={text}
                                 onChange={e => setText(e.target.value)}
                                 onKeyDown={handleKeyDown}

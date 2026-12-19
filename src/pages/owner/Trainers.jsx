@@ -174,7 +174,7 @@ export default function Trainers() {
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)', marginBottom: 'var(--space-4)' }}>
                                 {[
                                     { icon: Star, label: 'Rating', value: trainer.rating != null ? `${trainer.rating} (${trainer.ratingCount})` : '—', mono: true },
-                                    { icon: Users, label: 'Clients', value: trainer.clientCount, mono: true },
+                                    { icon: Users, label: 'Members', value: trainer.clientCount, mono: true },
                                     { icon: Dumbbell, label: 'Sessions/Month', value: trainer.sessionsThisMonth, mono: true },
                                     { icon: Award, label: 'Experience', value: `${trainer.experience} yrs`, mono: false }
                                 ].map((stat) => {
@@ -218,7 +218,7 @@ export default function Trainers() {
                                     }}
                                     title="Assign or modify members"
                                 >
-                                    <Users size={14} /> Clients ({trainer.clientCount || 0})
+                                    <Users size={14} /> Members ({trainer.clientCount || 0})
                                 </button>
                                 <button className="btn btn-ghost btn-sm" onClick={() => openEdit(trainer)} title="Edit">
                                     <Pencil size={14} /> Edit

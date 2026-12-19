@@ -41,7 +41,7 @@ function buildMenuItems(role, hasUnreadReply) {
         ],
         trainer: [
             { path: '/trainer', icon: LayoutDashboard, label: 'Dashboard', short: 'Home', primary: true },
-            { path: '/trainer/clients', icon: Users, label: 'My Clients', short: 'Clients', primary: true },
+            { path: '/trainer/members', icon: Users, label: 'My Members', short: 'Members', primary: true },
             { path: '/trainer/workout-builder', icon: Dumbbell, label: 'Workout Plans', short: 'Plans', primary: true },
             { path: '/trainer/diet-builder', icon: UtensilsCrossed, label: 'Diet Charts' },
             { path: '/trainer/progress', icon: TrendingUp, label: 'Progress' },

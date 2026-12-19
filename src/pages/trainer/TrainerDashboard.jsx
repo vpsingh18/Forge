@@ -181,7 +181,7 @@ export default function TrainerDashboard() {
     const rosterColumns = [
         {
             key: 'client',
-            label: 'Client',
+            label: 'Member',
             render: c => (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                     <Avatar name={c.name} size="sm" shape="rounded" style={{ background: c.color, color: '#fff' }} />
@@ -231,7 +231,7 @@ export default function TrainerDashboard() {
             label: '',
             align: 'right',
             render: c => (
-                <button className="btn btn-secondary btn-sm" onClick={() => navigate('/trainer/clients')}>
+                <button className="btn btn-secondary btn-sm" onClick={() => navigate('/trainer/members')}>
                     {c.status === 'At Risk' ? 'Follow Up' : 'Edit Plan'}
                 </button>
             ),
@@ -257,10 +257,10 @@ export default function TrainerDashboard() {
             />
 
             <StatGrid cols={4}>
-                <StatCard label="My Clients" value={clientCount} sub={`${ptClients.length} PT members`} trend={atRiskCount ? `${atRiskCount} at risk (no visit in 7 days)` : 'No clients at risk'} trendDirection="none" trendVariant={atRiskCount ? 'danger' : 'success'} />
+                <StatCard label="My Members" value={clientCount} sub={`${ptClients.length} PT members`} trend={atRiskCount ? `${atRiskCount} at risk (no visit in 7 days)` : 'No members at risk'} trendDirection="none" trendVariant={atRiskCount ? 'danger' : 'success'} />
                 <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${formatTime12(todaysSessions[0].timeFrom)}` : 'No sessions'} trend={`${completedToday} of ${todaysSessions.length} completed`} trendDirection="none" trendVariant="info" />
-                <StatCard label="Clients On Track" value={`${onTrackCount}/${trackable}`} trend={trackable ? `${Math.round(onTrackCount / trackable * 100)}% progressing` : 'No trends yet'} trendDirection="none" trendVariant={trackable ? 'success' : 'info'} sub={`${clientCount - trackable} without 2+ progress logs`} />
-                <StatCard label="Needs Attention" value={attentionCount} trend={attentionCount ? `${attentionCount} client${attentionCount === 1 ? '' : 's'} to follow up` : 'All clients covered'} trendDirection="none" trendVariant={attentionCount ? 'danger' : 'success'} sub={`${noPlanCount} no plan · ${noLogCount} no log in 14d`} />
+                <StatCard label="Members On Track" value={`${onTrackCount}/${trackable}`} trend={trackable ? `${Math.round(onTrackCount / trackable * 100)}% progressing` : 'No trends yet'} trendDirection="none" trendVariant={trackable ? 'success' : 'info'} sub={`${clientCount - trackable} without 2+ progress logs`} />
+                <StatCard label="Needs Attention" value={attentionCount} trend={attentionCount ? `${attentionCount} member${attentionCount === 1 ? '' : 's'} to follow up` : 'All members covered'} trendDirection="none" trendVariant={attentionCount ? 'danger' : 'success'} sub={`${noPlanCount} no plan · ${noLogCount} no log in 14d`} />
             </StatGrid>
 
             <div className="dash-row">
@@ -364,7 +364,7 @@ export default function TrainerDashboard() {
                             </strong>
                         </div>
                         <div>
-                            <span>Clients</span>
+                            <span>Members</span>
                             <strong className="font-mono">{clientsMarkedToday.length}<small> / {ptClients.length}</small></strong>
                         </div>
                     </div>
@@ -377,18 +377,18 @@ export default function TrainerDashboard() {
             </div>
 
             <Card
-                title="My Client Roster"
+                title="My Member Roster"
                 headerActions={
                     <>
                         <span className="tag tag-success">★ {clientCount} clients</span>
-                        <button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/clients')}>View All →</button>
+                        <button className="btn btn-ghost btn-sm" onClick={() => navigate('/trainer/members')}>View All →</button>
                     </>
                 }
             >
                 <DataTable
                     columns={rosterColumns}
                     data={clientRoster}
-                    emptyText="No clients assigned to you yet."
+                    emptyText="No members assigned to you yet."
                 />
             </Card>
 

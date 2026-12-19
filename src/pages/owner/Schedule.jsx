@@ -59,7 +59,7 @@ export default function Schedule() {
     const columns = [
         {
             key: 'clientName',
-            label: 'Client',
+            label: 'Member',
             render: s => (
                 <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', fontWeight: 600 }}>
                     <Avatar name={s.clientName} size="sm" shape="rounded" />
@@ -121,7 +121,7 @@ export default function Schedule() {
                         <input
                             className="input input-sm"
                             style={{ width: 200 }}
-                            placeholder="Search client or trainer..."
+                            placeholder="Search member or trainer..."
                             value={search}
                             onChange={e => setSearch(e.target.value)}
                         />

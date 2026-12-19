@@ -138,8 +138,8 @@ export default function Clients() {
         <PageContainer>
             <PageHeader
                 title="My"
-                accentTitle="Clients"
-                subtitle={`${myClients.length} client${myClients.length !== 1 ? 's' : ''} · ${myClients.filter(c => c.membershipType === 'pt').length} on Personal Training`}
+                accentTitle="Members"
+                subtitle={`${myClients.length} member${myClients.length !== 1 ? 's' : ''} · ${myClients.filter(c => c.membershipType === 'pt').length} on Personal Training`}
                 actions={myClients.length > 0 ? (
                     <>
                         <input
@@ -159,11 +159,11 @@ export default function Clients() {
             />
 
             {myClients.length === 0 ? (
-                <EmptyState title="No clients assigned yet." />
+                <EmptyState title="No members assigned yet." />
             ) : (
                 <>
                     {filteredClients.length === 0 ? (
-                        <EmptyState title="No clients match your search." />
+                        <EmptyState title="No members match your search." />
                     ) : (
                 <div className="card-grid">
                     {filteredClients.map(client => {
@@ -418,7 +418,7 @@ export default function Clients() {
                             style={{ minWidth: 168, opacity: selectedProgId ? 1 : 0.5 }}
                         >
                             <Calendar size={14} />
-                            {assignSaved ? '✓ Program Assigned!' : 'Assign to Client'}
+                            {assignSaved ? '✓ Program Assigned!' : 'Assign to Member'}
                         </button>
                     </FormActions>
                 </div>

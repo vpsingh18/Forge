@@ -283,7 +283,7 @@ export default function WorkoutBuilder() {
             <PageHeader
                 title="Workout"
                 accentTitle="Builder"
-                subtitle={`${state.programs.length} saved program${state.programs.length !== 1 ? 's' : ''} · Assign to PT clients after saving`}
+                subtitle={`${state.programs.length} saved program${state.programs.length !== 1 ? 's' : ''} · Assign to PT members after saving`}
             />
 
             <div className="wb-workspace">
