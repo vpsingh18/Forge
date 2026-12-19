@@ -2,12 +2,12 @@ import { MET_VALUES } from '../data/workouts'
 import { membershipPlans as LEGACY_PLANS } from '../data/plans'
 
 /**
- * Parse a YYYY-MM-DD or ISO date string to local midnight Date
+ * Parse a YYYY-MM-DD or ISO date string to local midnight Date (a full timestamp uses its local day, not its UTC prefix)
  */
 export function parseLocalDate(dateString) {
     if (!dateString) return null
     const str = String(dateString).trim()
-    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(str)
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str)
     if (match) {
         return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
     }
