@@ -386,6 +386,8 @@ export function programToMemberWorkouts(program, memberId, trainerId = null) {
         memberId,
         trainerId: trainerId || null,
         programId: program.id,
+        programName: program.name,
+        createdAt: todayISO(),
         name: day.label ? `${program.name} — ${day.label}` : program.name,
         day: day.day || 'Monday',
         exercises: (day.exercises || []).map(ex => {

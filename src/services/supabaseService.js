@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
-import { DEFAULT_GYM_SETTINGS, isUuid, programToMemberWorkouts, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
+import { DEFAULT_GYM_SETTINGS, isUuid, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
 import {
     saveLocalMemberAccount,
     removeLocalMemberAccount,
@@ -293,6 +293,21 @@ export function fromDbClientAttendance(row) {
     }
 }
 
+export function fromDbWorkout(w) {
+    return {
+        id: w.id,
+        memberId: w.member_id,
+        trainerId: w.trainer_id,
+        programId: w.program_id || null,
+        programName: w.program_name || null,
+        name: w.name,
+        day: w.day,
+        exercises: w.exercises || [],
+        createdAt: w.created_at ? toISODate(new Date(w.created_at)) : '',
+        archivedAt: w.archived_at || null,
+    }
+}
+
 export function fromDbTrainerAttendance(row) {
     return {
         id: row.id,
@@ -508,15 +523,9 @@ export async function fetchAllData() {
     return {
         members,
         trainers,
-        workouts: (workoutsRes.data || []).map(w => ({
-            id: w.id,
-            memberId: w.member_id,
-            trainerId: w.trainer_id,
-            programId: w.program_id || null,
-            name: w.name,
-            day: w.day,
-            exercises: w.exercises || [],
-        })),
+        // Archived workouts (replaced by a newer program) are history; everything else is current
+        workouts: (workoutsRes.data || []).filter(w => !w.archived_at).map(fromDbWorkout),
+        workoutHistory: (workoutsRes.data || []).filter(w => w.archived_at).map(fromDbWorkout),
         diets: (dietsRes.data || []).map(fromDbDiet),
         programs: (programsRes.data || []).map(p => ({
             ...p,
@@ -790,25 +799,30 @@ export const db = {
         if (error) throw error
     },
 
-    async syncMemberProgramWorkouts(memberId, trainerId, program) {
-        if (!isSupabaseConfigured || !supabase || !isUuid(memberId) || !program) return
-        const { error: delErr } = await supabase.from('workouts').delete().eq('member_id', memberId)
-        if (delErr) throw delErr
-
-        const workouts = programToMemberWorkouts(program, memberId, isUuid(trainerId) ? trainerId : null)
-        if (!workouts.length) return
-
-        const rows = workouts.map(w => ({
+    // Save the new program's workouts first, then archive the member's previous ones (kept as history).
+    // A failed save leaves the old workouts untouched; if only the archive step fails, both sets show
+    // until the next assignment, which is better than none.
+    async swapMemberProgramWorkouts(memberId, workouts, archivedAt) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
+        const rows = workouts.filter(w => isUuid(w.id)).map(w => ({
             id: w.id,
-            member_id: w.memberId,
+            member_id: memberId,
             trainer_id: isUuid(w.trainerId) ? w.trainerId : null,
             program_id: isUuid(w.programId) ? w.programId : null,
+            program_name: w.programName || null,
             name: w.name,
             day: w.day,
             exercises: w.exercises,
         }))
-        const { error: insErr } = await supabase.from('workouts').insert(rows)
-        if (insErr) throw insErr
+        if (rows.length) {
+            const { error: insErr } = await supabase.from('workouts').insert(rows)
+            if (insErr) throw insErr
+        }
+        let archive = supabase.from('workouts').update({ archived_at: archivedAt })
+            .eq('member_id', memberId).is('archived_at', null)
+        if (rows.length) archive = archive.not('id', 'in', `(${rows.map(r => r.id).join(',')})`)
+        const { error: archErr } = await archive
+        if (archErr) throw archErr
     },
 
     async addProgressLog(memberId, log) {

@@ -423,6 +423,10 @@ create table if not exists public.workouts (
 );
 
 alter table public.workouts add column if not exists program_id uuid;
+-- Assigning a new program archives the old workouts (kept as history) instead of deleting them.
+-- program_name is a snapshot so history still reads right if the program is deleted later.
+alter table public.workouts add column if not exists archived_at timestamptz;
+alter table public.workouts add column if not exists program_name text;
 create index if not exists idx_workouts_member on public.workouts(member_id);
 
 -- -----------------------------------------------------------------------------

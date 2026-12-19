@@ -3,11 +3,12 @@ import { useSearchParams } from 'react-router-dom'
 import { Save, Pencil, ChevronDown, ChevronUp, CheckCircle2, Calendar, CalendarDays, Clock } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { getStatusTag, findCurrentTrainer, computeMemberStatus, sessionDisplay, sortSessionsNewestFirst } from '../../utils/helpers'
+import { getStatusTag, findCurrentTrainer, computeMemberStatus, sessionDisplay, sortSessionsNewestFirst, programToMemberWorkouts } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
+import ProgramHistory from '../../components/ProgramHistory'
 import '../owner/Members.css'
 
 export default function Clients() {
@@ -116,6 +117,8 @@ export default function Clients() {
                 memberId: programClient.id,
                 trainerId: trainerData?.id || null,
                 program,
+                workouts: programToMemberWorkouts(program, programClient.id, trainerData?.id || null),
+                archivedAt: new Date().toISOString(),
             }
         })
         setAssignSaved(true)
@@ -303,7 +306,19 @@ export default function Clients() {
                 <div className="ui-form">
                     <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
                         Select a workout program to assign. Create programs in <strong>Workout Builder</strong>.
+                        {programClient?.assignedProgramId ? ' Their current workouts move to Previous programs.' : ''}
                     </p>
+
+                    {programClient && (state.workoutHistory || []).some(w => w.memberId === programClient.id) && (
+                        <div>
+                            <p className="ui-form-label" style={{ marginBottom: 'var(--space-2)' }}>Previous programs</p>
+                            <ProgramHistory
+                                history={state.workoutHistory.filter(w => w.memberId === programClient.id)}
+                                programs={state.programs}
+                                trainers={state.trainers}
+                            />
+                        </div>
+                    )}
 
                     {state.programs.length === 0 ? (
                         <EmptyState

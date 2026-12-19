@@ -3,7 +3,7 @@ import { analytics } from '../data/analytics'
 import { useAuth } from './AuthContext'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { fetchAllData, subscribeToRealtimeChanges, db } from '../services/supabaseService'
-import { DEFAULT_GYM_SETTINGS, programToMemberWorkouts, computeMemberStatus } from '../utils/helpers'
+import { DEFAULT_GYM_SETTINGS, computeMemberStatus } from '../utils/helpers'
 
 const AppContext = createContext(null)
 
@@ -11,6 +11,7 @@ const initialState = {
     members: [],
     trainers: [],
     workouts: [],
+    workoutHistory: [], // archived workouts from previously assigned programs
     diets: [],
     analytics,
     programs: [],
@@ -158,8 +159,8 @@ function appReducer(state, action) {
             }
 
         case 'ASSIGN_PROGRAM_TO_MEMBER': {
-            const { memberId, trainerId, program } = action.payload
-            const newWorkouts = programToMemberWorkouts(program, memberId, trainerId)
+            // workouts/archivedAt are built once by the caller so the saved rows match what's shown
+            const { memberId, program, workouts: newWorkouts, archivedAt } = action.payload
             return {
                 ...state,
                 members: state.members.map(m =>
@@ -168,6 +169,10 @@ function appReducer(state, action) {
                 workouts: [
                     ...state.workouts.filter(w => w.memberId !== memberId),
                     ...newWorkouts,
+                ],
+                workoutHistory: [
+                    ...state.workoutHistory,
+                    ...state.workouts.filter(w => w.memberId === memberId).map(w => ({ ...w, archivedAt })),
                 ],
             }
         }
@@ -472,11 +477,10 @@ function persistActionToDb(action, currentState, currentUser) {
         case 'DELETE_PROGRAM':
             return db.deleteProgram(action.payload)
         case 'ASSIGN_PROGRAM_TO_MEMBER': {
-            const { memberId, trainerId, program } = action.payload
-            return Promise.all([
-                db.updateMember({ id: memberId, assignedProgramId: program.id }),
-                db.syncMemberProgramWorkouts(memberId, trainerId, program),
-            ])
+            const { memberId, program, workouts, archivedAt } = action.payload
+            // Link the member to the program only once its workouts are saved
+            return db.swapMemberProgramWorkouts(memberId, workouts, archivedAt)
+                .then(() => db.updateMember({ id: memberId, assignedProgramId: program.id }))
         }
         case 'ADD_PROGRESS_LOG': {
             const tasks = [db.addProgressLog(action.payload.memberId, action.payload.log)]
