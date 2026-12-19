@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
-import { generateUuid } from '../../utils/helpers'
+import { generateUuid, todayISO } from '../../utils/helpers'
 import { Plus, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'lucide-react'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
@@ -263,7 +263,7 @@ export default function WorkoutBuilder() {
             payload: {
                 id: generateUuid(),
                 name: programName.trim(),
-                createdAt: new Date().toISOString().split('T')[0],
+                createdAt: todayISO(),
                 days,
             }
         })

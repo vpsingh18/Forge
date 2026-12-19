@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, UserPlus, UserMinus } from 'lucide-react'
-import { generateUuid, formatDate } from '../../utils/helpers'
+import { generateUuid, formatDate, todayISO } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, ActionToolbar, FormField, FormGrid, FormActions, Select, DateInput } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -13,7 +13,7 @@ const EMPTY_TRAINER = {
     name: '', email: '', phone: '', specialization: 'Strength & Conditioning',
     experience: '', rating: 0, clientCount: 0, activeClients: [],
     certifications: [], status: 'active',
-    joinDate: new Date().toISOString().split('T')[0],
+    joinDate: todayISO(),
     sessionsThisMonth: 0, avatar: null
 }
 

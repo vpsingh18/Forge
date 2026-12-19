@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
-import { DEFAULT_GYM_SETTINGS, isUuid, programToMemberWorkouts, computeMemberStatus } from '../utils/helpers'
+import { DEFAULT_GYM_SETTINGS, isUuid, programToMemberWorkouts, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
 import {
     saveLocalMemberAccount,
     removeLocalMemberAccount,
@@ -202,7 +202,7 @@ export function toDbMember(m) {
         assigned_program_id: isUuid(m.assignedProgramId) ? m.assignedProgramId : null,
         trainer_id: isUuid(m.trainerId) ? m.trainerId : null,
         status: computeMemberStatus(m.expiryDate, m.status || 'active'),
-        join_date: m.joinDate || new Date().toISOString().split('T')[0],
+        join_date: m.joinDate || todayISO(),
         expiry_date: m.expiryDate || null,
         amount_paid: Number(m.amountPaid ?? 0),
         streak: Number(m.streak ?? 0),
@@ -245,7 +245,7 @@ export function toDbTrainer(t) {
         experience: Number(t.experience ?? 0),
         certifications: t.certifications || [],
         status: t.status || 'active',
-        join_date: t.joinDate || new Date().toISOString().split('T')[0],
+        join_date: t.joinDate || todayISO(),
         sessions_this_month: Number(t.sessionsThisMonth ?? 0),
     }
     if (isUuid(t.id)) row.id = t.id
@@ -262,7 +262,7 @@ export function fromDbDiet(row) {
         targetCarbs: row.target_carbs,
         targetFat: row.target_fat,
         meals: row.meals || [],
-        createdAt: row.created_at?.split('T')[0] || '',
+        createdAt: row.created_at ? toISODate(new Date(row.created_at)) : '',
     }
 }
 
@@ -326,7 +326,7 @@ export function fromDbMessage(row) {
         senderId: row.sender_id,
         receiverId: row.receiver_id,
         content: row.content,
-        sentAt: row.sent_at?.split('T')[0] || '',
+        sentAt: row.sent_at ? toISODate(new Date(row.sent_at)) : '',
         createdAt: row.sent_at || '',
     }
 }
@@ -489,7 +489,7 @@ export async function fetchAllData() {
             memberId: row.member_id,
             url: row.photo_url,
             caption: row.caption || '',
-            date: row.taken_at || row.created_at?.split('T')[0] || '',
+            date: row.taken_at || (row.created_at ? toISODate(new Date(row.created_at)) : ''),
         })
     }
 
@@ -520,7 +520,7 @@ export async function fetchAllData() {
         diets: (dietsRes.data || []).map(fromDbDiet),
         programs: (programsRes.data || []).map(p => ({
             ...p,
-            createdAt: p.created_at?.split('T')[0] || '',
+            createdAt: p.created_at ? toISODate(new Date(p.created_at)) : '',
             days: p.days || [],
         })),
         progressLogs,
@@ -814,7 +814,7 @@ export const db = {
         const { error } = await supabase.from('progress_logs').insert({
             ...(isUuid(log.id) ? { id: log.id } : {}),
             member_id: memberId,
-            date: log.date || new Date().toISOString().split('T')[0],
+            date: log.date || todayISO(),
             weight: log.weight ?? null,
             bmi: log.bmi ?? null,
             body_fat: log.bodyFat ?? null,
@@ -841,7 +841,7 @@ export const db = {
             member_id: memberId,
             photo_url: photo.url,
             caption: photo.caption || null,
-            taken_at: photo.date || new Date().toISOString().split('T')[0],
+            taken_at: photo.date || todayISO(),
         })
         if (error) throw error
     },

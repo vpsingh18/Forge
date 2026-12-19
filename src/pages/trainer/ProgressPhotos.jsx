@@ -2,7 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { Camera, Upload, X, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
-import { generateUuid, findCurrentTrainer } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, todayISO } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState } from '../../components/ui'
 import './ProgressPhotos.css'
@@ -39,7 +39,7 @@ export default function ProgressPhotos() {
                     memberId: selectedClientId,
                     url: ev.target.result,
                     caption: '',
-                    date: new Date().toISOString().split('T')[0],
+                    date: todayISO(),
                 }
                 dispatch({
                     type: 'ADD_PROGRESS_PHOTO',

@@ -4,7 +4,7 @@ import { membershipPlans as LEGACY_PLANS } from '../data/plans'
 /**
  * Parse a YYYY-MM-DD or ISO date string to local midnight Date
  */
-function parseLocalDate(dateString) {
+export function parseLocalDate(dateString) {
     if (!dateString) return null
     const str = String(dateString).trim()
     const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(str)

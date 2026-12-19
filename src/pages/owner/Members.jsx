@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
-import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO } from '../../utils/helpers'
+import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, parseLocalDate } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
 import { PageHeader, Select, Avatar, DateInput } from '../../components/ui'
@@ -16,7 +16,7 @@ function freshMember() {
     return {
         name: '', email: '', phone: '', age: '', dob: '', gender: '',
         goal: 'General Fitness', membershipType: 'regular', trainerId: '',
-        status: 'active', joinDate: new Date().toISOString().split('T')[0],
+        status: 'active', joinDate: todayISO(),
         expiryDate: '', amountPaid: '', planId: '', discount: '',
         streak: 0, totalWorkouts: 0, weight: '', height: '',
         points: 0, badges: [], avatar: null
@@ -28,9 +28,9 @@ const GENDERS = ['Male', 'Female', 'Others', 'Prefer not to Say']
 const GOALS = ['Muscle Gain', 'Weight Loss', 'Strength', 'General Fitness', 'Flexibility', 'Stamina', 'Toning']
 
 function addDays(dateStr, days) {
-    const d = new Date(dateStr)
+    const d = parseLocalDate(dateStr)
     d.setDate(d.getDate() + days)
-    return d.toISOString().split('T')[0]
+    return toISODate(d)
 }
 
 /* ── Percent of plan price → discount amount string, rounded to 2 decimals ── */
@@ -160,7 +160,7 @@ export default function Members() {
     }
 
     const openRenew = (member) => {
-        const today = new Date().toISOString().split('T')[0]
+        const today = todayISO()
         const effectiveStatus = computeMemberStatus(member.expiryDate, member.status)
         // Expiring: start the day after current expiry for continuity
         // Expired: start from today

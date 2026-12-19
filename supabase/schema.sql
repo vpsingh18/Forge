@@ -126,7 +126,7 @@ create table if not exists public.trainers (
     rating numeric(2,1) default 4.8,
     certifications text[] default '{}',
     status text not null default 'active' check (status in ('active', 'inactive')),
-    join_date date not null default current_date,
+    join_date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     sessions_this_month integer not null default 0,
     created_at timestamptz not null default now()
 );
@@ -159,7 +159,7 @@ create table if not exists public.members (
     discount numeric(10,2) default 0,
     assigned_program_id uuid,
     status text not null default 'active' check (status in ('active', 'expiring', 'expired')),
-    join_date date not null default current_date,
+    join_date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     expiry_date date,
     amount_paid numeric(10,2) default 0,
     streak integer not null default 0,
@@ -475,7 +475,7 @@ create index if not exists idx_sessions_member on public.sessions(member_id);
 create table if not exists public.progress_logs (
     id uuid primary key default gen_random_uuid(),
     member_id uuid not null references public.members(id) on delete cascade,
-    date date not null default current_date,
+    date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     weight numeric(5,2),
     bmi numeric(4,1),
     body_fat numeric(4,1),
@@ -495,7 +495,7 @@ create table if not exists public.progress_photos (
     member_id uuid not null references public.members(id) on delete cascade,
     photo_url text not null,
     caption text,
-    taken_at date not null default current_date,
+    taken_at date not null default ((now() at time zone 'Asia/Kolkata')::date),
     created_at timestamptz not null default now()
 );
 
@@ -506,7 +506,7 @@ create table if not exists public.client_attendance (
     id uuid primary key default gen_random_uuid(),
     member_id uuid not null references public.members(id) on delete cascade,
     member_name text not null,
-    date date not null default current_date,
+    date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     time text not null,
     marked_by uuid references public.trainers(id) on delete set null,
     created_at timestamptz not null default now()
@@ -517,13 +517,23 @@ create index if not exists idx_client_att_member on public.client_attendance(mem
 create table if not exists public.trainer_attendance (
     id uuid primary key default gen_random_uuid(),
     trainer_id uuid not null references public.trainers(id) on delete cascade,
-    date date not null default current_date,
+    date date not null default ((now() at time zone 'Asia/Kolkata')::date),
     check_in text,
     check_out text,
     status text default 'Present',
     created_at timestamptz not null default now(),
     unique (trainer_id, date)
 );
+
+-- The database runs in UTC; date defaults use the gym's IST date so rows written 00:00–05:30 IST aren't dated yesterday.
+-- shortcut: hard-coded Asia/Kolkata, move to a per-gym timezone setting if gyms outside India are onboarded.
+-- (create table if not exists does not update defaults on existing tables, hence the alters.)
+alter table public.trainers alter column join_date set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.members alter column join_date set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.progress_logs alter column date set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.progress_photos alter column taken_at set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.client_attendance alter column date set default ((now() at time zone 'Asia/Kolkata')::date);
+alter table public.trainer_attendance alter column date set default ((now() at time zone 'Asia/Kolkata')::date);
 
 -- -----------------------------------------------------------------------------
 -- 9. Notifications, Messages & Gym Settings
@@ -994,7 +1004,7 @@ begin
         new.plan_id := null;
         new.discount := 0;
         new.status := 'active';
-        new.join_date := current_date;
+        new.join_date := (now() at time zone 'Asia/Kolkata')::date;
         new.expiry_date := null;
         new.amount_paid := 0;
         new.trainer_id := null;

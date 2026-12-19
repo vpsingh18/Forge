@@ -5,7 +5,7 @@ import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState } from '../../components/ui'
-import { generateUuid, findCurrentTrainer, isUuid, formatDate } from '../../utils/helpers'
+import { generateUuid, findCurrentTrainer, isUuid, formatDate, todayISO } from '../../utils/helpers'
 import { Send, ArrowLeft } from 'lucide-react'
 import './Messages.css'
 
@@ -135,7 +135,7 @@ export default function TrainerMessages() {
                 senderId: trainerChatId,
                 receiverId: clientChatId,
                 content: text.trim(),
-                sentAt: new Date().toISOString().split('T')[0],
+                sentAt: todayISO(),
             },
         })
         setText('')
