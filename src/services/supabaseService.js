@@ -425,6 +425,7 @@ export async function fetchAllData() {
         challengesRes,
         participantsRes,
         workoutLogsRes,
+        gymRes,
     ] = await Promise.all([
         supabase.from('members').select('*').order('created_at', { ascending: true }),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
@@ -447,6 +448,7 @@ export async function fetchAllData() {
         supabase.from('challenges').select('*').order('start_date', { ascending: false }),
         supabase.from('challenge_participants').select('*'),
         supabase.from('workout_logs').select('*').order('completed_at', { ascending: false }),
+        supabase.from('gyms').select('name').limit(1),
     ])
 
     const members = (membersRes.data || []).map(fromDbMember)
@@ -531,7 +533,10 @@ export async function fetchAllData() {
         clientAttendance: (clientAttRes.data || []).map(fromDbClientAttendance),
         notifications: (notifsRes.data || []).map(fromDbNotification),
         messages: (msgsRes.data || []).map(fromDbMessage),
-        settings: fromDbGymSettings(settingsRes.data?.[0]),
+        // A new gym has no settings row until the owner saves Settings: show its own name, not the default
+        settings: settingsRes.data?.[0]
+            ? fromDbGymSettings(settingsRes.data[0])
+            : { ...DEFAULT_GYM_SETTINGS, gymName: gymRes.data?.[0]?.name || DEFAULT_GYM_SETTINGS.gymName },
         leaderboard,
         payments: (paymentsRes.data || []).map(fromDbPayment),
         // Owner gets every rating, a member only their own, a trainer none (RLS)

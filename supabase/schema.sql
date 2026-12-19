@@ -336,6 +336,29 @@ create trigger protect_profile_fields
     before update on public.profiles
     for each row execute function public.protect_profile_fields();
 
+-- One gym has one owner. A trigger, not a unique index, because the beta gym keeps its two
+-- pre-SaaS owners: only a new owner, or a change of role/gym, is checked.
+create or replace function public.enforce_one_owner_per_gym()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+    if new.role = 'owner' and new.gym_id is not null
+       and (tg_op = 'INSERT' or new.role is distinct from old.role or new.gym_id is distinct from old.gym_id)
+       and exists (select 1 from public.profiles p
+                   where p.gym_id = new.gym_id and p.role = 'owner' and p.id <> new.id) then
+        raise exception 'This gym already has an owner';
+    end if;
+    return new;
+end;
+$$;
+
+drop trigger if exists enforce_one_owner_per_gym on public.profiles;
+create trigger enforce_one_owner_per_gym
+    before insert or update on public.profiles
+    for each row execute function public.enforce_one_owner_per_gym();
+
 -- Revoke login access when an owner deletes a member or trainer of their own gym
 create or replace function public.revoke_deleted_user(p_profile_id uuid default null, p_email text default null)
 returns void
