@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext'
 import { Camera, Upload, X, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { generateUuid, findCurrentTrainer, todayISO } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
+import Modal from '../../components/Modal'
+import { useUndoableDelete } from '../../hooks/useUndoableDelete'
 import { PageHeader, Card, Avatar, EmptyState } from '../../components/ui'
 import './ProgressPhotos.css'
 
@@ -14,7 +16,15 @@ export default function ProgressPhotos() {
     const myClients = state.members.filter(m => m.trainerId === trainerData?.id)
     const ptClients = myClients.filter(c => c.membershipType === 'pt')
 
-    const photos = state.progressPhotos || {}
+    const [confirmDelete, setConfirmDelete] = useState(null)
+    const { pending: pendingDelete, schedule: scheduleDelete, undo: undoDelete } = useUndoableDelete(
+        ({ clientId, photoId }) => dispatch({ type: 'DELETE_PROGRESS_PHOTO', payload: { memberId: clientId, photoId } })
+    )
+    const allPhotos = state.progressPhotos || {}
+    // Hide a photo whose delete is waiting out its undo window
+    const photos = pendingDelete
+        ? { ...allPhotos, [pendingDelete.clientId]: (allPhotos[pendingDelete.clientId] ?? []).filter(p => p.id !== pendingDelete.photoId) }
+        : allPhotos
     const [selectedId, setSelectedId] = useState(null)
     const selectedClientId = ptClients.some(c => c.id === selectedId) ? selectedId : (ptClients[0]?.id ?? null)
     const setSelectedClientId = setSelectedId
@@ -49,13 +59,6 @@ export default function ProgressPhotos() {
             reader.readAsDataURL(file)
         })
         e.target.value = ''
-    }
-
-    function removePhoto(clientId, photoId) {
-        dispatch({
-            type: 'DELETE_PROGRESS_PHOTO',
-            payload: { memberId: clientId, photoId },
-        })
     }
 
     const clientPhotos = photos[selectedClientId] ?? []
@@ -165,7 +168,8 @@ export default function ProgressPhotos() {
                                         </div>
                                         <button
                                             className="del-btn"
-                                            onClick={e => { e.stopPropagation(); removePhoto(selectedClientId, photo.id) }}
+                                            onClick={e => { e.stopPropagation(); setConfirmDelete({ clientId: selectedClientId, photoId: photo.id }) }}
+                                            aria-label="Delete photo"
                                             style={{ position: 'absolute', top: 6, right: 6, width: 26, height: 26, borderRadius: '50%', background: 'rgba(239,68,68,0.85)', border: 'none', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', opacity: 0, transition: 'opacity 0.15s' }}
                                         >
                                             <X size={13} />
@@ -238,6 +242,25 @@ export default function ProgressPhotos() {
                     </div>
                 )
             })()}
+
+            <Modal isOpen={!!confirmDelete} onClose={() => setConfirmDelete(null)} title="Delete Photo">
+                <div className="ui-form">
+                    <p style={{ marginBottom: 'var(--space-4)', color: 'var(--text-secondary)' }}>
+                        Delete this progress photo? You can undo for a few seconds afterwards.
+                    </p>
+                    <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
+                        <button className="btn btn-secondary btn-sm" onClick={() => setConfirmDelete(null)}>Cancel</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => { scheduleDelete(confirmDelete); setConfirmDelete(null) }}>Delete Photo</button>
+                    </div>
+                </div>
+            </Modal>
+
+            {pendingDelete && (
+                <div role="status" style={{ position: 'fixed', bottom: 'var(--space-6)', left: '50%', transform: 'translateX(-50%)', zIndex: 400, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-3) var(--space-4)', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-lg)', fontSize: 'var(--text-sm)' }}>
+                    Photo deleted
+                    <button className="btn btn-secondary btn-sm" onClick={undoDelete}>Undo</button>
+                </div>
+            )}
         </PageContainer>
     )
 }

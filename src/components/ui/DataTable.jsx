@@ -52,6 +52,7 @@ export default function DataTable({
                                         key={col.key}
                                         className={`ui-table-align-${col.align || 'left'}`}
                                         style={col.cellStyle}
+                                        data-label={col.label}
                                     >
                                         {col.render ? col.render(row, idx) : row[col.key]}
                                     </td>

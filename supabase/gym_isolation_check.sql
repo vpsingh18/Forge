@@ -16,6 +16,8 @@ declare
     uStray uuid := gen_random_uuid();  -- member sign-up no gym added
     gA uuid; gB uuid;
     tA uuid; mA uuid; mB uuid; mShA uuid; mShB uuid;
+    sFar uuid; sNear uuid; sPast uuid; sB uuid;   -- PT sessions: >12h ahead, <12h ahead, past day, gym B
+    ist timestamp := now() at time zone 'Asia/Kolkata';
     r text[] := '{}';
     n int; ok boolean; b boolean; v uuid;
 begin
@@ -36,6 +38,14 @@ begin
     r := r || 'PASS same email allowed in two gyms'::text;
     insert into public.payments (member_id, member_name, amount, gym_id) values (mA, 'Member A', 100, gA), (mB, 'Member B', 100, gB);
     insert into public.notifications (title, message, gym_id) values ('A', 'for A', gA), ('B', 'for B', gB);
+    insert into public.sessions (trainer_id, member_id, client_name, date, time_from, status, gym_id)
+        values (tA, mA, 'Member A', (ist + interval '3 days')::date, '10:00', 'Confirmed', gA) returning id into sFar;
+    insert into public.sessions (trainer_id, member_id, client_name, date, time_from, status, gym_id)
+        values (tA, mA, 'Member A', (ist + interval '2 hours')::date, to_char(ist + interval '2 hours', 'HH24:MI'), 'Confirmed', gA) returning id into sNear;
+    insert into public.sessions (trainer_id, member_id, client_name, date, time_from, status, gym_id)
+        values (tA, mA, 'Member A', (ist - interval '2 days')::date, '10:00', 'Confirmed', gA) returning id into sPast;
+    insert into public.sessions (member_id, client_name, date, time_from, status, gym_id)
+        values (mB, 'Member B', (ist + interval '3 days')::date, '10:00', 'Confirmed', gB) returning id into sB;
 
     insert into auth.users (id, email, raw_user_meta_data, raw_app_meta_data) values
         (uTA, 'iso-trainer-a@forge.test', '{"role":"trainer"}', '{}'),
@@ -96,6 +106,10 @@ begin
     b := public.claim_member(mA);
     r := r || ((case when b then 'PASS' else 'FAIL' end) || ' trainer A can claim own-gym member (control)');
     r := r || ((case when (select count(*) from public.members where gym_id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' trainer A sees no gym B members');
+    r := r || ((case when (select count(*) from public.sessions where id = sB) = 0 then 'PASS' else 'FAIL' end) || ' trainer A sees no gym B sessions');
+    update public.sessions set status = 'Cancelled' where id = sB;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' trainer A cannot cancel a gym B session');
     reset role;
     perform set_config('request.jwt.claims', '', true);
 
@@ -115,6 +129,50 @@ begin
     get diagnostics n = row_count;
     r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' member can still edit own name (control)');
     r := r || ((case when (select count(*) from public.get_leaderboard() where id in (mB, mShB)) = 0 then 'PASS' else 'FAIL' end) || ' member leaderboard excludes gym B');
+
+    -- PT sessions (member A): view + cancel only, 12h notice, no cross-gym access
+    r := r || ((case when (select count(*) from public.sessions where id = sB) = 0
+                      and (select count(*) from public.sessions where id in (sFar, sNear, sPast)) = 3 then 'PASS' else 'FAIL' end) || ' member sees own sessions, none of gym B');
+    update public.sessions set status = 'Cancelled' where id = sB;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' member cannot cancel a gym B session');
+    ok := false;
+    begin update public.sessions set status = 'Cancelled' where id = sNear; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot cancel within 12 hours of start');
+    ok := false;
+    begin update public.sessions set date = date + 7 where id = sFar; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot edit session fields other than status');
+    ok := false;
+    begin update public.sessions set status = 'Completed' where id = sFar; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot mark an upcoming session Completed');
+    update public.sessions set status = 'Cancelled' where id = sFar;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' member can cancel 12+ hours ahead (control)');
+    ok := false;
+    begin update public.sessions set status = 'Completed' where id = sPast; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot mark a past session Completed without check-in');
+    update public.sessions set status = 'No-show' where id = sPast;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' past-day auto-close (Confirmed -> No-show) still allowed (control)');
+    ok := false;
+    begin
+        insert into public.sessions (trainer_id, member_id, client_name, date, time_from, status)
+            values (tA, mA, 'Member A', (ist + interval '5 days')::date, '10:00', 'Confirmed');
+    exception when others then ok := true;
+    end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot create a session');
+    delete from public.sessions where id = sNear;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' member cannot delete a session');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    -- Trainer can still cancel inside the 12h window (the rule binds members only)
+    perform set_config('request.jwt.claims', json_build_object('sub', uTA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    update public.sessions set status = 'Cancelled' where id = sNear;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can cancel within 12 hours (control)');
     reset role;
     perform set_config('request.jwt.claims', '', true);
 

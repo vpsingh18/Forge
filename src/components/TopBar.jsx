@@ -155,7 +155,18 @@ export default function TopBar() {
     })()
     // Member PT session alerts, derived from their sessions (booked / cancelled), today onwards.
     // Cancellations the member made themselves are skipped (ids kept by BookSessions in forge_self_cancelled_*).
+    // Trainers get the same for cancellations of their sessions, skipping ones they cancelled themselves.
     const sessionNotifications = (() => {
+        if (role === 'trainer' && trainerData) {
+            const today = todayISO()
+            const selfCancelled = readIdSet(`forge_self_cancelled_${user?.id || role}`) || new Set()
+            return (state.sessions || [])
+                .filter(s => s.trainerId === trainerData.id && s.date >= today && s.status === 'Cancelled' && !selfCancelled.has(s.id))
+                .map(s => {
+                    const member = state.members.find(m => m.id === s.memberId)?.name || s.clientName || 'a client'
+                    return { id: `sess-cancel-${s.id}`, title: 'Session cancelled', message: `Your session with ${member} on ${formatDate(s.date)} · ${formatTime12(s.timeFrom)} was cancelled.`, path: '/trainer' }
+                })
+        }
         if (role !== 'member' || !memberData) return []
         const today = todayISO()
         const selfCancelled = readIdSet(`forge_self_cancelled_${user?.id || role}`) || new Set()

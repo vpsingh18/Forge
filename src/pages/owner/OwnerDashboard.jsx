@@ -6,7 +6,7 @@ import StatCard from '../../components/StatCard'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Avatar, Select, FormField } from '../../components/ui'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, monthlyRevenue } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS, monthlyRevenue } from '../../utils/helpers'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -24,7 +24,7 @@ export default function OwnerDashboard() {
     // ── Computed KPIs from state ──
     const totalMembers = state.members.length
     const expiringMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) >= 0 && daysUntil(m.expiryDate) <= EXPIRING_WINDOW_DAYS)
-    const overdueMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0 && daysUntil(m.expiryDate) >= -30)
+    const overdueMembersList = state.members.filter(m => m.expiryDate && daysUntil(m.expiryDate) < 0 && daysUntil(m.expiryDate) >= -RENEWAL_GRACE_DAYS)
 
     const activeMembers = state.members.filter(m => computeMemberStatus(m.expiryDate, m.status) === 'active').length
     const expiringMembers = expiringMembersList.length
@@ -33,7 +33,7 @@ export default function OwnerDashboard() {
     const pendingAmounts = state.members.map(m => getMemberPendingAmount(m, state.payments, state.settings))
     const totalPending = pendingAmounts.reduce((sum, a) => sum + a, 0)
     const pendingMembers = pendingAmounts.filter(a => a > 0).length
-    const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (m.amountPaid || 0), 0)
+    const expiringRevenue = expiringMembersList.reduce((sum, m) => sum + (Number(resolveMemberPlan(m, state.settings)?.price) || 0), 0)
     const ptMembers = state.members.filter(m => m.membershipType === 'pt').length
 
     // Revenue this month vs the same days of last month (payments counted on the local day they were made)
@@ -79,7 +79,7 @@ export default function OwnerDashboard() {
     // Construct Action Feed
     const actionFeed = [
         ...(expiringMembers > 0 ? [{ id: 'a1', type: 'warning', icon: '⚠️', title: 'Renewals Due', desc: `₹${expiringRevenue.toLocaleString('en-IN')} revenue at risk from ${expiringMembers} members.`, action: 'Remind' }] : []),
-        ...(expiredMembers > 0 ? [{ id: 'a2', type: 'danger', icon: '📛', title: 'Expired Accounts', desc: `${expiredMembers} members lapsed. Action required.`, action: 'Follow Up' }] : []),
+        ...(expiredMembers > 0 ? [{ id: 'a2', type: 'danger', icon: '📛', title: 'In Grace Period', desc: `${expiredMembers} members expired and can still renew within the ${RENEWAL_GRACE_DAYS}-day grace.`, action: 'Follow Up' }] : []),
         ...analytics.alerts.filter(a => a.type === 'info').map((a, i) => ({ id: `i${i}`, type: a.type, icon: a.icon || 'ℹ️', title: a.title, desc: a.desc, action: a.action }))
     ]
 
@@ -148,7 +148,7 @@ export default function OwnerDashboard() {
                     trend={`₹${Math.round(expiringRevenue / 1000)}K at risk`}
                     trendDirection="none"
                     trendVariant="danger"
-                    sub={expiredMembers > 0 ? `${expiredMembers} already expired` : 'Next 30 days'}
+                    sub={expiredMembers > 0 ? `${expiredMembers} in grace period` : `Next ${EXPIRING_WINDOW_DAYS} days`}
                 />
                 <StatCard
                     label={`Renewal Rate (${renewalMonthLabel})`}
@@ -255,9 +255,7 @@ export default function OwnerDashboard() {
                                 </React.Fragment>
                             ))}
                         </div>
-                        {expiringMembers > 0 && (
-                            <button className="btn btn-ghost btn-sm" style={{ width: '100%', marginTop: 'var(--space-3)' }} onClick={() => navigate('/owner/renewals')}>View All {expiringMembers} →</button>
-                        )}
+                        <button className="btn btn-ghost btn-sm" style={{ width: '100%', marginTop: 'var(--space-3)' }} onClick={() => navigate('/owner/renewals')}>View All {expiringMembers + expiredMembers} →</button>
                     </Card>
                 )}
             </div>

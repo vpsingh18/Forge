@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 import { Camera, CameraOff, Clock, CheckCircle2, PartyPopper, Search, X } from 'lucide-react'
 import jsQR from 'jsqr'
 import Modal from '../../components/Modal'
-import { todayISO, formatDate, timeToMinutes } from '../../utils/helpers'
+import { todayISO, formatDate, timeToMinutes, checkInQRMemberId, checkInKey, verifyCheckInQR } from '../../utils/helpers'
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
@@ -117,7 +117,7 @@ export default function AttendanceModal({
         return () => { cancelled = true }
     }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-    function handleQRDecode(data) {
+    async function handleQRDecode(data) {
         stopCamera()
         // PT session pass from the member's PT Sessions page: "session:<id>"
         if (data.startsWith('session:')) {
@@ -136,10 +136,15 @@ export default function AttendanceModal({
                 : { success: false, error: true, name: r.name || 'PT session', message: msg })
             return
         }
-        // QR encodes the memberId string e.g. "member-1"
+        // Member pass: "<memberId>.<sig>", accepted only if signed with that member's secret within the last ~60s
+        const memberId = checkInQRMemberId(data)
         // Look up in ALL members (not just PT) so any client's QR works
         const searchList = allMembers?.length ? allMembers : ptClients
-        const member = searchList.find(c => c.id === data)
+        const member = memberId && searchList.find(c => c.id === memberId)
+        if (member && !(await verifyCheckInQR(data, checkInKey(member, member.id), member.id))) {
+            setScanResult({ success: false, error: true, name: 'QR expired or invalid', message: 'Ask the member to open their Attendance page and show the live QR.' })
+            return
+        }
         if (member) checkInMember(member)
         else setScanResult({ success: false, name: data })
     }

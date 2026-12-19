@@ -3,7 +3,7 @@ import { analytics } from '../data/analytics'
 import { useAuth } from './AuthContext'
 import { isSupabaseConfigured } from '../lib/supabase'
 import { fetchAllData, subscribeToRealtimeChanges, db } from '../services/supabaseService'
-import { DEFAULT_GYM_SETTINGS, computeMemberStatus } from '../utils/helpers'
+import { DEFAULT_GYM_SETTINGS, computeMemberStatus, todayISO } from '../utils/helpers'
 
 const AppContext = createContext(null)
 
@@ -549,7 +549,10 @@ export function AppProvider({ children }) {
     const [state, rawDispatch] = useReducer(appReducer, initialState)
     const [isSyncing, setIsSyncing] = useState(false)
     const [saveError, setSaveError] = useState(false)
+    const [loadedUserId, setLoadedUserId] = useState(null)
     const { user } = useAuth()
+    // Derived in render so the first paint after sign-in already counts as loading (no empty-state flash).
+    const isDataLoading = Boolean(isSupabaseConfigured && user && loadedUserId !== user.id)
     const stateRef = useRef(state)
     stateRef.current = state
     const userRef = useRef(user)
@@ -622,7 +625,10 @@ export function AppProvider({ children }) {
             })
             .catch(err => console.error('Failed to load Supabase data:', err))
             .finally(() => {
-                if (mounted) setIsSyncing(false)
+                if (mounted) {
+                    setIsSyncing(false)
+                    setLoadedUserId(user.id)
+                }
             })
 
         const unsubscribeRealtime = subscribeToRealtimeChanges(() => {
@@ -695,8 +701,19 @@ export function AppProvider({ children }) {
             })
     }, [scheduleSync])
 
+    // Close sessions from past days that were never resolved: attended -> Completed, Confirmed -> No-show, Pending -> Cancelled
+    useEffect(() => {
+        if (isDataLoading) return
+        const today = todayISO()
+        for (const s of state.sessions) {
+            if (s.date >= today || (s.status !== 'Confirmed' && s.status !== 'Pending')) continue
+            const status = s.checkIn ? 'Completed' : s.status === 'Confirmed' ? 'No-show' : 'Cancelled'
+            dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: s.id, status } })
+        }
+    }, [state.sessions, isDataLoading, dispatch])
+
     return (
-        <AppContext.Provider value={{ state, dispatch, isSyncing, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
+        <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
             {children}
         </AppContext.Provider>
     )

@@ -1,5 +1,6 @@
 import { MET_VALUES } from '../data/workouts'
 import { membershipPlans as LEGACY_PLANS } from '../data/plans'
+import { isSupabaseConfigured } from '../lib/supabase'
 
 /**
  * Parse a YYYY-MM-DD or ISO date string to local midnight Date (a full timestamp uses its local day, not its UTC prefix)
@@ -111,6 +112,38 @@ export function todayISO() {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+// Member check-in QR is "<memberId>.<sig>": sig = first 64 bits of HMAC-SHA256(member's checkin_secret, "<memberId>.<30s window>")
+export function checkInWindow(now = Date.now()) {
+    return Math.floor(now / 30000)
+}
+
+// Signing key for a member's QR. Demo mode has no database secrets, so it falls back to the member id (demo data only).
+export function checkInKey(member, memberId) {
+    return member?.checkinSecret || (!isSupabaseConfigured ? memberId : null)
+}
+
+export async function checkInCode(key, memberId, window = checkInWindow()) {
+    const enc = new TextEncoder()
+    const k = await crypto.subtle.importKey('raw', enc.encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+    const sig = new Uint8Array(await crypto.subtle.sign('HMAC', k, enc.encode(`${memberId}.${window}`)), 0, 8)
+    return `${memberId}.${[...sig].map(b => b.toString(16).padStart(2, '0')).join('')}`
+}
+
+export function checkInQRMemberId(data) {
+    const dot = data.lastIndexOf('.')
+    return dot > 0 ? data.slice(0, dot) : null
+}
+
+// True if data is this member's QR, correctly signed, from the current window or one either side (~60s of validity)
+export async function verifyCheckInQR(data, key, memberId, now = Date.now()) {
+    if (!key) return false
+    const w = checkInWindow(now)
+    for (const win of [w, w - 1, w + 1]) {
+        if (await checkInCode(key, memberId, win) === data) return true
+    }
+    return false
+}
+
 // Share of members whose membership hasn't expired, as "85%"; "—" with no members
 export function retentionPct(members) {
     if (!members.length) return '—'
@@ -147,6 +180,27 @@ export function timeToMinutes(time) {
     let h = Number(m[1])
     if (m[3]) h = (h % 12) + (/p/i.test(m[3]) ? 12 : 0)
     return h * 60 + Number(m[2])
+}
+
+// Members may cancel a PT session only up to this many hours before it starts
+export const MEMBER_CANCEL_NOTICE_HOURS = 12
+
+// True when the session starts at least MEMBER_CANCEL_NOTICE_HOURS from now (unparseable times count as cancellable)
+export function memberCanCancelSession(session, now = new Date()) {
+    const d = parseLocalDate(session.date)
+    const mins = timeToMinutes(session.timeFrom)
+    if (!d || mins == null) return true
+    d.setMinutes(mins)
+    return d.getTime() - now.getTime() >= MEMBER_CANCEL_NOTICE_HOURS * 3600000
+}
+
+// Remember sessions this user cancelled themselves, so the TopBar bell doesn't alert them about it (per device)
+export function rememberSelfCancelled(userKey, sessionId) {
+    const key = `forge_self_cancelled_${userKey}`
+    try {
+        const prev = JSON.parse(localStorage.getItem(key))
+        localStorage.setItem(key, JSON.stringify([...(Array.isArray(prev) ? prev : []), sessionId]))
+    } catch { /* ignore storage errors */ }
 }
 
 export const HEATMAP_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
@@ -209,7 +263,7 @@ export function formatTime12(t) {
 export function sessionDisplay(session, today = todayISO()) {
     const { status, date } = session
     if (status === 'Cancelled') return { group: 'cancelled', label: 'Cancelled', tag: 'tag-danger' }
-    if (status === 'Completed') return { group: 'history', label: 'Attended', tag: 'tag-success' }
+    if (status === 'Completed') return { group: 'history', label: 'Completed', tag: 'tag-success' }
     if (status === 'No-show') return { group: 'history', label: 'No-show', tag: 'tag-danger' }
     if (date < today) return { group: 'history', label: status === 'Confirmed' ? 'Not marked' : 'Not confirmed', tag: 'tag-info' }
     return { group: 'upcoming', label: status, tag: status === 'Confirmed' ? 'tag-success' : 'tag-warning' }
