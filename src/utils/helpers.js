@@ -117,6 +117,29 @@ export function retentionPct(members) {
     return `${Math.round(members.filter(m => computeMemberStatus(m.expiryDate, m.status) !== 'expired').length / members.length * 100)}%`
 }
 
+// Search ranking: fields are in priority order (e.g. [name, email, trainer]). Lower = better; -1 = no match.
+// Within a field: starts with the query, then a word starts with it, then it appears anywhere.
+export function searchRank(fields, query) {
+    const q = (query || '').trim().toLowerCase()
+    if (!q) return 0
+    for (let i = 0; i < fields.length; i++) {
+        const f = (fields[i] || '').toLowerCase()
+        if (f.startsWith(q)) return i * 3
+        if (f.split(/[\s@._-]+/).some(w => w.startsWith(q))) return i * 3 + 1
+        if (f.includes(q)) return i * 3 + 2
+    }
+    return -1
+}
+
+// Items matching the query, best match first (stable, so equal matches keep their order)
+export function rankBySearch(items, getFields, query) {
+    return items
+        .map(item => ({ item, rank: searchRank(getFields(item), query) }))
+        .filter(r => r.rank >= 0)
+        .sort((a, b) => a.rank - b.rank)
+        .map(r => r.item)
+}
+
 // "07:00" (trainer bookings) or "07:00 AM" (member requests) -> minutes since midnight; null if unparseable
 export function timeToMinutes(time) {
     const m = /^\s*(\d{1,2}):(\d{2})\s*([AaPp][Mm])?\s*$/.exec(time || '')

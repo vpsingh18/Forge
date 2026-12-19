@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount } from '../../services/supabaseService'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
-import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, parseLocalDate } from '../../utils/helpers'
+import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, parseLocalDate, rankBySearch } from '../../utils/helpers'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
 import Modal from '../../components/Modal'
 import { PageHeader, Select, Avatar, DateInput } from '../../components/ui'
@@ -124,16 +124,12 @@ export default function Members() {
     const showStep1 = (mode === 'add' || mode === 'edit') && step === 1
     const showStep2 = (mode === 'add' || mode === 'edit') ? step === 2 : mode === 'renew'
 
-    const filtered = state.members.filter(m => {
-        const assignedTrainer = m.trainerId ? state.trainers.find(t => t.id === m.trainerId) : null
-        const effectiveStatus = computeMemberStatus(m.expiryDate, m.status)
-        const q = search.toLowerCase()
-        const matchSearch = m.name.toLowerCase().includes(q) ||
-            m.email.toLowerCase().includes(q) ||
-            (assignedTrainer?.name || '').toLowerCase().includes(q)
-        const matchFilter = filter === 'all' || effectiveStatus === filter
-        return matchSearch && matchFilter
-    })
+    // Name matches first, then email, then the assigned trainer's name
+    const filtered = rankBySearch(
+        state.members.filter(m => filter === 'all' || computeMemberStatus(m.expiryDate, m.status) === filter),
+        m => [m.name, m.email, m.trainerId ? state.trainers.find(t => t.id === m.trainerId)?.name : ''],
+        search,
+    )
 
     // ── Openers ──
     const closeModal = () => {

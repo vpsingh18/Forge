@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, UserPlus, UserMinus } from 'lucide-react'
-import { generateUuid, formatDate, todayISO } from '../../utils/helpers'
+import { generateUuid, formatDate, todayISO, rankBySearch } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, ActionToolbar, FormField, FormGrid, FormActions, Select, DateInput } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -123,16 +123,12 @@ export default function Trainers() {
         })
     }
 
-    const filteredTrainers = state.trainers.filter(t => {
-        const q = search.trim().toLowerCase()
-        const matchSearch = !q ||
-            t.name?.toLowerCase().includes(q) ||
-            t.email?.toLowerCase().includes(q) ||
-            t.specialization?.toLowerCase().includes(q) ||
-            (t.certifications || []).some(c => c.toLowerCase().includes(q))
-        const matchStatus = statusFilter === 'all' || t.status === statusFilter
-        return matchSearch && matchStatus
-    })
+    // Name matches first, then email, specialization, certifications
+    const filteredTrainers = rankBySearch(
+        state.trainers.filter(t => statusFilter === 'all' || t.status === statusFilter),
+        t => [t.name, t.email, t.specialization, (t.certifications || []).join(' ')],
+        search,
+    )
 
     return (
         <PageContainer>
