@@ -6,6 +6,7 @@ import { Plus, Trash2, Save, Dumbbell, Search, X, Minus, Calendar, Eye } from 'l
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
+import { useUndoableDelete } from '../../hooks/useUndoableDelete'
 import './WorkoutBuilder.css'
 
 const EXERCISE_LIBRARY = [
@@ -139,12 +140,18 @@ export default function WorkoutBuilder() {
     const [muscleFilter, setMuscleFilter] = useState('All')
 
     const [viewingProgramId, setViewingProgramId] = useState(null)
+    const [confirmDeleteProgram, setConfirmDeleteProgram] = useState(null)
+    const { pending: pendingDeleteId, schedule: scheduleDelete, undo: undoDelete } = useUndoableDelete(
+        id => dispatch({ type: 'DELETE_PROGRAM', payload: id })
+    )
+    // Hide a program whose delete is waiting out its undo window
+    const programs = state.programs.filter(p => p.id !== pendingDeleteId)
     const [viewingDayId, setViewingDayId] = useState(null)
     const builderScrollRef = useRef(null)
     const lastAddedExIdRef = useRef(null)
 
     const viewingProgram = viewingProgramId
-        ? state.programs.find(p => p.id === viewingProgramId) ?? null
+        ? programs.find(p => p.id === viewingProgramId) ?? null
         : null
 
     const activeDay = days.find(d => d.id === activeDayId) ?? null
@@ -283,7 +290,7 @@ export default function WorkoutBuilder() {
             <PageHeader
                 title="Workout"
                 accentTitle="Builder"
-                subtitle={`${state.programs.length} saved program${state.programs.length !== 1 ? 's' : ''} · Assign to PT clients after saving`}
+                subtitle={`${programs.length} saved program${programs.length !== 1 ? 's' : ''} · Assign to PT clients after saving`}
             />
 
             <div className="wb-workspace">
@@ -528,13 +535,13 @@ export default function WorkoutBuilder() {
                 </Card>
             </div>
 
-            {state.programs.length > 0 && (
+            {programs.length > 0 && (
                 <div>
                     <h2 style={{ fontWeight: 700, fontSize: 'var(--text-lg)', marginBottom: 'var(--space-4)' }}>
                         Saved Programs
                     </h2>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 'var(--space-4)', alignItems: 'stretch' }}>
-                        {state.programs.map(prog => {
+                        {programs.map(prog => {
                             const totalEx = prog.days.reduce((a, d) => a + d.exercises.length, 0)
                             return (
                                 <Card variant="interactive" key={prog.id} style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
@@ -566,7 +573,8 @@ export default function WorkoutBuilder() {
                                         </button>
                                         <button
                                             className="btn btn-danger-outline btn-sm"
-                                            onClick={() => dispatch({ type: 'DELETE_PROGRAM', payload: prog.id })}
+                                            onClick={() => setConfirmDeleteProgram(prog)}
+                                            aria-label={`Delete ${prog.name}`}
                                         >
                                             <Trash2 size={13} />
                                         </button>
@@ -664,6 +672,24 @@ export default function WorkoutBuilder() {
                     )
                 })()}
             </Modal>
+            <Modal isOpen={!!confirmDeleteProgram} onClose={() => setConfirmDeleteProgram(null)} title="Delete Program">
+                <div className="ui-form">
+                    <p style={{ marginBottom: 'var(--space-4)', color: 'var(--text-secondary)' }}>
+                        Delete <strong style={{ color: 'var(--text-primary)' }}>{confirmDeleteProgram?.name}</strong>? You can undo for a few seconds afterwards.
+                    </p>
+                    <div className="ui-form-actions ui-form-actions--end ui-form-actions--bordered">
+                        <button className="btn btn-secondary btn-sm" onClick={() => setConfirmDeleteProgram(null)}>Cancel</button>
+                        <button className="btn btn-danger btn-sm" onClick={() => { scheduleDelete(confirmDeleteProgram.id); setConfirmDeleteProgram(null) }}>Delete Program</button>
+                    </div>
+                </div>
+            </Modal>
+
+            {pendingDeleteId && (
+                <div role="status" style={{ position: 'fixed', bottom: 'var(--space-6)', left: '50%', transform: 'translateX(-50%)', zIndex: 400, display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-3) var(--space-4)', background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-lg)', fontSize: 'var(--text-sm)' }}>
+                    Program deleted
+                    <button className="btn btn-secondary btn-sm" onClick={undoDelete}>Undo</button>
+                </div>
+            )}
         </PageContainer>
     )
 }
