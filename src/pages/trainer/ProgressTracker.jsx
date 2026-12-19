@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { generateUuid, findCurrentTrainer, getStatusTag, computeMemberStatus, todayISO, formatDate } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, Avatar, EmptyState, DataTable, FormField, FormGrid, FormActions } from '../../components/ui'
+import { PageHeader, Card, Avatar, EmptyState, DataTable, FormField, FormGrid, FormActions, DateInput } from '../../components/ui'
 import Modal from '../../components/Modal'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 
@@ -241,9 +241,7 @@ export default function ProgressTracker() {
                         error={logErrors.date}
                         hint={logClient && getClientLogs(logClient.id).some(l => l.date === logForm.date) ? 'A check-in already exists for this date. Saving will replace it.' : undefined}
                     >
-                        <input
-                            className="input"
-                            type="date"
+                        <DateInput
                             max={todayISO()}
                             value={logForm.date ?? ''}
                             onChange={e => setLogForm(p => ({ ...p, date: e.target.value }))}

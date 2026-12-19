@@ -141,6 +141,7 @@ export function fromDbMember(row) {
         phone: row.phone || '',
         age: row.age ?? 25,
         dob: row.dob || '',
+        gender: row.gender || '',
         weight: row.weight != null ? Number(row.weight) : null,
         height: Number(row.height ?? 170),
         bmi: row.bmi != null ? Number(row.bmi) : undefined,
@@ -175,6 +176,7 @@ export function toDbMember(m) {
         phone: m.phone || null,
         age: m.age ? Number(m.age) : null,
         dob: m.dob || null,
+        gender: m.gender || null,
         weight: m.weight ? Number(m.weight) : null,
         height: m.height ? Number(m.height) : null,
         bmi: m.bmi != null ? Number(m.bmi) : null,
@@ -632,6 +634,7 @@ export const db = {
         if (payload.phone !== undefined) patch.phone = payload.phone
         if (payload.age !== undefined) patch.age = Number(payload.age)
         if (payload.dob !== undefined) patch.dob = payload.dob || null
+        if (payload.gender !== undefined) patch.gender = payload.gender || null
         if (payload.weight !== undefined) patch.weight = Number(payload.weight)
         if (payload.height !== undefined) patch.height = Number(payload.height)
         if (payload.bmi !== undefined) patch.bmi = payload.bmi != null ? Number(payload.bmi) : null

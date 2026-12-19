@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { Plus, Pencil, Trash2, Trophy, Users, CheckCircle2 } from 'lucide-react'
 import { formatDate, generateUuid, CHALLENGE_METRICS } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
+import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select, DateInput } from '../../components/ui'
 import Modal from '../../components/Modal'
 
 const EMPTY_CHALLENGE = {
@@ -165,10 +165,10 @@ export default function Challenges() {
                     </FormGrid>
                     <FormGrid cols={2}>
                         <FormField label="Start Date" required>
-                            <input className="input" type="date" value={form.startDate} onChange={e => handleField('startDate', e.target.value)} />
+                            <DateInput value={form.startDate} onChange={e => handleField('startDate', e.target.value)} />
                         </FormField>
                         <FormField label="End Date" required error={dateError}>
-                            <input className="input" type="date" value={form.endDate} onChange={e => handleField('endDate', e.target.value)} />
+                            <DateInput value={form.endDate} onChange={e => handleField('endDate', e.target.value)} />
                         </FormField>
                     </FormGrid>
                     <FormGrid cols={2}>

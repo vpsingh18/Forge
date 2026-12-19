@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { Star, Users, Dumbbell, Award, Plus, Pencil, Trash2, UserPlus, UserMinus } from 'lucide-react'
 import { generateUuid, formatDate } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, Avatar, EmptyState, ActionToolbar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
+import { PageHeader, Card, Avatar, EmptyState, ActionToolbar, FormField, FormGrid, FormActions, Select, DateInput } from '../../components/ui'
 import Modal from '../../components/Modal'
 
 const EMPTY_TRAINER = {
@@ -275,7 +275,7 @@ export default function Trainers() {
                             </Select>
                         </FormField>
                         <FormField label="Join Date">
-                            <input className="input" type="date" value={form.joinDate} onChange={e => handleField('joinDate', e.target.value)} />
+                            <DateInput value={form.joinDate} onChange={e => handleField('joinDate', e.target.value)} />
                         </FormField>
                     </FormGrid>
 

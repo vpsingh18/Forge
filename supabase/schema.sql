@@ -143,6 +143,7 @@ create table if not exists public.members (
     phone text,
     age integer,
     dob date,
+    gender text,
     weight numeric(5,2),
     height numeric(5,2),
     bmi numeric(4,1),
@@ -170,6 +171,7 @@ create table if not exists public.members (
 
 -- Ensure columns exist if upgrading from an earlier schema version
 alter table public.members add column if not exists dob date;
+alter table public.members add column if not exists gender text;
 alter table public.members add column if not exists plan_id text;
 alter table public.members add column if not exists discount numeric(10,2) default 0;
 alter table public.members add column if not exists assigned_program_id uuid;
