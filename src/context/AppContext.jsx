@@ -545,7 +545,10 @@ export function AppProvider({ children }) {
     const [state, rawDispatch] = useReducer(appReducer, initialState)
     const [isSyncing, setIsSyncing] = useState(false)
     const [saveError, setSaveError] = useState(false)
+    const [loadedUserId, setLoadedUserId] = useState(null)
     const { user } = useAuth()
+    // Derived in render so the first paint after sign-in already counts as loading (no empty-state flash).
+    const isDataLoading = Boolean(isSupabaseConfigured && user && loadedUserId !== user.id)
     const stateRef = useRef(state)
     stateRef.current = state
     const userRef = useRef(user)
@@ -618,7 +621,10 @@ export function AppProvider({ children }) {
             })
             .catch(err => console.error('Failed to load Supabase data:', err))
             .finally(() => {
-                if (mounted) setIsSyncing(false)
+                if (mounted) {
+                    setIsSyncing(false)
+                    setLoadedUserId(user.id)
+                }
             })
 
         const unsubscribeRealtime = subscribeToRealtimeChanges(() => {
@@ -692,7 +698,7 @@ export function AppProvider({ children }) {
     }, [scheduleSync])
 
     return (
-        <AppContext.Provider value={{ state, dispatch, isSyncing, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
+        <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
             {children}
         </AppContext.Provider>
     )

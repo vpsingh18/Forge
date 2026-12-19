@@ -1,5 +1,6 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
+import { useApp } from './context/AppContext'
 import Login from './pages/Login'
 import Onboarding from './pages/Onboarding'
 import ResetPassword from './pages/ResetPassword'
@@ -64,10 +65,12 @@ function AuthLoadingScreen() {
 
 function ProtectedRoute({ children, allowedRole }) {
   const { user, isLoading } = useAuth()
+  const { isDataLoading } = useApp()
   if (isLoading) return <AuthLoadingScreen />
   if (!user) return <Navigate to="/login" replace />
   if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
   if (allowedRole && user.role !== allowedRole) return <Navigate to={`/${user.role}`} replace />
+  if (isDataLoading) return <AuthLoadingScreen />
   return <DashboardLayout>{children}</DashboardLayout>
 }
 
