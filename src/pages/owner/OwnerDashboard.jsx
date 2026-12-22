@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
@@ -6,7 +6,9 @@ import StatCard from '../../components/StatCard'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Avatar, Select, FormField } from '../../components/ui'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS, monthlyRevenue } from '../../utils/helpers'
+import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, isMinor, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS, monthlyRevenue } from '../../utils/helpers'
+import { dueFollowUps } from '../../utils/leads'
+import { joinedOn, memberActivity, todayVsUsual, usesCheckIns } from '../../utils/reports'
 import './OwnerDashboard.css'
 
 const TooltipStyle = { backgroundColor: '#1A1A1A', border: '1px solid #2A2A2A', borderRadius: '8px', color: '#F5F5F5' }
@@ -45,7 +47,7 @@ export default function OwnerDashboard() {
     const monthRevenue = state.payments.filter(p => paidOn(p).startsWith(thisMonth)).reduce((sum, p) => sum + (p.amount || 0), 0)
     const lastMonthRevenue = state.payments.filter(p => paidOn(p) >= lastMonthStart && paidOn(p) <= lastMonthSameDay).reduce((sum, p) => sum + (p.amount || 0), 0)
     const revenueTrendPct = lastMonthRevenue ? Math.round((monthRevenue - lastMonthRevenue) / lastMonthRevenue * 100) : null
-    const newThisMonth = state.members.filter(m => m.createdAt && toISODate(new Date(m.createdAt)).startsWith(thisMonth)).length
+    const newThisMonth = state.members.filter(m => joinedOn(m).startsWith(thisMonth)).length
 
     // Renewal rate for the last month whose 15-day grace period has passed
     const renewalMonth = lastCompletedRenewalMonth()
@@ -76,10 +78,25 @@ export default function OwnerDashboard() {
         }))
         .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
 
+    // Visits: today against the usual weekday, and members drifting away
+    const checkIns = useMemo(() => todayVsUsual(state.clientAttendance), [state.clientAttendance])
+    const activity = useMemo(() => memberActivity(state.members, state.clientAttendance), [state.members, state.clientAttendance])
+    const tracksVisits = usesCheckIns(state.clientAttendance)
+    const atRisk = tracksVisits ? activity.filter(m => m.atRisk).length : 0
+    const inactive = activity.filter(m => m.daysAway >= 7).length
+
     // Construct Action Feed
+    const followUps = dueFollowUps(state.leads).length
+    const readyLeads = state.leads.filter(l => l.status === 'ready').length
+    const noConsent = state.members.filter(m => isMinor(m.dob) && !state.parentalConsents.some(c => c.memberId === m.id)).length
     const actionFeed = [
+        ...(readyLeads > 0 ? [{ id: 'a6', type: 'success', icon: '🤝', title: 'Ready to Join', desc: `${readyLeads} lead${readyLeads === 1 ? ' is' : 's are'} ready to become ${readyLeads === 1 ? 'a member' : 'members'}.`, action: 'Open Leads', to: '/owner/leads?status=ready' }] : []),
+        ...(noConsent > 0 ? [{ id: 'a7', type: 'warning', icon: '🛡️', title: 'Parent Consent Needed', desc: `${noConsent} member${noConsent === 1 ? '' : 's'} under 18 can’t use the app yet.`, action: 'See Who', to: '/owner/members?show=consent' }] : []),
+        ...(followUps > 0 ? [{ id: 'a3', type: 'info', icon: '📞', title: 'Follow-ups Due', desc: `${followUps} lead${followUps === 1 ? '' : 's'} to contact today.`, action: 'Open Leads', to: '/owner/leads' }] : []),
         ...(expiringMembers > 0 ? [{ id: 'a1', type: 'warning', icon: '⚠️', title: 'Renewals Due', desc: `₹${expiringRevenue.toLocaleString('en-IN')} revenue at risk from ${expiringMembers} members.`, action: 'Remind' }] : []),
         ...(expiredMembers > 0 ? [{ id: 'a2', type: 'danger', icon: '📛', title: 'In Grace Period', desc: `${expiredMembers} members expired and can still renew within the ${RENEWAL_GRACE_DAYS}-day grace.`, action: 'Follow Up' }] : []),
+        ...(state.memberLimit && activity.length > state.memberLimit ? [{ id: 'a5', type: 'info', icon: '👥', title: 'Over Your Member Limit', desc: `${activity.length} active members; your plan covers ${state.memberLimit}. Nothing is blocked.`, action: 'View Billing', to: '/owner/settings' }] : []),
+        ...(atRisk > 0 ? [{ id: 'a4', type: 'warning', icon: '🚶', title: 'At-Risk Members', desc: `${atRisk} active member${atRisk === 1 ? ' is' : 's are'} drifting away.`, action: 'See Who', to: '/owner/reports?tab=retention' }] : []),
         ...analytics.alerts.filter(a => a.type === 'info').map((a, i) => ({ id: `i${i}`, type: a.type, icon: a.icon || 'ℹ️', title: a.title, desc: a.desc, action: a.action }))
     ]
 
@@ -160,6 +177,12 @@ export default function OwnerDashboard() {
                 />
             </StatGrid>
 
+            <StatGrid cols={3}>
+                <StatCard label="Check-ins Today" value={checkIns.count} sub={`Usually ${checkIns.usual} on a ${new Date().toLocaleDateString('en-IN', { weekday: 'long' })}`} />
+                <StatCard label="At Risk" value={tracksVisits ? atRisk : '—'} sub={tracksVisits ? 'Active members likely to leave' : 'Record check-ins to see this'} />
+                <StatCard label="No Visit in 7+ Days" value={tracksVisits ? inactive : '—'} sub={tracksVisits ? 'Active members' : 'Record check-ins to see this'} />
+            </StatGrid>
+
             {/* TOP ROW: Charts + Action Feed */}
             <div className={hasAlerts ? 'dash-row' : undefined}>
                 <div className="grid-2">
@@ -213,7 +236,7 @@ export default function OwnerDashboard() {
                                     <div style={{ flex: 1, paddingBottom: 8 }}>
                                         <strong style={{ fontSize: 13, color: 'var(--text-primary)' }}>{item.title}</strong>
                                         <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2, lineHeight: 1.4, marginBottom: 8 }}>{item.desc}</p>
-                                        <button className={`btn btn-sm btn-${item.type === 'danger' ? 'danger' : 'secondary'}`} onClick={() => navigate(item.id === 'a1' || item.id === 'a2' ? '/owner/renewals' : '/owner/analytics')}>{item.action}</button>
+                                        <button className={`btn btn-sm btn-${item.type === 'danger' ? 'danger' : 'secondary'}`} onClick={() => navigate(item.to || (item.id === 'a1' || item.id === 'a2' ? '/owner/renewals' : '/owner/analytics'))}>{item.action}</button>
                                     </div>
                                 </div>
                             ))}

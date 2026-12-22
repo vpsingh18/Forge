@@ -81,6 +81,8 @@ export default function Renewals() {
                 sentAt: new Date().toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
             }
         })
+        const reminded = notifyModal === 'expiring' ? expiringSoon : notifyModal === 'overdue' ? overdue : [notifyModal]
+        dispatch({ type: 'ADD_RENEWAL_REMINDERS', payload: reminded.map(m => m.id) })
         setNotifyModal(null)
         setSentToast(true)
         setTimeout(() => setSentToast(false), 2500)

@@ -42,7 +42,7 @@ export default function WorkoutLog() {
                 l.memberId === memberData.id && l.workoutId === workoutId && l.logDate === today
             )
             if (nowDone && !alreadyLoggedToday) {
-                // Dated record for challenges (kcal from the MET formula) plus the completion's counters/points
+                // Dated record for challenges (kcal from the MET formula) plus the workout count; the database awards points from it
                 dispatch({
                     type: 'ADD_WORKOUT_LOG',
                     payload: {
@@ -59,8 +59,6 @@ export default function WorkoutLog() {
                     memberPatch: {
                         id: memberData.id,
                         totalWorkouts: (memberData.totalWorkouts || 0) + 1,
-                        streak: (memberData.streak || 0) + 1,
-                        points: (memberData.points || 0) + 50,
                     },
                 })
             }

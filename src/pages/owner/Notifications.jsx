@@ -45,6 +45,9 @@ export default function Notifications() {
         return 0
     }, [audience, state.members, state.trainers])
 
+    // audience 'owner' marks alerts Forge sent to the owner; the bell shows them
+    const sent = state.notifications.filter(n => n.audience !== 'owner')
+
     const applyTemplate = (tpl) => {
         setAudience(tpl.audience)
         setTitle(tpl.title)
@@ -181,9 +184,9 @@ export default function Notifications() {
                     <Card
                         className="notif-history-card"
                         title="Sent History"
-                        headerActions={<span className="tag tag-info">{state.notifications.length} sent</span>}
+                        headerActions={<span className="tag tag-info">{sent.length} sent</span>}
                     >
-                        {state.notifications.length === 0 ? (
+                        {sent.length === 0 ? (
                             <div className="notif-history-list" style={{ justifyContent: 'center' }}>
                                 <EmptyState
                                     variant="plain"
@@ -193,7 +196,7 @@ export default function Notifications() {
                             </div>
                         ) : (
                             <div className="notif-history-list">
-                                {state.notifications.map(n => (
+                                {sent.map(n => (
                                     <div key={n.id} style={{ padding: 'var(--space-4)', background: 'var(--bg-input)', borderRadius: 'var(--radius-md)', borderLeft: '3px solid var(--accent)', flexShrink: 0 }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
                                             <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{n.title}</span>

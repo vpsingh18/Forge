@@ -21,13 +21,17 @@ export default function Settings() {
         currency: current.currency || DEFAULT_GYM_SETTINGS.currency,
         logoUrl: current.logoUrl || '',
         theme: current.theme || 'dark',
+        gstRegistered: Boolean(current.gstRegistered),
+        gstRate: current.gstRate ?? '',
+        pricesIncludeGst: current.pricesIncludeGst ?? true,
         tiers: (Array.isArray(current.tiers) && current.tiers.length ? current.tiers : DEFAULT_GYM_SETTINGS.tiers).map(t => ({
             ...t,
             duration: t.duration ?? '30',
             membershipType: t.membershipType || (/\bpt\b|personal/i.test(t.name || '') ? 'pt' : 'regular'),
         })),
     }
-    const { gymName, currency, logoUrl, theme, tiers } = active
+    const { gymName, currency, logoUrl, theme, gstRegistered, gstRate, pricesIncludeGst, tiers } = active
+    const gstError = gstRegistered && !(Number(gstRate) > 0 && Number(gstRate) < 100) ? 'Enter your GST rate' : ''
 
     const updateDraft = (patch) => setDraft(prev => ({ ...(prev ?? active), ...patch }))
     const setGymName = (v) => updateDraft({ gymName: v })
@@ -56,7 +60,8 @@ export default function Settings() {
 
     const handleSave = (e) => {
         e.preventDefault()
-        const payload = { gymName, currency, logoUrl, theme, tiers }
+        if (gstError) return
+        const payload = { gymName, currency, logoUrl, theme, gstRegistered, gstRate, pricesIncludeGst, tiers }
         const saved = dispatch({ type: 'SAVE_SETTINGS', payload })
         updateUserProfile({ gymName })
         document.documentElement.setAttribute('data-theme', theme)
@@ -90,7 +95,7 @@ export default function Settings() {
                                 <CheckCircle2 size={14} /> Saved
                             </span>
                         )}
-                        <button className="btn btn-primary btn-sm" onClick={handleSave}>
+                        <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!!gstError}>
                             <Save size={16} /> Save Changes
                         </button>
                     </>
@@ -171,6 +176,28 @@ export default function Settings() {
                     <button type="button" className="btn btn-secondary btn-sm" style={{ marginTop: 'var(--space-3)' }} onClick={handleAddTier}>
                         <Plus size={14} /> Add Tier
                     </button>
+                </Card>
+
+                <Card title={sectionTitle('GST')} subtitle="Used only for the GST report. It doesn’t change what members pay.">
+                    <div className="ui-form">
+                        <label style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
+                            <input type="checkbox" checked={gstRegistered} onChange={e => updateDraft({ gstRegistered: e.target.checked })} />
+                            My gym is registered for GST
+                        </label>
+                        {gstRegistered && (
+                            <FormGrid cols={2}>
+                                <FormField label="GST Rate (%)" htmlFor="settings-gst-rate" required error={gstRate === '' ? '' : gstError} hint="Ask your accountant which rate applies to your gym">
+                                    <input id="settings-gst-rate" className="input" type="number" min="0.01" max="99" step="0.01" value={gstRate} onChange={e => updateDraft({ gstRate: e.target.value })} />
+                                </FormField>
+                                <FormField label="The Amounts I Record">
+                                    <Select value={pricesIncludeGst ? 'yes' : 'no'} onChange={e => updateDraft({ pricesIncludeGst: e.target.value === 'yes' })}>
+                                        <option value="yes">Include GST</option>
+                                        <option value="no">Don’t include GST (added on top)</option>
+                                    </Select>
+                                </FormField>
+                            </FormGrid>
+                        )}
+                    </div>
                 </Card>
 
                 <Card title={sectionTitle('Appearance')}>

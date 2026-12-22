@@ -1,0 +1,58 @@
+.leads-pipeline {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--space-4);
+}
+
+.leads-due-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    padding: var(--space-3) 0;
+    border-bottom: 1px solid var(--border);
+}
+
+.leads-due-row:last-child {
+    border-bottom: none;
+}
+
+.leads-due-info {
+    flex: 1;
+    min-width: 160px;
+}
+
+.leads-name {
+    font-weight: 600;
+}
+
+.leads-sub {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+}
+
+.leads-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-2);
+}
+
+.leads-actions a {
+    text-decoration: none;
+}
+
+/* Phones: keep each lead on one line and let the table scroll sideways, instead of very tall rows */
+@media (max-width: 768px) {
+    .leads-pipeline {
+        grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+        gap: var(--space-2);
+    }
+
+    .ui-table .leads-name,
+    .ui-table .leads-sub,
+    .ui-table .leads-actions {
+        flex-wrap: nowrap;
+        white-space: nowrap;
+    }
+}

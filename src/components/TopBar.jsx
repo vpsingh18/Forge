@@ -1,15 +1,16 @@
 import { useState, useRef, useEffect, useMemo } from 'react'
 import {
-    Search, Bell, Users, Star, Flame, LogOut, User, X,
+    Search, Bell, UserPlus, Users, Star, Flame, LogOut, User, X,
     LayoutDashboard, TrendingUp, Key, ChartBar, Dumbbell,
     CalendarDays, Database, Settings, UtensilsCrossed,
     Camera, MessageSquare, Activity, CalendarCheck, Trophy,
-    UserCircle, ArrowRight
+    UserCircle, ArrowRight, FileText
 } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
 import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil, formatDate, formatTime12, todayISO, sessionDisplay, EXPIRING_WINDOW_DAYS } from '../utils/helpers'
+import { weeklyProgress } from '../utils/goals'
 import './TopBar.css'
 
 const ROLE_PAGES = {
@@ -18,7 +19,9 @@ const ROLE_PAGES = {
         { label: 'Revenue & Invoices', keywords: 'payments csv export receipts money', path: '/owner/revenue', icon: TrendingUp },
         { label: 'Membership Renewals', keywords: 'expiring overdue reminders', path: '/owner/renewals', icon: Key },
         { label: 'Gym Analytics', keywords: 'heatmap footfall peak hours performance', path: '/owner/analytics', icon: ChartBar },
+        { label: 'Reports', keywords: 'at-risk inactive dues collections retention churn engagement export', path: '/owner/reports', icon: FileText },
         { label: 'Members Directory', keywords: 'roster plans pt regular', path: '/owner/members', icon: Users },
+        { label: 'Leads', keywords: 'enquiries follow-ups trials pipeline', path: '/owner/leads', icon: UserPlus },
         { label: 'Trainers Team', keywords: 'coaches staff certifications', path: '/owner/trainers', icon: Dumbbell },
         { label: 'PT Schedule', keywords: 'sessions bookings appointments', path: '/owner/schedule', icon: CalendarDays },
         { label: 'Push Notifications', keywords: 'broadcast announcements alerts', path: '/owner/notifications', icon: Bell },
@@ -30,6 +33,7 @@ const ROLE_PAGES = {
     trainer: [
         { label: 'Trainer Hub', keywords: 'dashboard overview attendance sessions', path: '/trainer', icon: LayoutDashboard },
         { label: 'My Members', keywords: 'members body composition program', path: '/trainer/members', icon: Users },
+        { label: 'Leads', keywords: 'enquiries follow-ups trials pipeline', path: '/trainer/leads', icon: UserPlus },
         { label: 'Workout Plans', keywords: 'builder exercises sets reps', path: '/trainer/workout-builder', icon: Dumbbell },
         { label: 'Diet Charts', keywords: 'nutrition meals calories macros', path: '/trainer/diet-builder', icon: UtensilsCrossed },
         { label: 'Progress Tracking', keywords: 'measurements trends weight body fat', path: '/trainer/progress', icon: TrendingUp },
@@ -563,7 +567,7 @@ export default function TopBar() {
                     {role === 'trainer' ? (
                         <><Star size={14} className="stat-icon" /> Rated {trainerData?.rating || '—'}</>
                     ) : role === 'member' ? (
-                        <><Flame size={14} className="stat-icon" /> {memberData?.streak || 0}-day streak</>
+                        <><Flame size={14} className="stat-icon" /> {weeklyProgress(memberData?.id, state).streak}-week streak</>
                     ) : (
                         <><Users size={14} className="stat-icon" /> {memberCount} Members</>
                     )}

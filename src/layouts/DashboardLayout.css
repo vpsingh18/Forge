@@ -5,6 +5,35 @@
     overflow: hidden;
 }
 
+.gym-strip {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    height: var(--gym-strip-height);
+    padding: 0 var(--space-4);
+    background: var(--accent);
+    color: var(--text-inverse);
+    font-size: var(--text-xs);
+    flex-shrink: 0;
+}
+
+.gym-strip strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.gym-strip span {
+    flex-shrink: 0;
+    text-transform: capitalize;
+}
+
+.gym-strip span::before {
+    content: '· ';
+}
+
 .dashboard-bottom {
     display: flex;
     flex: 1;
@@ -54,6 +83,12 @@
 @media (max-width: 768px) {
     .dashboard-layout {
         height: 100dvh;
+    }
+
+    /* Installed app: the status bar overlays the page, so the strip grows by the notch inset */
+    .gym-strip {
+        height: calc(var(--gym-strip-height) + env(safe-area-inset-top));
+        padding-top: env(safe-area-inset-top);
     }
 
     .dashboard-bottom {

@@ -8,6 +8,7 @@ import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../..
 import StatCard from '../../components/StatCard'
 import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes, formatTime12, rememberSelfCancelled } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
+import { memberActivity, trainerReport, usesCheckIns } from '../../utils/reports'
 import SessionBookingModal from './SessionBookingModal'
 import AttendanceModal from './AttendanceModal'
 import './TrainerDashboard.css'
@@ -147,8 +148,8 @@ export default function TrainerDashboard() {
         const hasVisits = visitDates.size > 0
         const daysVisited = [...visitDates].filter(d => d >= isoDaysAgo(29) && d <= today).length
         const attendanceRate = hasVisits ? Math.round(daysVisited / 30 * 100) : null
-        // At Risk = no visit in the last 7 days
-        const status = !hasVisits ? '—' : [...visitDates].some(d => d >= isoDaysAgo(6) && d <= today) ? 'Active' : 'At Risk'
+        // At Risk = no visit for 10+ days, as in the owner's reports
+        const status = !hasVisits ? '—' : [...visitDates].some(d => d >= isoDaysAgo(9) && d <= today) ? 'Active' : 'At Risk'
         const statusColor = status === 'At Risk' ? 'var(--danger)' : status === 'Active' ? 'var(--success)' : 'var(--text-muted)'
         const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#EF4444', '#F59E0B']
         // Needs attention: missing a workout or diet plan, or no progress log in the last 14 days
@@ -181,6 +182,10 @@ export default function TrainerDashboard() {
     const noPlanCount = clientRoster.filter(c => c.noPlan).length
     const noLogCount = clientRoster.filter(c => c.noRecentLog).length
     const attentionCount = clientRoster.filter(c => c.noPlan || c.noRecentLog).length
+
+    // Empty until check-ins are recorded: otherwise every client would look away
+    const awayClients = memberActivity(usesCheckIns(state.clientAttendance || []) ? myClients : [], state.clientAttendance || []).filter(m => m.daysAway >= 8).sort((a, b) => b.daysAway - a.daysAway)
+    const report = trainerReport(trainerData || {}, { members: state.members, sessions: state.sessions || [] })
 
     const rosterColumns = [
         {
@@ -261,7 +266,7 @@ export default function TrainerDashboard() {
             />
 
             <StatGrid cols={4}>
-                <StatCard label="My Members" value={clientCount} sub={`${ptClients.length} PT members`} trend={atRiskCount ? `${atRiskCount} at risk (no visit in 7 days)` : 'No members at risk'} trendDirection="none" trendVariant={atRiskCount ? 'danger' : 'success'} />
+                <StatCard label="My Members" value={clientCount} sub={`${ptClients.length} PT members`} trend={atRiskCount ? `${atRiskCount} at risk (no visit in 10 days)` : 'No members at risk'} trendDirection="none" trendVariant={atRiskCount ? 'danger' : 'success'} />
                 <StatCard label="Today's Sessions" value={todaysSessions.length} sub={todaysSessions[0] ? `Next: ${formatTime12(todaysSessions[0].timeFrom)}` : 'No sessions'} trend={`${completedToday} of ${todaysSessions.length} completed`} trendDirection="none" trendVariant="info" />
                 <StatCard label="Members On Track" value={`${onTrackCount}/${trackable}`} trend={trackable ? `${Math.round(onTrackCount / trackable * 100)}% progressing` : 'No trends yet'} trendDirection="none" trendVariant={trackable ? 'success' : 'info'} sub={`${clientCount - trackable} without 2+ progress logs`} />
                 <StatCard label="Needs Attention" value={attentionCount} trend={attentionCount ? `${attentionCount} member${attentionCount === 1 ? '' : 's'} to follow up` : 'All members covered'} trendDirection="none" trendVariant={attentionCount ? 'danger' : 'success'} sub={`${noPlanCount} no plan · ${noLogCount} no log in 14d`} />
@@ -383,6 +388,39 @@ export default function TrainerDashboard() {
                     )}
                 </Card>
             </div>
+
+            {/* No money figures here: trainers see only their own retention and sessions */}
+            <StatGrid cols={4}>
+                <StatCard label="My Retention" value={report.retention == null ? '—' : `${report.retention}%`} sub="Clients with an active membership" />
+                <StatCard label="Sessions Completed" value={report.completed} sub={`of ${report.booked} booked, last 30 days`} />
+                <StatCard label="Sessions Cancelled" value={report.cancelled} sub="Last 30 days" />
+                <StatCard label="No-Shows" value={report.noShow} sub="Last 30 days" />
+            </StatGrid>
+
+            {awayClients.length > 0 && (
+                <Card title="Not Seen Lately" subtitle="Active clients with no visit for 8 days or more">
+                    <DataTable
+                        maxHeight={320}
+                        data={awayClients}
+                        columns={[
+                            { key: 'name', label: 'Member' },
+                            { key: 'daysAway', label: 'Last visit', render: m => (m.lastVisit ? `${m.daysAway} days ago` : `Never, added ${m.daysAway} days ago`) },
+                            {
+                                key: 'message', label: '', align: 'right',
+                                render: m => (
+                                    <button
+                                        type="button"
+                                        className="btn btn-primary btn-sm"
+                                        onClick={() => navigate(`/trainer/messages?memberId=${m.id}`, { state: { draft: `Hi ${m.name.split(' ')[0]}, we've missed you at the gym! Is everything okay? Tell me a day that suits you and we'll plan an easy session to get you going again.` } })}
+                                    >
+                                        Message
+                                    </button>
+                                ),
+                            },
+                        ]}
+                    />
+                </Card>
+            )}
 
             <Card
                 title="My Member Roster"

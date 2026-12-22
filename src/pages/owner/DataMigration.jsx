@@ -31,6 +31,8 @@ const CATEGORIES = [
     { id: 'memberships', label: 'Membership Renewals', icon: Key, desc: 'Update existing members’ plan types, expiry dates, and fees paid.' },
 ]
 
+const MAX_MEMBER_ROWS = 500
+
 export default function DataMigration() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
@@ -90,6 +92,8 @@ export default function DataMigration() {
         return { total: validatedRows.length, valid, duplicates, errors }
     }, [validatedRows, duplicateMode])
 
+    const overLimit = category === 'members' && stats.total > MAX_MEMBER_ROWS
+
     const handleFileUpload = (e) => {
         const file = e.target.files?.[0]
         if (!file) return
@@ -124,7 +128,7 @@ export default function DataMigration() {
             .filter(r => r.valid && (!r.isDuplicate || duplicateMode === 'update'))
             .map(r => r.data)
 
-        if (eligible.length === 0) return
+        if (eligible.length === 0 || overLimit) return
 
         if (category === 'members') {
             dispatch({
@@ -336,12 +340,13 @@ export default function DataMigration() {
                             {stats.duplicates > 0 && (
                                 <span className="tag tag-warning">{stats.duplicates} duplicate{stats.duplicates > 1 ? 's' : ''}</span>
                             )}
+                            {overLimit && <span className="tag tag-danger">Up to {MAX_MEMBER_ROWS} rows at a time: split the file</span>}
                             {stats.errors > 0 && (
                                 <span className="tag tag-danger">{stats.errors} error{stats.errors > 1 ? 's' : ''}</span>
                             )}
                             <button
                                 className="btn btn-primary btn-sm"
-                                disabled={stats.valid === 0 || emailCheckPending}
+                                disabled={stats.valid === 0 || emailCheckPending || overLimit}
                                 onClick={handleImport}
                             >
                                 <Database size={14} /> Import {stats.valid} Record{stats.valid === 1 ? '' : 's'}

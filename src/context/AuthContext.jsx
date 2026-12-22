@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, useEffect } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
-import { linkOwnRoleRecord, checkOwnRoleRecordExists } from '../services/supabaseService'
+import { linkOwnRoleRecord, checkOwnRoleRecordExists, fetchPendingConsents, fetchMemberAccess, recordConsents, db } from '../services/supabaseService'
 import { isUuid } from '../utils/helpers'
 import { getLocalMemberAccounts, saveLocalMemberAccount, isAccountDeletedLocally } from '../utils/localAccounts'
 
@@ -68,11 +68,14 @@ async function fetchProfileUser(authUser) {
         gymReadOnly = !gymErr && gymActive === false
     }
 
+    const role = profile?.role || meta.role || 'member'
+    const pendingConsents = await fetchPendingConsents(role, authUser.id)
+
     return {
         id: authUser.id,
         email: profile?.email || authUser.email,
         name: profile?.name || meta.name || authUser.email?.split('@')[0] || 'User',
-        role: profile?.role || meta.role || 'member',
+        role,
         gymName: profile?.gym_name || meta.gym_name || 'Forge Fitness Hub',
         avatar: profile?.avatar_url || null,
         phone: meta.phone || '',
@@ -80,6 +83,7 @@ async function fetchProfileUser(authUser) {
         deletedAt: profile?.deleted_at || null,
         roleRecordCreated: profile?.role_record_created,
         gymReadOnly,
+        pendingConsents,
     }
 }
 
@@ -122,6 +126,11 @@ async function resolveActiveSessionUser(authUser, { allowLink = false } = {}) {
                 return { user: null, error: 'This account has been removed by the gym owner.' }
             }
         }
+    }
+
+    // Checked only now, because the member record may just have been linked
+    if (profileUser.role === 'member') {
+        Object.assign(profileUser, await fetchMemberAccess(authUser.id, profileUser.gymReadOnly))
     }
 
     return { user: profileUser, error: null }
@@ -192,7 +201,7 @@ export function AuthProvider({ children }) {
         return { user: activeUser, error: accessErr }
     }
 
-    const signUp = async ({ email, password, name, role = 'member', gymName = 'Forge Fitness Hub' }) => {
+    const signUp = async ({ email, password, name, role = 'member' }) => {
         if (!isSupabaseConfigured || !supabase) {
             return { user: null, needsEmailConfirmation: false, error: 'Supabase is not configured.' }
         }
@@ -203,7 +212,6 @@ export function AuthProvider({ children }) {
                 data: {
                     name: name.trim(),
                     role,
-                    gym_name: gymName.trim() || 'Forge Fitness Hub',
                 },
             },
         })
@@ -244,6 +252,29 @@ export function AuthProvider({ children }) {
         }
     }
 
+    // Reads the account again, e.g. after the gym recorded a parent's consent
+    const refreshUser = async () => {
+        const { data: { session } } = await supabase.auth.getSession()
+        if (!session?.user) return
+        const { user: activeUser } = await resolveActiveSessionUser(session.user)
+        setUser(activeUser)
+        return activeUser
+    }
+
+    // A member also says whether progress photos may be taken
+    const acceptConsents = async ({ photosAllowed } = {}) => {
+        if (user.memberId) {
+            try {
+                await db.setPhotosAllowed(user.memberId, Boolean(photosAllowed))
+            } catch (error) {
+                return { error }
+            }
+        }
+        const { error } = await recordConsents(user.pendingConsents)
+        if (!error) setUser(prev => (prev ? { ...prev, pendingConsents: [] } : prev))
+        return { error }
+    }
+
     const completePasswordReset = async (newPassword) => {
         if (!user) return { error: 'No active session.' }
 
@@ -278,7 +309,7 @@ export function AuthProvider({ children }) {
     }
 
     return (
-        <AuthContext.Provider value={{ user, isLoading, login, signIn, signUp, logout, updateUserProfile, completePasswordReset, isSupabaseConfigured }}>
+        <AuthContext.Provider value={{ user, isLoading, login, signIn, signUp, logout, updateUserProfile, completePasswordReset, acceptConsents, refreshUser, isSupabaseConfigured }}>
             {children}
         </AuthContext.Provider>
     )

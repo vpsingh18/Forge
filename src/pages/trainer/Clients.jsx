@@ -8,6 +8,7 @@ import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
+import WeeklyGoalSelect from '../../components/WeeklyGoalSelect'
 import ProgramHistory from '../../components/ProgramHistory'
 import '../owner/Members.css'
 
@@ -207,6 +208,14 @@ export default function Clients() {
                                         <span className="meta-label">Height</span>
                                         <span className="meta-value font-mono">{client.height ? `${client.height}cm` : '—'}</span>
                                     </div>
+                                </div>
+
+                                <div className="member-trainer-row">
+                                    <div className="member-trainer-info">
+                                        <span className="meta-label">Weekly goal</span>
+                                        <span className="meta-value">Next week</span>
+                                    </div>
+                                    <WeeklyGoalSelect memberId={client.id} style={{ width: 130 }} />
                                 </div>
 
                                 <div className="member-trainer-row">
