@@ -275,7 +275,7 @@ begin
         select 'Ref', '90000' || lpad((i * 100 + k)::text, 5, '0'), 'referral', m.id, 'converted', now(), gA
         from generate_series(1, 12) i join public.members m on m.email = 'iso-rank-' || i || '@forge.test' cross join lateral generate_series(1, i) k;
     update public.members set hide_from_leaderboard = true where email = 'iso-rank-12@forge.test';
-    insert into public.workouts (member_id, name, exercises, gym_id) values (mA, 'W', '[]', gA) returning id into wA;
+    insert into public.workouts (member_id, name, exercises, gym_id) values (mA, 'W', '[{"id":"e1","name":"Squat","sets":3,"completed":false}]', gA) returning id into wA;
     insert into public.challenges (title, metric, target, reward_points, target_silver, silver_points, start_date, end_date, gym_id)
         values ('Tiers', 'workouts', 1, 70, 5, 80, ist::date - 3, ist::date + 3, gA) returning id into cA;
     insert into public.challenges (title, metric, target, reward_points, personal_increase, start_date, end_date, gym_id)
@@ -285,6 +285,21 @@ begin
 
     perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
     perform set_config('role', 'authenticated', true);
+    ok := false;
+    begin insert into public.workouts (member_id, name, exercises) values (mA, 'Own', '[]'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot create a workout');
+    update public.workouts set exercises = '[{"id":"e1","name":"Squat","sets":3,"completed":true,"completedAt":"2026-01-01"}]' where id = wA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' member can tick off an exercise (control)');
+    ok := false;
+    begin update public.workouts set exercises = '[{"id":"e1","name":"Squat","sets":1,"completed":true}]' where id = wA; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot change an exercise');
+    ok := false;
+    begin update public.workouts set name = 'x' where id = wA; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot rename a workout');
+    delete from public.workouts where id = wA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' member cannot delete a workout');
     select month_points into n from public.get_my_points();
     ok := false;
     begin insert into public.workout_logs (member_id, workout_id, log_date) values (mA, wA, ist::date - 5); exception when others then ok := true; end;
@@ -352,6 +367,28 @@ begin
 
     perform set_config('request.jwt.claims', json_build_object('sub', uTA, 'role', 'authenticated')::text, true);
     perform set_config('role', 'authenticated', true);
+    ok := false;
+    begin update public.leads set status = 'converted' where id = lA; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot convert a lead');
+    ok := false;
+    begin insert into public.leads (name, phone, status) values ('C', '9000000005', 'converted'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot add a converted lead');
+    ok := false;
+    begin update public.leads set status = 'lost' where name = 'Ref'; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot undo a conversion');
+    ok := false;
+    begin update public.leads set referred_by = mA where name = 'Ref'; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot change the referrer of a converted lead');
+    delete from public.leads where id = lA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' trainer cannot delete a lead');
+    update public.leads set referred_by = mA, status = 'ready' where id = lA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can record a referrer and mark a lead ready (control)');
+    insert into public.workouts (member_id, name, exercises) values (mA, 'T', '[]');
+    update public.workouts set name = 'T2' where member_id = mA and name = 'T';
+    get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can create and change a workout (control)');
     insert into public.weekly_goals (member_id, week_start, goal) values (mA, wk + 7, 4) on conflict (member_id, week_start) do update set goal = 4;
     r := r || ((case when (select goal from public.weekly_goals where member_id = mA) = 4 then 'PASS' else 'FAIL' end) || ' trainer can adjust a client''s weekly goal');
     ok := false;
@@ -363,6 +400,15 @@ begin
     perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
     perform set_config('role', 'authenticated', true);
     r := r || ((case when exists (select 1 from public.leads where phone_key = '9876543210' and referred_by = mA and gym_id = gA) and not exists (select 1 from public.leads where name = 'Known') then 'PASS' else 'FAIL' end) || ' referral arrives as a lead; a known number is skipped');
+    update public.leads set status = 'converted', converted_member_id = mA, converted_at = '2020-01-01' where id = lA;
+    r := r || ((case when (select converted_at = now() and converted_member_id = mA from public.leads where id = lA) then 'PASS' else 'FAIL' end) || ' owner converts a lead, at the server''s time');
+    ok := false;
+    begin update public.leads set referred_by = (select id from public.members where email = 'iso-rank-1@forge.test') where id = lA; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' referrer cannot change after conversion');
+    delete from public.members where email = 'iso-rank-3@forge.test';
+    r := r || ((case when not exists (select 1 from public.members where email = 'iso-rank-3@forge.test') then 'PASS' else 'FAIL' end) || ' owner can delete a member who referred converted leads (control)');
+    update public.leads set status = 'contacted' where id = lA;
+    r := r || ((case when (select converted_at is null from public.leads where id = lA) then 'PASS' else 'FAIL' end) || ' undoing a conversion clears its time');
     insert into public.renewal_reminders (member_id) values (mA);
     ok := false;
     begin update public.gyms set member_limit = 9999; if not found then raise exception 'x'; end if; exception when others then ok := true; end;
