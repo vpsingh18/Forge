@@ -11,7 +11,7 @@
 }
 
 .page-container--full-height {
-    height: calc(100vh - var(--topbar-height) - var(--space-16));
+    height: calc(100vh - var(--gym-strip-height) - var(--topbar-height) - var(--space-16));
 }
 
 /* Prevent double-stacking of PageHeader margin-bottom with PageContainer flex gap */
@@ -21,7 +21,7 @@
 
 @media (max-width: 768px) {
     .page-container--full-height {
-        height: calc(100dvh - var(--topbar-height) - var(--bottom-nav-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--space-8));
+        height: calc(100dvh - var(--gym-strip-height) - var(--topbar-height) - var(--bottom-nav-height) - env(safe-area-inset-top) - env(safe-area-inset-bottom) - var(--space-8));
     }
 
     .page-container {

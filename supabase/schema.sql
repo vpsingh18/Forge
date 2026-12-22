@@ -10,7 +10,7 @@ create extension if not exists "pgcrypto";
 -- -----------------------------------------------------------------------------
 create table if not exists public.profiles (
     id uuid primary key references auth.users(id) on delete cascade,
-    role text not null check (role in ('owner', 'trainer', 'member')),
+    role text not null check (role in ('owner', 'trainer', 'member', 'admin')),
     name text not null,
     email text unique not null,
     gym_name text default 'Forge Fitness Hub',
@@ -24,6 +24,8 @@ create table if not exists public.profiles (
 alter table public.profiles add column if not exists must_reset_password boolean not null default false;
 alter table public.profiles add column if not exists role_record_created boolean not null default false;
 alter table public.profiles add column if not exists deleted_at timestamptz;
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check check (role in ('owner', 'trainer', 'member', 'admin'));
 
 -- Helper function to read current user's role cleanly in RLS policies
 create or replace function public.current_user_role()
@@ -246,7 +248,9 @@ $$;
 
 revoke execute on function public.link_role_record(uuid) from public, anon, authenticated;
 
--- On sign-up: create the profile; an owner also gets a new gym; a trainer/member links to the
+-- Gym owners are added by the Forge admin (create_gym_for_owner below), so a sign-up asking for the owner or admin
+-- role is refused. app_metadata can't be used to tell them apart: Auth saves it after this trigger has run.
+-- On sign-up: create the profile; a trainer/member links to the
 -- owner-added record for their email (or stays gymless until an owner adds them).
 -- raw_app_meta_data.gym_id is set only by the create-member-account Edge Function (service role);
 -- it pins the account to the provisioning owner's gym so linking never picks another gym.
@@ -261,28 +265,49 @@ declare
     v_name text := coalesce(new.raw_user_meta_data->>'name', split_part(new.email, '@', 1));
     v_gym  text := coalesce(new.raw_user_meta_data->>'gym_name', 'Forge Fitness Hub');
     v_must_reset boolean := coalesce((new.raw_user_meta_data->>'must_reset_password')::boolean, false);
-    v_gym_id uuid;
     v_gym_hint uuid := nullif(new.raw_app_meta_data->>'gym_id', '')::uuid;
 begin
+    if v_role not in ('trainer', 'member') then
+        raise exception 'This kind of account can only be created by Forge' using errcode = '42501';
+    end if;
+
     insert into public.profiles (id, role, name, email, gym_name, must_reset_password, role_record_created, gym_id)
-    values (new.id, v_role, v_name, new.email, v_gym, v_must_reset, false,
-            case when v_role = 'owner' then null else v_gym_hint end)
+    values (new.id, v_role, v_name, new.email, v_gym, v_must_reset, false, v_gym_hint)
     on conflict (id) do nothing;
 
     if not found then
         return new;
     end if;
 
-    if v_role = 'owner' then
-        insert into public.gyms (name) values (v_gym) returning id into v_gym_id;
-        update public.profiles set gym_id = v_gym_id where id = new.id;
-    else
-        perform public.link_role_record(new.id);
-    end if;
-
+    perform public.link_role_record(new.id);
     return new;
 end;
 $$;
+
+-- Turns a new login without a gym into the owner of a new gym. Server only: called by the create-gym-account Edge
+-- Function after it has checked that the caller is the Forge admin.
+create or replace function public.create_gym_for_owner(p_user uuid, p_gym_name text, p_founding boolean)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_gym uuid;
+begin
+    if length(trim(coalesce(p_gym_name, ''))) = 0
+        or not exists (select 1 from public.profiles where id = p_user and role = 'member' and gym_id is null and deleted_at is null) then
+        raise exception 'A gym name and a new login without a gym are required' using errcode = '22023';
+    end if;
+    insert into public.gyms (name, founding, trial_ends_at)
+    values (trim(p_gym_name), p_founding, now() + case when p_founding then interval '30 days' else interval '14 days' end)
+    returning id into v_gym;
+    update public.profiles set role = 'owner', gym_id = v_gym, gym_name = trim(p_gym_name) where id = p_user;
+    return v_gym;
+end;
+$$;
+revoke execute on function public.create_gym_for_owner(uuid, text, boolean) from public, anon, authenticated;
+grant execute on function public.create_gym_for_owner(uuid, text, boolean) to service_role;
 
 drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
@@ -402,7 +427,7 @@ $$;
 
 -- Which of these emails already belong to someone in Forge (any gym, any role): an active
 -- profile, a member/trainer record, or a login with no profile. Deleted accounts count as free.
--- Owners only, and it returns just the matching emails so other gyms' details stay hidden.
+-- Owners and the Forge admin only, and it returns just the matching emails so other gyms' details stay hidden.
 create or replace function public.emails_in_use(p_emails text[])
 returns text[]
 language sql
@@ -413,7 +438,7 @@ as $$
     select coalesce(array_agg(distinct n.e), '{}')
     from unnest(p_emails) as raw(e0)
     cross join lateral (select lower(trim(raw.e0)) as e) n
-    where public.current_user_role() = 'owner'
+    where public.current_user_role() in ('owner', 'admin')
       and (exists (select 1 from public.profiles p where lower(p.email) = n.e and p.deleted_at is null)
         or exists (select 1 from public.members m where lower(m.email) = n.e)
         or exists (select 1 from public.trainers t where lower(t.email) = n.e)
@@ -697,6 +722,75 @@ create index if not exists idx_workout_logs_member on public.workout_logs(member
 create unique index if not exists uq_workout_logs_member_workout_day on public.workout_logs(member_id, workout_id, log_date);
 grant select, insert, delete on public.workout_logs to authenticated;
 
+-- Enquiries, from first contact to paying member. A lost lead is kept (archived_at set), not deleted.
+-- phone_key (last 10 digits) blocks a second lead for the same phone number in the same gym.
+create table if not exists public.leads (
+    id uuid primary key default gen_random_uuid(),
+    name text not null,
+    phone text not null check (length(regexp_replace(phone, '\D', '', 'g')) >= 7),
+    phone_key text generated always as (right(regexp_replace(phone, '\D', '', 'g'), 10)) stored,
+    email text,
+    source text not null default 'walk_in' check (source in ('walk_in', 'referral', 'instagram', 'call', 'website', 'other')),
+    referred_by uuid references public.members(id) on delete set null,
+    goal text,
+    status text not null default 'new' check (status in ('new', 'contacted', 'trial_booked', 'trial_done', 'converted', 'lost')),
+    next_follow_up date,
+    last_contacted_at timestamptz,
+    trial_date date,
+    trial_trainer_id uuid references public.trainers(id) on delete set null,
+    notes text,
+    lost_reason text check (lost_reason in ('price', 'timing', 'distance', 'other')),
+    archived_at timestamptz,
+    converted_member_id uuid references public.members(id) on delete set null,
+    converted_at timestamptz,
+    created_by uuid default auth.uid() references public.profiles(id) on delete set null,
+    created_at timestamptz not null default now()
+);
+grant select, insert, update, delete on public.leads to authenticated;
+
+-- What each person agreed to, which version and when. Append-only: clients may send only the document and
+-- version, so person and time cannot be forged. Not a gym table: consent must also work in a read-only gym.
+create table if not exists public.consents (
+    id uuid primary key default gen_random_uuid(),
+    profile_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+    document text not null check (document in ('terms', 'privacy', 'health_data')),
+    version text not null,
+    accepted_at timestamptz not null default now(),
+    unique (profile_id, document, version)
+);
+grant select, insert (document, version) on public.consents to authenticated;
+
+-- A member's weekly goal in active days (a check-in or a completed workout), from a given Monday on. 3 until they
+-- choose. A change starts next Monday (RLS), so a goal can't be lowered to fit a week already under way.
+create table if not exists public.weekly_goals (
+    member_id uuid not null references public.members(id) on delete cascade,
+    week_start date not null check (extract(isodow from week_start) = 1),
+    goal smallint not null check (goal between 2 and 5),
+    primary key (member_id, week_start)
+);
+grant select, insert, update on public.weekly_goals to authenticated;
+
+-- One row per member per renewal reminder sent, for the "renewals saved" report
+create table if not exists public.renewal_reminders (
+    id uuid primary key default gen_random_uuid(),
+    member_id uuid not null references public.members(id) on delete cascade,
+    sent_at timestamptz not null default now()
+);
+create index if not exists idx_renewal_reminders_member on public.renewal_reminders(member_id, sent_at);
+grant select, insert on public.renewal_reminders to authenticated;
+
+-- A parent's signed consent for a member under 18, confirmed by the gym owner. Deleting the row withdraws it.
+create table if not exists public.parental_consents (
+    member_id uuid primary key references public.members(id) on delete cascade,
+    parent_name text not null check (length(trim(parent_name)) between 1 and 100),
+    parent_phone text not null check (length(regexp_replace(parent_phone, '\D', '', 'g')) between 7 and 15),
+    photos_allowed boolean not null default false,
+    version text not null,
+    confirmed_by uuid default auth.uid() references public.profiles(id) on delete set null,
+    confirmed_at timestamptz not null default now()
+);
+grant select, delete, insert (member_id, parent_name, parent_phone, photos_allowed, version) on public.parental_consents to authenticated;
+
 -- =============================================================================
 -- 9b. Gym tenancy columns
 -- Every domain table gets gym_id, defaulting to the inserting user's gym so the
@@ -710,7 +804,8 @@ declare
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
-        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs', 'leads',
+        'weekly_goals', 'renewal_reminders', 'parental_consents'
     ];
 begin
     foreach tbl in array tables loop
@@ -733,7 +828,8 @@ declare
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
-        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs', 'leads',
+        'weekly_goals', 'renewal_reminders', 'parental_consents'
     ];
 begin
     if (select count(*) from public.gyms) > 1 then
@@ -769,7 +865,8 @@ declare
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
-        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs', 'leads',
+        'weekly_goals', 'renewal_reminders', 'parental_consents'
     ];
 begin
     foreach tbl in array tables loop
@@ -782,30 +879,467 @@ alter table public.trainers drop constraint if exists trainers_email_key;
 alter table public.members drop constraint if exists members_email_key;
 create unique index if not exists uq_trainers_gym_email on public.trainers(gym_id, email);
 create unique index if not exists uq_members_gym_email on public.members(gym_id, email);
+create unique index if not exists uq_leads_gym_phone on public.leads(gym_id, phone_key);
 
--- Safe leaderboard RPC so members see their gym's rankings without exposing PII (email/phone/fees).
--- Defined here because it reads gym_id; SECURITY DEFINER bypasses RLS, so it filters by gym itself.
-create or replace function public.get_leaderboard()
+drop function if exists public.get_leaderboard(); -- its return columns changed once
+
+-- =============================================================================
+-- 9c. Points, weekly goals, challenge tiers, referrals, reminders, gym plan limits
+-- Points are worked out from dated records, never stored by a client:
+--   check-in day 20, workout 30 (at most 100 a day from these), weekly goal met +100, first active day after
+--   7+ days away +50, challenge tiers their own reward, a referred friend who joins +300.
+-- members.points is the balance earned before this went live (2026-12-23); it only counts in the lifetime total.
+-- =============================================================================
+alter table public.members add column if not exists hide_from_leaderboard boolean not null default false;
+
+alter table public.challenges add column if not exists target_silver integer check (target_silver > 0);
+alter table public.challenges add column if not exists target_gold integer check (target_gold > 0);
+alter table public.challenges add column if not exists silver_points integer not null default 0 check (silver_points >= 0);
+alter table public.challenges add column if not exists gold_points integer not null default 0 check (gold_points >= 0);
+-- Personal target: this many % above the member's own last 4 weeks, never below target
+alter table public.challenges add column if not exists personal_increase smallint check (personal_increase between 1 and 100);
+alter table public.challenges drop constraint if exists challenges_tiers_check;
+alter table public.challenges add constraint challenges_tiers_check check (
+    (target_silver is null or target_silver > target)
+    and (target_gold is null or (target_silver is not null and target_gold > target_silver))
+    and (personal_increase is null or target_silver is null));
+alter table public.challenge_participants add column if not exists target integer; -- personal target, set on joining
+alter table public.challenge_participants add column if not exists silver_at timestamptz;
+alter table public.challenge_participants add column if not exists gold_at timestamptz;
+
+alter table public.payments add column if not exists discount numeric(10,2) not null default 0 check (discount >= 0);
+
+-- Forge's own plan settings, changed by the Forge admin only (admin_update_gym; clients have no write access to gyms).
+-- member_limit counts active members and only warns. Setting founding = true extends the trial to 30 days.
+alter table public.gyms add column if not exists member_limit integer not null default 150 check (member_limit > 0);
+alter table public.gyms add column if not exists founding boolean not null default false;
+
+create or replace function public.extend_founding_trial()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+    if new.founding and not old.founding then
+        new.trial_ends_at := greatest(new.trial_ends_at, new.created_at + interval '30 days');
+    end if;
+    return new;
+end;
+$$;
+drop trigger if exists extend_founding_trial on public.gyms;
+create trigger extend_founding_trial before update of founding on public.gyms
+    for each row execute function public.extend_founding_trial();
+
+create index if not exists idx_client_attendance_gym_date on public.client_attendance(gym_id, date);
+create index if not exists idx_workout_logs_gym_date on public.workout_logs(gym_id, log_date);
+
+-- Internal: a member's progress on a challenge measure between two days (same rules as getChallengeProgress in the app)
+create or replace function public.challenge_progress(p_metric text, p_member uuid, p_from date, p_to date)
+returns integer
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select case p_metric
+        when 'checkins' then (select count(distinct a.date) from public.client_attendance a
+                              where a.member_id = p_member and a.date between p_from and p_to)
+        when 'kcal' then (select coalesce(sum(l.kcal), 0) from public.workout_logs l
+                          where l.member_id = p_member and l.log_date between p_from and p_to)
+        else (select count(*) from public.workout_logs l
+              where l.member_id = p_member and l.log_date between p_from and p_to)
+    end::integer;
+$$;
+revoke execute on function public.challenge_progress(text, uuid, date, date) from public, anon, authenticated;
+
+-- Members join and claim through plain table writes; this decides the personal target and refuses a claim that
+-- isn't earned. Claim times are the server's.
+create or replace function public.guard_challenge_participation()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    c public.challenges;
+    v_days integer;
+    v_progress integer;
+    v_today date := (now() at time zone 'Asia/Kolkata')::date;
+begin
+    if auth.uid() is null then
+        return new;
+    end if;
+    select * into c from public.challenges where id = new.challenge_id;
+
+    if tg_op = 'INSERT' then
+        new.completed_at := null;
+        new.silver_at := null;
+        new.gold_at := null;
+        new.target := null;
+        if c.personal_increase is not null then
+            v_days := c.end_date - c.start_date + 1;
+            new.target := greatest(c.target, ceil(
+                public.challenge_progress(c.metric, new.member_id, v_today - 28, v_today - 1)
+                * v_days / 28.0 * (1 + c.personal_increase / 100.0))::integer);
+            if c.metric = 'checkins' then
+                new.target := greatest(c.target, least(new.target, v_days)); -- one check-in a day
+            end if;
+        end if;
+        return new;
+    end if;
+
+    new.id := old.id;
+    new.challenge_id := old.challenge_id;
+    new.member_id := old.member_id;
+    new.joined_at := old.joined_at;
+    new.target := old.target;
+    v_progress := public.challenge_progress(c.metric, new.member_id, c.start_date, c.end_date);
+    if new.completed_at is distinct from old.completed_at then
+        if old.completed_at is not null or v_progress < coalesce(old.target, c.target) then
+            raise exception 'Challenge target not reached' using errcode = '42501';
+        end if;
+        new.completed_at := now();
+    end if;
+    if new.silver_at is distinct from old.silver_at then
+        if old.silver_at is not null or c.target_silver is null or v_progress < c.target_silver then
+            raise exception 'Challenge target not reached' using errcode = '42501';
+        end if;
+        new.silver_at := now();
+    end if;
+    if new.gold_at is distinct from old.gold_at then
+        if old.gold_at is not null or c.target_gold is null or v_progress < c.target_gold then
+            raise exception 'Challenge target not reached' using errcode = '42501';
+        end if;
+        new.gold_at := now();
+    end if;
+    return new;
+end;
+$$;
+drop trigger if exists guard_challenge_participation on public.challenge_participants;
+create trigger guard_challenge_participation before insert or update on public.challenge_participants
+    for each row execute function public.guard_challenge_participation();
+
+-- Internal: every point earned in a gym (or by one member) from p_from on
+create or replace function public.points_ledger(p_gym uuid, p_from date, p_member uuid default null)
+returns table (member_id uuid, day date, kind text, points integer)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    with days as ( -- from 6 days earlier, so the week that contains p_from is complete
+        select x.member_id, x.day, date_trunc('week', x.day)::date as week,
+               max(x.checkin) as checkin, sum(x.workout) as workouts
+        from (
+            select a.member_id, a.date as day, 1 as checkin, 0 as workout
+            from public.client_attendance a
+            where a.gym_id = p_gym and a.date >= p_from - 6 and (p_member is null or a.member_id = p_member)
+            union all
+            select l.member_id, l.log_date, 0, 1
+            from public.workout_logs l
+            where l.gym_id = p_gym and l.log_date >= p_from - 6 and (p_member is null or l.member_id = p_member)
+        ) x
+        group by x.member_id, x.day
+    ),
+    numbered as (
+        select d.*,
+               row_number() over (partition by d.member_id, d.week order by d.day) as nth_in_week,
+               lag(d.day) over (partition by d.member_id order by d.day) as previous_day
+        from days d
+    ),
+    earned as (
+        select n.member_id, n.day, 'day' as kind, least(100, n.checkin * 20 + n.workouts * 30)::integer as points
+        from numbered n
+        union all
+        select n.member_id, n.day, 'goal', 100
+        from numbered n
+        where n.nth_in_week = coalesce((
+            select g.goal from public.weekly_goals g
+            where g.member_id = n.member_id and g.week_start <= n.week
+            order by g.week_start desc limit 1), 3)
+        union all
+        select n.member_id, n.day, 'comeback', 50
+        from numbered n
+        where n.day - coalesce(n.previous_day, greatest(
+            (select max(a.date) from public.client_attendance a where a.member_id = n.member_id and a.date < n.day),
+            (select max(l.log_date) from public.workout_logs l where l.member_id = n.member_id and l.log_date < n.day))) >= 7
+        union all
+        select p.member_id, (t.at at time zone 'Asia/Kolkata')::date, 'challenge', t.points
+        from public.challenge_participants p
+        join public.challenges c on c.id = p.challenge_id
+        cross join lateral (values (p.completed_at, c.reward_points), (p.silver_at, c.silver_points), (p.gold_at, c.gold_points)) t(at, points)
+        where p.gym_id = p_gym and t.at is not null and (p_member is null or p.member_id = p_member)
+        union all
+        select l.referred_by, (l.converted_at at time zone 'Asia/Kolkata')::date, 'referral', 300
+        from public.leads l
+        where l.gym_id = p_gym and l.status = 'converted' and l.converted_at is not null
+          and l.referred_by is not null and (p_member is null or l.referred_by = p_member)
+    )
+    select e.member_id, e.day, e.kind, e.points from earned e where e.day >= p_from;
+$$;
+revoke execute on function public.points_ledger(uuid, date, uuid) from public, anon, authenticated;
+
+-- The signed-in member's own totals
+create or replace function public.get_my_points()
+returns table (member_id uuid, month_points integer, lifetime_points integer)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select m.id,
+           coalesce(sum(l.points) filter (where l.day >= t.month_start), 0)::integer,
+           (m.points + coalesce(sum(l.points) filter (where l.day >= date '2026-12-23'), 0))::integer
+    from public.members m
+    cross join (select date_trunc('month', now() at time zone 'Asia/Kolkata')::date as month_start) t
+    left join lateral public.points_ledger(m.gym_id, least(t.month_start, date '2026-12-23'), m.id) l on true
+    where m.profile_id = auth.uid()
+    group by m.id, m.points;
+$$;
+revoke execute on function public.get_my_points() from public, anon;
+grant execute on function public.get_my_points() to authenticated;
+
+-- Four boards for the caller's gym: this month's points, consistent (% of the last 4 weekly goals met), improved
+-- (points above the same days of last month) and newcomers (added in the last 60 days, not imported).
+-- Only the top half of a board, at most 10 members but at least 5, is listed. The caller always gets their own row,
+-- without a rank if they are neither in the top half nor listed. No contact details; members who chose to hide are listed without a name.
+create or replace function public.get_leaderboards()
 returns table (
-    id uuid,
-    profile_id uuid,
-    name text,
-    points integer,
-    streak integer,
-    total_workouts integer,
-    badges text[]
+    board text, member_id uuid, is_me boolean, name text, score integer, active_days integer,
+    badges text[], rank integer, total integer, points_to_next integer
 )
 language sql
 stable
 security definer
 set search_path = public
 as $$
-    select m.id, m.profile_id, m.name, m.points, m.streak, m.total_workouts, m.badges
-    from public.members m
-    where auth.role() = 'authenticated'
-      and m.gym_id = (select public.current_user_gym_id())
-    order by m.points desc;
+    with t as (
+        select x.today, date_trunc('month', x.today)::date as month_start,
+               (date_trunc('month', x.today) - interval '1 month')::date as last_start,
+               date_trunc('week', x.today)::date as week_start,
+               public.current_user_gym_id() as gym
+        from (select (now() at time zone 'Asia/Kolkata')::date as today) x
+    ),
+    totals as (
+        select l.member_id,
+               coalesce(sum(l.points) filter (where l.day >= t.month_start), 0) as month,
+               coalesce(sum(l.points) filter (where l.day < t.month_start and l.day <= t.last_start + (t.today - t.month_start)
+                                                and l.day >= t.last_start), 0) as last_month,
+               count(*) filter (where l.kind = 'day' and l.day >= t.month_start) as active_days,
+               count(*) filter (where l.kind = 'goal' and l.day >= t.week_start - 28 and l.day < t.week_start) as goals_met
+        from t cross join lateral public.points_ledger(t.gym, least(t.last_start, t.week_start - 28)) l
+        group by l.member_id
+    ),
+    scored as (
+        select b.board, m.id, m.profile_id, m.name, m.badges, m.hide_from_leaderboard,
+               b.score::integer as score, coalesce(p.active_days, 0)::integer as active_days
+        from t
+        join public.members m on m.gym_id = t.gym
+        left join totals p on p.member_id = m.id
+        cross join lateral (values
+            ('points', coalesce(p.month, 0), true),
+            ('consistent', coalesce(p.goals_met, 0) * 25, true),
+            ('improved', greatest(0, coalesce(p.month, 0) - coalesce(p.last_month, 0)), m.created_at < t.month_start),
+            ('newcomers', coalesce(p.month, 0), not m.imported and m.created_at >= now() - interval '60 days')
+        ) b(board, score, eligible)
+        where auth.role() = 'authenticated' and b.eligible
+          and (m.expiry_date is null or m.expiry_date >= t.today or b.score > 0 or m.profile_id = auth.uid())
+    ),
+    ranked as (
+        select s.*,
+               rank() over (partition by s.board order by s.score desc)::integer as place,
+               row_number() over (partition by s.board order by s.score desc, s.active_days desc, s.id) as pos,
+               count(*) over (partition by s.board)::integer as total
+        from scored s
+    )
+    select r.board,
+           case when r.hide_from_leaderboard and r.profile_id is distinct from auth.uid() then null else r.id end,
+           r.profile_id is not distinct from auth.uid(),
+           case when r.hide_from_leaderboard and r.profile_id is distinct from auth.uid() then 'Hidden member' else r.name end,
+           r.score, r.active_days,
+           case when r.hide_from_leaderboard and r.profile_id is distinct from auth.uid() then '{}' else r.badges end,
+           case when r.score > 0 and (r.place <= ceil(r.total / 2.0) or r.pos <= 5) then r.place end,
+           r.total,
+           (select min(o.score) from ranked o where o.board = r.board and o.score > r.score) - r.score
+    from ranked r
+    where (r.score > 0 and r.pos <= greatest(5, least(10, ceil(r.total / 2.0)))) or r.profile_id = auth.uid()
+    order by r.board, r.pos;
 $$;
+revoke execute on function public.get_leaderboards() from public, anon;
+grant execute on function public.get_leaderboards() to authenticated;
+
+-- For app versions from before the four boards. Remove once no gym runs one.
+create or replace function public.get_leaderboard()
+returns table (
+    id uuid, profile_id uuid, name text, points integer, streak integer,
+    total_workouts integer, badges text[], rank integer, points_to_next integer
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select coalesce(b.member_id, gen_random_uuid()), case when b.is_me then auth.uid() end, b.name, b.score, 0,
+           coalesce(m.total_workouts, 0), b.badges, b.rank, b.points_to_next
+    from public.get_leaderboards() b
+    left join public.members m on m.id = b.member_id
+    where b.board = 'points'
+    order by b.score desc;
+$$;
+revoke execute on function public.get_leaderboard() from public, anon;
+grant execute on function public.get_leaderboard() to authenticated;
+
+-- A member sends a friend's details to their gym as a lead. Members can't read leads, and a number the gym already
+-- has is skipped silently, so this never reveals who else enquired.
+create or replace function public.refer_friend(p_name text, p_phone text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_member uuid;
+    v_gym uuid;
+begin
+    select m.id, m.gym_id into v_member, v_gym from public.members m
+    where m.profile_id = auth.uid() and m.gym_id = public.current_user_gym_id();
+    if v_member is null or public.current_user_role() is distinct from 'member' or not public.current_gym_is_active() then
+        raise exception 'Only a member of an active gym can refer a friend' using errcode = '42501';
+    end if;
+    if length(trim(coalesce(p_name, ''))) not between 1 and 100
+        or length(regexp_replace(coalesce(p_phone, ''), '\D', '', 'g')) not between 7 and 15 then
+        raise exception 'Enter a name and a valid phone number' using errcode = '22023';
+    end if;
+    if (select count(*) from public.leads l where l.created_by = auth.uid() and l.created_at > now() - interval '1 day') >= 5 then
+        raise exception 'You can refer up to 5 friends a day' using errcode = '54000';
+    end if;
+    insert into public.leads (name, phone, source, referred_by, next_follow_up, gym_id)
+    values (trim(p_name), trim(p_phone), 'referral', v_member, (now() at time zone 'Asia/Kolkata')::date + 1, v_gym)
+    on conflict (gym_id, phone_key) do nothing;
+end;
+$$;
+revoke execute on function public.refer_friend(text, text) from public, anon;
+grant execute on function public.refer_friend(text, text) to authenticated;
+
+-- =============================================================================
+-- 9d. Photo permission, parent consent, join date, archived challenges, GST settings, owner alerts, Forge admin
+-- =============================================================================
+-- photos_allowed: null = not asked yet; only the member can set it (protect_member_plan_fields)
+alter table public.members add column if not exists photos_allowed boolean;
+alter table public.members add column if not exists original_join_date date; -- when they first joined the gym, if before Forge
+alter table public.members add column if not exists imported boolean not null default false; -- imported members are not newcomers
+
+-- A challenge someone earned points from is archived, not deleted (policy challenges_keep_earned)
+alter table public.challenges add column if not exists archived_at timestamptz;
+
+-- For the GST report. The owner enters the rate; there is no default because it depends on the gym's registration.
+alter table public.gym_settings add column if not exists gst_registered boolean not null default false;
+alter table public.gym_settings add column if not exists gst_rate numeric(4,2) check (gst_rate >= 0);
+alter table public.gym_settings add column if not exists prices_include_gst boolean not null default true;
+
+-- May progress photos of this member of the caller's gym be uploaded? Under 18, the parent must have agreed too.
+create or replace function public.photos_permitted(p_member uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+    select coalesce((
+        select m.photos_allowed and (
+            m.dob is null
+            or m.dob <= (now() at time zone 'Asia/Kolkata')::date - interval '18 years'
+            or exists (select 1 from public.parental_consents c where c.member_id = m.id and c.photos_allowed))
+        from public.members m
+        where m.id = p_member and m.gym_id = public.current_user_gym_id()), false);
+$$;
+revoke execute on function public.photos_permitted(uuid) from public, anon;
+grant execute on function public.photos_permitted(uuid) to authenticated;
+
+alter table public.leads drop constraint if exists leads_status_check;
+alter table public.leads add constraint leads_status_check
+    check (status in ('new', 'contacted', 'trial_booked', 'trial_done', 'ready', 'converted', 'lost'));
+
+-- Tells the owner about a member's referral and about a lead a trainer marked ready to join (audience 'owner')
+create or replace function public.notify_owner_of_lead()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_role text := public.current_user_role();
+begin
+    if tg_op = 'INSERT' and new.referred_by is not null and v_role = 'member' then
+        insert into public.notifications (title, message, audience, channel, recipient_count, gym_id)
+        select 'New referral', m.name || ' referred ' || new.name || '. Follow up from Leads.', 'owner', 'In-App', 1, new.gym_id
+        from public.members m where m.id = new.referred_by;
+    elsif tg_op = 'UPDATE' and new.status = 'ready' and old.status <> 'ready' and v_role = 'trainer' then
+        insert into public.notifications (title, message, audience, channel, recipient_count, gym_id)
+        values ('Lead ready to join', new.name || ' is ready to join. Convert them from Leads.', 'owner', 'In-App', 1, new.gym_id);
+    end if;
+    return null;
+end;
+$$;
+revoke execute on function public.notify_owner_of_lead() from public, anon, authenticated;
+drop trigger if exists notify_owner_of_lead on public.leads;
+create trigger notify_owner_of_lead after insert or update on public.leads
+    for each row execute function public.notify_owner_of_lead();
+
+-- Forge's own admin: profiles.role = 'admin', no gym, so no gym's rows are visible. It works only through these two
+-- functions and the create-gym-account Edge Function. Set the role in the SQL editor; sign-up can never get it.
+create or replace function public.admin_list_gyms()
+returns table (
+    id uuid, name text, owner_name text, owner_email text, created_at timestamptz, active_members integer,
+    member_limit integer, founding boolean, trial_ends_at timestamptz, billing_status text, billing_exempt boolean, can_write boolean
+)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+#variable_conflict use_column
+begin
+    if public.current_user_role() is distinct from 'admin' then
+        raise exception 'Only the Forge admin can list gyms' using errcode = '42501';
+    end if;
+    return query
+    select g.id, coalesce(s.gym_name, g.name), o.name, o.email, g.created_at,
+           (select count(*)::integer from public.members m where m.gym_id = g.id
+              and case when m.expiry_date is null then m.status <> 'expired'
+                       else m.expiry_date >= (now() at time zone 'Asia/Kolkata')::date end),
+           g.member_limit, g.founding, g.trial_ends_at, g.billing_status, g.billing_exempt, public.gym_is_active(g.id)
+    from public.gyms g
+    left join lateral (select x.gym_name from public.gym_settings x where x.gym_id = g.id order by x.updated_at desc limit 1) s on true
+    left join lateral (select p.name, p.email from public.profiles p
+                       where p.gym_id = g.id and p.role = 'owner' and p.deleted_at is null order by p.created_at limit 1) o on true
+    order by g.created_at desc;
+end;
+$$;
+revoke execute on function public.admin_list_gyms() from public, anon;
+grant execute on function public.admin_list_gyms() to authenticated;
+
+create or replace function public.admin_update_gym(p_gym uuid, p_founding boolean, p_member_limit integer)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+    if public.current_user_role() is distinct from 'admin' then
+        raise exception 'Only the Forge admin can change a gym' using errcode = '42501';
+    end if;
+    if p_founding is null or p_member_limit is null or p_member_limit not between 1 and 100000 then
+        raise exception 'Enter a member limit of at least 1' using errcode = '22023';
+    end if;
+    update public.gyms set founding = p_founding, member_limit = p_member_limit where id = p_gym;
+    if not found then
+        raise exception 'Gym not found' using errcode = 'P0002';
+    end if;
+end;
+$$;
+revoke execute on function public.admin_update_gym(uuid, boolean, integer) from public, anon;
+grant execute on function public.admin_update_gym(uuid, boolean, integer) to authenticated;
 
 -- Average and count per trainer in the caller's gym; individual ratings stay private (RLS below)
 create or replace function public.get_trainer_ratings()
@@ -846,6 +1380,11 @@ alter table public.membership_renewals enable row level security;
 alter table public.challenges enable row level security;
 alter table public.challenge_participants enable row level security;
 alter table public.workout_logs enable row level security;
+alter table public.leads enable row level security;
+alter table public.consents enable row level security;
+alter table public.weekly_goals enable row level security;
+alter table public.renewal_reminders enable row level security;
+alter table public.parental_consents enable row level security;
 
 -- Gyms: users read only their own gym; writes go through server-side code only.
 alter table public.gyms enable row level security;
@@ -863,7 +1402,8 @@ declare
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
-        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs', 'leads',
+        'weekly_goals', 'renewal_reminders', 'parental_consents'
     ];
 begin
     foreach tbl in array tables loop
@@ -1023,7 +1563,24 @@ language plpgsql
 set search_path = public
 as $$
 begin
-    if auth.uid() is null or public.current_user_role() = 'owner' then
+    if auth.uid() is null then
+        return new;
+    end if;
+
+    -- Photo permission is the member's own choice; under 18 it also needs the parent's
+    if tg_op = 'INSERT' then
+        new.photos_allowed := null;
+    elsif new.photos_allowed is distinct from old.photos_allowed then
+        if old.profile_id is distinct from auth.uid() then
+            raise exception 'Only the member can allow progress photos' using errcode = '42501';
+        end if;
+        if new.photos_allowed and new.dob > (now() at time zone 'Asia/Kolkata')::date - interval '18 years'
+            and not exists (select 1 from public.parental_consents c where c.member_id = new.id and c.photos_allowed) then
+            new.photos_allowed := false;
+        end if;
+    end if;
+
+    if public.current_user_role() = 'owner' then
         return new;
     end if;
 
@@ -1037,8 +1594,23 @@ begin
         new.expiry_date := null;
         new.amount_paid := 0;
         new.trainer_id := null;
+        new.points := 0;
+        new.streak := 0;
         new.checkin_secret := replace(gen_random_uuid()::text, '-', '');
         return new;
+    end if;
+
+    -- Points come from dated records (points_ledger). Older app versions still send them: ignored, not refused.
+    new.points := old.points;
+    new.streak := old.streak;
+
+    -- A member may fill in a missing date of birth but not change it: it decides whether a parent must consent
+    if new.dob is distinct from old.dob and old.dob is not null and public.current_user_role() = 'member' then
+        raise exception 'Only your gym can change your date of birth' using errcode = '42501';
+    end if;
+
+    if new.original_join_date is distinct from old.original_join_date or new.imported is distinct from old.imported then
+        raise exception 'Only the gym owner can change a member''s join date' using errcode = '42501';
     end if;
 
     if new.checkin_secret is distinct from old.checkin_secret then
@@ -1276,13 +1848,29 @@ create policy "trainer_member_progress_photos" on public.progress_photos
         )
     );
 
+drop policy if exists "photos_need_permission" on public.progress_photos;
+create policy "photos_need_permission" on public.progress_photos as restrictive
+    for insert with check (public.photos_permitted(member_id));
+
+-- Parent consent: the owner records or withdraws it for a member of their gym; the member reads their own
+drop policy if exists "owner_all_parental_consents" on public.parental_consents;
+create policy "owner_all_parental_consents" on public.parental_consents
+    for all using ((select public.current_user_role()) = 'owner')
+    with check ((select public.current_user_role()) = 'owner'
+        and member_id in (select m.id from public.members m where m.gym_id = (select public.current_user_gym_id())));
+drop policy if exists "member_read_parental_consent" on public.parental_consents;
+create policy "member_read_parental_consent" on public.parental_consents
+    for select using (member_id in (select id from public.members where profile_id = (select auth.uid())));
+
 -- Attendance
 drop policy if exists "trainer_member_client_attendance" on public.client_attendance;
 create policy "trainer_member_client_attendance" on public.client_attendance
-    for all using (
-        public.current_user_role() = 'trainer'
-        or member_id in (select id from public.members where profile_id = auth.uid())
-    );
+    for all using (public.current_user_role() = 'trainer');
+
+-- Check-ins earn points, so members only read theirs; a trainer or the owner records them
+drop policy if exists "member_read_client_attendance" on public.client_attendance;
+create policy "member_read_client_attendance" on public.client_attendance
+    for select using (member_id in (select id from public.members where profile_id = auth.uid()));
 
 drop policy if exists "trainer_own_attendance" on public.trainer_attendance;
 create policy "trainer_own_attendance" on public.trainer_attendance
@@ -1320,12 +1908,18 @@ drop policy if exists "owner_all_challenges" on public.challenges;
 create policy "owner_all_challenges" on public.challenges
     for all using (public.current_user_role() = 'owner');
 
+drop policy if exists "challenges_keep_earned" on public.challenges;
+create policy "challenges_keep_earned" on public.challenges as restrictive
+    for delete using (not exists (
+        select 1 from public.challenge_participants p
+        where p.challenge_id = challenges.id and coalesce(p.completed_at, p.silver_at, p.gold_at) is not null));
+
 drop policy if exists "authenticated_read_challenges" on public.challenges;
 create policy "authenticated_read_challenges" on public.challenges
     for select using (auth.role() = 'authenticated');
 
 -- Participants: everyone signed in reads (participant counts); a member joins, leaves or completes
--- only their own row, and cannot leave or change it once completed
+-- only their own row, and cannot leave once completed. guard_challenge_participation checks every claim.
 drop policy if exists "owner_all_challenge_participants" on public.challenge_participants;
 create policy "owner_all_challenge_participants" on public.challenge_participants
     for all using (public.current_user_role() = 'owner');
@@ -1343,10 +1937,7 @@ create policy "member_insert_own_participation" on public.challenge_participants
 
 drop policy if exists "member_update_own_participation" on public.challenge_participants;
 create policy "member_update_own_participation" on public.challenge_participants
-    for update using (
-        completed_at is null
-        and member_id in (select id from public.members where profile_id = auth.uid())
-    )
+    for update using (member_id in (select id from public.members where profile_id = auth.uid()))
     with check (member_id in (select id from public.members where profile_id = auth.uid()));
 
 drop policy if exists "member_delete_own_participation" on public.challenge_participants;
@@ -1364,17 +1955,67 @@ create policy "owner_read_workout_logs" on public.workout_logs
 drop policy if exists "member_own_workout_logs" on public.workout_logs;
 create policy "member_own_workout_logs" on public.workout_logs
     for all using (member_id in (select id from public.members where profile_id = auth.uid()))
-    with check (member_id in (select id from public.members where profile_id = auth.uid()));
+    with check (
+        member_id in (select id from public.members where profile_id = auth.uid())
+        -- Logs earn points: only today's (a day either way for time zones), for the member's own workout, with a believable kcal
+        and log_date between (now() at time zone 'Asia/Kolkata')::date - 1 and (now() at time zone 'Asia/Kolkata')::date + 1
+        and workout_id in (select w.id from public.workouts w where w.member_id = workout_logs.member_id)
+        and kcal <= 5000
+    );
+
+-- Weekly goals: the member and their trainer set them, from next week on; the owner reads
+drop policy if exists "weekly_goals_select" on public.weekly_goals;
+create policy "weekly_goals_select" on public.weekly_goals
+    for select using (
+        (select public.current_user_role()) in ('owner', 'trainer')
+        or member_id in (select id from public.members where profile_id = (select auth.uid()))
+    );
+drop policy if exists "weekly_goals_insert" on public.weekly_goals;
+create policy "weekly_goals_insert" on public.weekly_goals
+    for insert with check (
+        week_start > (now() at time zone 'Asia/Kolkata')::date
+        and member_id in (select id from public.members where profile_id = (select auth.uid())
+            or trainer_id in (select id from public.trainers where profile_id = (select auth.uid())))
+    );
+drop policy if exists "weekly_goals_update" on public.weekly_goals;
+create policy "weekly_goals_update" on public.weekly_goals
+    for update using (
+        week_start > (now() at time zone 'Asia/Kolkata')::date
+        and member_id in (select id from public.members where profile_id = (select auth.uid())
+            or trainer_id in (select id from public.trainers where profile_id = (select auth.uid())))
+    );
+
+drop policy if exists "owner_all_renewal_reminders" on public.renewal_reminders;
+create policy "owner_all_renewal_reminders" on public.renewal_reminders
+    for all using ((select public.current_user_role()) = 'owner');
+
+-- Leads: the gym's owner and trainers work every lead; members have no access
+drop policy if exists "staff_all_leads" on public.leads;
+create policy "staff_all_leads" on public.leads
+    for all using ((select public.current_user_role()) in ('owner', 'trainer'));
+
+-- Consents: each person adds and reads their own; an owner reads those of their gym. No update or delete.
+drop policy if exists "consents_insert_own" on public.consents;
+create policy "consents_insert_own" on public.consents
+    for insert with check (profile_id = (select auth.uid()));
+
+drop policy if exists "consents_select" on public.consents;
+create policy "consents_select" on public.consents
+    for select using (
+        profile_id = (select auth.uid())
+        or ((select public.current_user_role()) = 'owner'
+            and profile_id in (select p.id from public.profiles p where p.gym_id = (select public.current_user_gym_id())))
+    );
 
 -- Messages: sender or receiver can read/insert
 drop policy if exists "messages_own" on public.messages;
 create policy "messages_own" on public.messages
     for all using (sender_id = auth.uid() or receiver_id = auth.uid());
 
--- Notifications & Gym Settings: authenticated users can read
+-- Notifications & Gym Settings: authenticated users can read; alerts for the owner name leads, so only the owner sees them
 drop policy if exists "notifications_read_all" on public.notifications;
 create policy "notifications_read_all" on public.notifications
-    for select using (auth.role() = 'authenticated');
+    for select using (auth.role() = 'authenticated' and (audience <> 'owner' or (select public.current_user_role()) = 'owner'));
 
 drop policy if exists "authenticated_read_settings" on public.gym_settings;
 create policy "authenticated_read_settings" on public.gym_settings
@@ -1406,7 +2047,8 @@ declare
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
-        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs'
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs', 'leads',
+        'weekly_goals', 'renewal_reminders', 'parental_consents'
     ];
 begin
     foreach tbl in array tables loop

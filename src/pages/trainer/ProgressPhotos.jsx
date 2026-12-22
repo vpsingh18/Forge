@@ -3,6 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { Camera, Upload, X, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import { generateUuid, findCurrentTrainer, todayISO } from '../../utils/helpers'
+import { isSupabaseConfigured } from '../../lib/supabase'
 import PageContainer from '../../layouts/PageContainer'
 import Modal from '../../components/Modal'
 import { useUndoableDelete } from '../../hooks/useUndoableDelete'
@@ -63,6 +64,9 @@ export default function ProgressPhotos() {
 
     const clientPhotos = photos[selectedClientId] ?? []
     const selectedClient = ptClients.find(c => c.id === selectedClientId)
+
+    // Demo mode keeps nothing between logins, so a member could never have allowed photos there
+    const canUpload = !isSupabaseConfigured || selectedClient?.photosAllowed === true
 
     return (
         <PageContainer>
@@ -131,18 +135,24 @@ export default function ProgressPhotos() {
                             </div>
                             <>
                                 <input type="file" accept="image/*" multiple ref={fileRef} style={{ display: 'none' }} onChange={handleUpload} />
-                                <button className="btn btn-primary btn-sm" onClick={() => fileRef.current?.click()}>
+                                <button className="btn btn-primary btn-sm" onClick={() => fileRef.current?.click()} disabled={!canUpload}>
                                     <Upload size={15} /> Upload Photos
                                 </button>
                             </>
                         </div>
+
+                        {!canUpload && (
+                            <p role="status" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                                {selectedClient?.name} {selectedClient?.photosAllowed === false ? 'doesn’t allow' : 'hasn’t allowed'} new progress photos. They can turn them on in their Forge profile.
+                            </p>
+                        )}
 
                         {clientPhotos.length === 0 ? (
                             <EmptyState
                                 variant="dashed"
                                 icon={<Camera size={40} strokeWidth={1.5} />}
                                 title="No photos yet"
-                                description="Use the Upload Photos button above to add progress photos"
+                                description={canUpload ? 'Use the Upload Photos button above to add progress photos' : undefined}
                             />
                         ) : (
                             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 'var(--space-4)' }}>
@@ -177,7 +187,7 @@ export default function ProgressPhotos() {
                                     </div>
                                 ))}
 
-                                <div
+                                {canUpload && <div
                                     onClick={() => fileRef.current?.click()}
                                     style={{ aspectRatio: '3/4', borderRadius: 'var(--radius-lg)', border: '2px dashed var(--border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer', color: 'var(--text-muted)', transition: 'all 0.15s' }}
                                     onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)' }}
@@ -185,7 +195,7 @@ export default function ProgressPhotos() {
                                 >
                                     <Plus size={26} />
                                     <span style={{ fontSize: 11, fontWeight: 600 }}>Add Photo</span>
-                                </div>
+                                </div>}
                             </div>
                         )}
                     </div>

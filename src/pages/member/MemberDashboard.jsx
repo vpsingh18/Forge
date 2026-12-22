@@ -9,6 +9,11 @@ import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { getInitials, formatDate, daysUntil, findCurrentMember, computeMemberStatus, todayISO, isTrainerRatingDue, timeToMinutes, formatTime12, sessionDisplay, getTimeframeRange } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
+import { localPoints, weeklyProgress } from '../../utils/goals'
+import ProgressRing from '../../components/ProgressRing'
+import WeeklyGoalSelect from '../../components/WeeklyGoalSelect'
+import MemberNudge from './MemberNudge'
+import ReferFriend from './ReferFriend'
 import './MemberDashboard.css'
 
 // One line per day, rotating through the list
@@ -37,16 +42,7 @@ function greetingFor(hour) {
 }
 
 const RATE_LATER_KEY = 'forge-rate-later'
-const WEEKLY_VISIT_TARGET = 6
-
-// Longest run of consecutive YYYY-MM-DD dates
-function longestRun(dates) {
-    const days = [...new Set(dates)].sort().map(d => Date.parse(`${d}T00:00:00Z`) / 86400000)
-    let best = 0, run = 0
-    days.forEach((d, i) => { run = i && d - days[i - 1] === 1 ? run + 1 : 1; best = Math.max(best, run) })
-    return best
-}
-console.assert(longestRun(['2026-12-01', '2026-12-02', '2026-12-02', '2026-12-04']) === 2 && longestRun([]) === 0, 'longestRun')
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`
 
 export default function MemberDashboard() {
     const { state, dispatch } = useApp()
@@ -62,8 +58,6 @@ export default function MemberDashboard() {
     // ── Computed KPIs from actual member data ──
     const workoutsThisMonth = memberData?.totalWorkouts || 0
     const memberWeight = memberData?.weight || 0
-    const memberStreak = memberData?.streak || 0
-    const memberPoints = memberData?.points || 0
     const memberStatus = computeMemberStatus(memberData?.expiryDate, memberData?.status)
     const expiryDate = memberData?.expiryDate || ''
     const daysLeft = expiryDate ? daysUntil(expiryDate) : 0
@@ -102,11 +96,12 @@ export default function MemberDashboard() {
         .map(r => Number(r.date.split('-')[2]))
     const calToday = Number(today.split('-')[2])
 
-    // This week's visits (Mon–today) and best streak from check-in history
+    // Weekly goal, streak and points
     const [weekStart] = getTimeframeRange('This Week')
-    const myVisitDates = (state.clientAttendance || []).filter(r => r.memberId === memberData?.id && r.date).map(r => r.date)
-    const weekVisits = new Set(myVisitDates.filter(d => d >= weekStart && d <= today)).size
-    const bestStreak = Math.max(longestRun(myVisitDates), memberStreak)
+    const week = weeklyProgress(memberData?.id, state)
+    const points = state.myPoints ?? localPoints(memberData?.id, state)
+    const lastSeen = week.lastActive || (memberData?.createdAt ? new Date(memberData.createdAt).toLocaleDateString('en-CA') : '')
+    const daysAway = lastSeen ? Math.max(0, -daysUntil(lastSeen)) : 0
 
     // kcal from completed workouts (saved per workout log): this week (Mon–today) vs all of last week
     const lastWeekStartDate = new Date(`${weekStart}T00:00:00`)
@@ -155,37 +150,18 @@ export default function MemberDashboard() {
     const greeting = greetingFor(new Date().getHours())
     const motivation = MOTIVATION[Math.floor(Date.parse(today) / 86400000) % MOTIVATION.length]
 
-    // ── Build leaderboard from all members, sorted by points ──
-    const lbSource = state.leaderboard?.length ? state.leaderboard : state.members
-    const leaderboard = [...lbSource]
-        .sort((a, b) => b.points - a.points)
-        .slice(0, 5)
-        .map((m, i) => {
-            const colors = ['#8B5CF6', '#EC4899', 'var(--accent)', '#EF4444', '#22C55E', '#F59E0B']
-            const isYou = m.id === memberData?.id || m.profileId === user?.id
-            return {
-                name: isYou ? `${m.name.split(' ')[0]} (You)` : `${m.name.split(' ')[0]} ${m.name.split(' ').pop()[0]}.`,
-                initials: getInitials(m.name),
-                color: colors[i % colors.length],
-                points: m.points,
-                rank: i + 1,
-                isYou
-            }
-        })
-
-    const myRank = leaderboard.find(l => l.isYou)
-    // Full ranking (not just the top 5) for the Points card
-    const fullRanking = [...lbSource].sort((a, b) => b.points - a.points)
-    const myFullRank = fullRanking.findIndex(m => m.id === memberData?.id || m.profileId === user?.id) + 1
-    const pointsToNext = myFullRank > 1 ? fullRanking[myFullRank - 2].points - memberPoints : 0
-    const aboveRank = leaderboard.find(l => l.rank === (myRank?.rank || 0) - 1)
+    // This month's points board: the listed members, first 5 here. Own rank is only sent for the top half.
+    const pointsBoard = state.leaderboards.filter(r => r.board === 'points')
+    const myRow = pointsBoard.find(r => r.isMe)
+    const topFive = pointsBoard.filter(r => r.rank).slice(0, 5)
+    const boardColors = ['#8B5CF6', '#EC4899', 'var(--accent)', '#EF4444', '#22C55E']
 
     return (
         <PageContainer>
             <PageHeader
                 title={`${greeting},`}
                 accentTitle={memberData?.name?.split(' ')[0]}
-                subtitle={<>{todayLabel} · {memberData?.goal || 'Training'} · 🔥 {memberStreak}-day streak<span className="md-motivation">“{motivation}”</span></>}
+                subtitle={<>{todayLabel} · {memberData?.goal || 'Training'} · 🔥 {week.streak}-week streak<span className="md-motivation">“{motivation}”</span></>}
                 actions={
                     <div className="md-membership">
                         <p className="ui-form-label">Membership Valid Until</p>
@@ -201,15 +177,17 @@ export default function MemberDashboard() {
                 }
             />
 
+            {memberData && <MemberNudge key={memberData.id} memberId={memberData.id} daysAway={daysAway} done={week.done} goal={week.goal} />}
+
             {/* KPI Cards — computed from member data */}
             <StatGrid cols={4}>
                 <StatCard
                     label="This Week"
-                    value={`${weekVisits}/${WEEKLY_VISIT_TARGET}`}
-                    trend={`🔥 ${memberStreak}-day streak · Best: ${bestStreak}`}
+                    value={`${week.done}/${week.goal}`}
+                    trend={`🔥 ${week.streak}-week streak · Best: ${week.best}`}
                     trendDirection="none"
                     trendVariant="warning"
-                    sub="Gym visits this week"
+                    sub="Sessions towards your weekly goal"
                 />
                 <StatCard
                     label="Burned This Week"
@@ -228,12 +206,12 @@ export default function MemberDashboard() {
                     sub={`Now ${memberWeight ? `${memberWeight}KG` : '—'} · ${hasGoalTrend ? `since ${formatDate(firstLog.date)}` : 'log progress to track'}`}
                 />
                 <StatCard
-                    label="Points Earned"
-                    value={memberPoints.toLocaleString()}
-                    trend={myFullRank ? `#${myFullRank} rank` : '—'}
+                    label="Points This Month"
+                    value={points.month.toLocaleString()}
+                    trend={myRow?.rank ? `#${myRow.rank} of ${myRow.total}` : myRow?.pointsToNext ? `${myRow.pointsToNext} pts to move up` : 'Every session counts'}
                     trendDirection="none"
                     trendVariant="warning"
-                    sub={!myFullRank ? 'Not ranked yet' : myFullRank === 1 ? "You're top of the leaderboard" : `${pointsToNext} pts to pass #${myFullRank - 1}`}
+                    sub={`${points.lifetime.toLocaleString()} all-time`}
                 />
             </StatGrid>
 
@@ -304,7 +282,7 @@ export default function MemberDashboard() {
                         </div>
                         <div>
                             <span>Streak</span>
-                            <strong className="font-mono">{memberStreak}<small> days</small></strong>
+                            <strong className="font-mono">{week.streak}<small> weeks</small></strong>
                         </div>
                         <div>
                             <span>Workouts</span>
@@ -315,20 +293,36 @@ export default function MemberDashboard() {
             </div>
 
             <div className="dash-row">
-                {/* Leaderboard — from state members */}
-                <Card title="Leaderboard">
-                    {leaderboard.map((l, i) => (
-                        <div key={i} className={`md-lb-row ${l.isYou ? 'md-lb-you' : ''}`}>
-                            <span style={{ fontWeight: 800, fontSize: 'var(--text-sm)', width: 16 }}>{l.rank}</span>
-                            <Avatar initials={l.initials} size="sm" style={{ background: l.color, color: 'white' }} />
-                            <span style={{ flex: 1, fontSize: 'var(--text-sm)', fontWeight: l.isYou ? 700 : 400 }}>{l.name}</span>
-                            <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--accent)', fontWeight: 700 }}>{l.points.toLocaleString()} pts</span>
+                <div className="md-side-stack">
+                    <Card title="Weekly Goal" subtitle={week.done >= week.goal ? 'Goal met. Great week!' : `${plural(week.goal - week.done, 'more session')} by Sunday for 100 points`}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-5)', flexWrap: 'wrap' }}>
+                            <ProgressRing value={week.done} max={week.goal} size={88} strokeWidth={8} color={week.done >= week.goal ? 'var(--success)' : 'var(--accent)'} />
+                            <div style={{ flex: 1, minWidth: 180 }}>
+                                <p className="font-mono" style={{ fontWeight: 800, fontSize: 'var(--text-2xl)' }}>{week.done}<small style={{ color: 'var(--text-muted)' }}> / {week.goal}</small></p>
+                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', marginBottom: 'var(--space-2)' }}>
+                                    {week.freezeLeft ? 'One missed week this month won’t break your streak' : 'This month’s streak freeze is used'}
+                                </p>
+                                <FormField label="From next Monday">
+                                    <WeeklyGoalSelect memberId={memberData?.id} />
+                                </FormField>
+                            </div>
                         </div>
-                    ))}
-                    {myRank && aboveRank && (
-                        <p style={{ fontSize: 10, color: 'var(--text-muted)', marginTop: 'var(--space-3)', textAlign: 'center' }}>{aboveRank.points - myRank.points} pts to #{myRank.rank - 1}</p>
-                    )}
-                </Card>
+                    </Card>
+
+                    <Card title="Leaderboard" headerActions={<button className="btn btn-ghost btn-sm" onClick={() => navigate('/member/leaderboard')}>All boards →</button>}>
+                        {topFive.map((r, i) => (
+                            <div key={r.memberId || `hidden-${i}`} className={`md-lb-row ${r.isMe ? 'md-lb-you' : ''}`}>
+                                <span style={{ fontWeight: 800, fontSize: 'var(--text-sm)', width: 16 }}>{r.rank}</span>
+                                <Avatar initials={getInitials(r.name)} size="sm" style={{ background: boardColors[i], color: 'white' }} />
+                                <span style={{ flex: 1, fontSize: 'var(--text-sm)', fontWeight: r.isMe ? 700 : 400 }}>
+                                    {r.isMe ? `${r.name.split(' ')[0]} (You)` : r.memberId ? `${r.name.split(' ')[0]} ${r.name.split(' ').pop()[0]}.` : r.name}
+                                </span>
+                                <span className="font-mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--accent)', fontWeight: 700 }}>{r.score.toLocaleString()} pts</span>
+                            </div>
+                        ))}
+                        {topFive.length === 0 && <EmptyState variant="plain" compact description="Nobody has points yet this month. Be the first!" />}
+                    </Card>
+                </div>
 
                 <div className="md-side-stack">
                     {myTrainer && (
@@ -397,6 +391,8 @@ export default function MemberDashboard() {
                             />
                         )}
                     </Card>
+
+                    {memberData && <ReferFriend />}
                 </div>
             </div>
 

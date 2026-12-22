@@ -4,6 +4,10 @@ import { useApp } from './context/AppContext'
 import Login from './pages/Login'
 import Onboarding from './pages/Onboarding'
 import ResetPassword from './pages/ResetPassword'
+import ConsentGate from './pages/ConsentGate'
+import AgeGate from './pages/AgeGate'
+import Admin from './pages/Admin'
+import Legal from './pages/Legal'
 import DashboardLayout from './layouts/DashboardLayout'
 
 // Owner pages
@@ -14,6 +18,7 @@ import Revenue from './pages/owner/Revenue'
 import Renewals from './pages/owner/Renewals'
 import Analytics from './pages/owner/Analytics'
 import AttendanceLog from './pages/owner/AttendanceLog'
+import Reports from './pages/owner/Reports'
 import Settings from './pages/owner/Settings'
 import Schedule from './pages/owner/Schedule'
 import Notifications from './pages/owner/Notifications'
@@ -43,6 +48,7 @@ import Challenges from './pages/member/Challenges'
 import Profile from './pages/member/Profile'
 import UserProfile from './pages/UserProfile'
 import AccountSettings from './pages/AccountSettings'
+import Leads from './pages/Leads'
 
 function AuthLoadingScreen() {
   return (
@@ -69,9 +75,19 @@ function ProtectedRoute({ children, allowedRole }) {
   if (isLoading) return <AuthLoadingScreen />
   if (!user) return <Navigate to="/login" replace />
   if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
+  if (user.blockedBy) return <AgeGate />
+  if (user.pendingConsents?.length) return <ConsentGate />
   if (allowedRole && user.role !== allowedRole) return <Navigate to={`/${user.role}`} replace />
   if (isDataLoading) return <AuthLoadingScreen />
   return <DashboardLayout>{children}</DashboardLayout>
+}
+
+// Forge's own admin has no gym, so the page needs no gym data or dashboard layout
+function AdminRoute() {
+  const { user, isLoading } = useAuth()
+  if (isLoading) return <AuthLoadingScreen />
+  if (user?.role !== 'admin' || user.mustResetPassword) return <RoleRedirect />
+  return <Admin />
 }
 
 function RoleRedirect() {
@@ -87,17 +103,22 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/legal/:doc" element={<Legal />} />
       <Route path="/onboarding" element={<Onboarding />} />
       <Route path="/" element={<RoleRedirect />} />
+
+      <Route path="/admin" element={<AdminRoute />} />
 
       {/* Owner */}
       <Route path="/owner" element={<ProtectedRoute allowedRole="owner"><OwnerDashboard /></ProtectedRoute>} />
       <Route path="/owner/members" element={<ProtectedRoute allowedRole="owner"><Members /></ProtectedRoute>} />
+      <Route path="/owner/leads" element={<ProtectedRoute allowedRole="owner"><Leads /></ProtectedRoute>} />
       <Route path="/owner/trainers" element={<ProtectedRoute allowedRole="owner"><Trainers /></ProtectedRoute>} />
       <Route path="/owner/revenue" element={<ProtectedRoute allowedRole="owner"><Revenue /></ProtectedRoute>} />
       <Route path="/owner/renewals" element={<ProtectedRoute allowedRole="owner"><Renewals /></ProtectedRoute>} />
       <Route path="/owner/schedule" element={<ProtectedRoute allowedRole="owner"><Schedule /></ProtectedRoute>} />
       <Route path="/owner/analytics" element={<ProtectedRoute allowedRole="owner"><Analytics /></ProtectedRoute>} />
+      <Route path="/owner/reports" element={<ProtectedRoute allowedRole="owner"><Reports /></ProtectedRoute>} />
       <Route path="/owner/attendance" element={<ProtectedRoute allowedRole="owner"><AttendanceLog /></ProtectedRoute>} />
       <Route path="/owner/notifications" element={<ProtectedRoute allowedRole="owner"><Notifications /></ProtectedRoute>} />
       <Route path="/owner/challenges" element={<ProtectedRoute allowedRole="owner"><OwnerChallenges /></ProtectedRoute>} />
@@ -110,6 +131,7 @@ export default function App() {
       <Route path="/trainer/members" element={<ProtectedRoute allowedRole="trainer"><Clients /></ProtectedRoute>} />
       {/* old URL, kept so existing bookmarks still work */}
       <Route path="/trainer/clients" element={<Navigate to="/trainer/members" replace />} />
+      <Route path="/trainer/leads" element={<ProtectedRoute allowedRole="trainer"><Leads /></ProtectedRoute>} />
       <Route path="/trainer/workout-builder" element={<ProtectedRoute allowedRole="trainer"><WorkoutBuilder /></ProtectedRoute>} />
       <Route path="/trainer/diet-builder" element={<ProtectedRoute allowedRole="trainer"><DietBuilder /></ProtectedRoute>} />
       <Route path="/trainer/progress" element={<ProtectedRoute allowedRole="trainer"><ProgressTracker /></ProtectedRoute>} />

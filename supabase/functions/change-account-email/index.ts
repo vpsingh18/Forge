@@ -78,7 +78,14 @@ Deno.serve(async (req) => {
 
         // Their login: the linked profile, or (not linked yet) a login with the old email in this gym
         let profileId: string | null = record.profile_id || null
-        if (!profileId && oldEmail) {
+        if (profileId) {
+            // Owners can write profile_id on their records, so never trust it alone: it could point at any account
+            const { data: linked, error: linkedErr } = await adminClient
+                .from('profiles').select('id')
+                .eq('id', profileId).eq('gym_id', callerProfile.gym_id).eq('role', kind).maybeSingle()
+            if (linkedErr) return json({ error: `Could not check the linked login: ${linkedErr.message}` }, 500)
+            if (!linked) return json({ error: `The login linked to this ${kind} does not belong to your gym, so its email cannot be changed.` }, 403)
+        } else if (oldEmail) {
             const { data: prof } = await adminClient
                 .from('profiles').select('id')
                 .eq('gym_id', callerProfile.gym_id).eq('role', kind).is('deleted_at', null)

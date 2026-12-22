@@ -23,13 +23,19 @@ const initialState = {
     notifications: [],
     messages: [],
     settings: DEFAULT_GYM_SETTINGS,
-    leaderboard: [],
+    leaderboards: [],
+    myPoints: null, // { month, lifetime } from the database; null in demo mode, where localPoints() works it out
+    weeklyGoals: [],
+    renewalReminders: [],
+    parentalConsents: [],
+    memberLimit: null, // active members the gym's plan covers; going over only warns
     payments: [],
     trainerRatings: [],
     renewals: [],
     challenges: [],
     challengeParticipants: [],
     workoutLogs: [],
+    leads: [],
 }
 
 // Member rates their trainer: replace their earlier rating and update that trainer's average and count
@@ -121,6 +127,21 @@ function appReducer(state, action) {
                 trainers: recomputeTrainerClients(state.trainers, members),
             }
         }
+
+        case 'SET_PHOTOS_ALLOWED': // payload: { memberId, allowed }; sent by the member themselves
+            return {
+                ...state,
+                members: state.members.map(m => m.id === action.payload.memberId ? { ...m, photosAllowed: action.payload.allowed } : m),
+            }
+
+        case 'ADD_PARENTAL_CONSENT': // payload: { memberId, parentName, parentPhone, photosAllowed }
+            return {
+                ...state,
+                parentalConsents: [...state.parentalConsents, { ...action.payload, confirmedAt: new Date().toISOString() }],
+            }
+
+        case 'DELETE_PARENTAL_CONSENT': // payload: member id
+            return { ...state, parentalConsents: state.parentalConsents.filter(c => c.memberId !== action.payload) }
 
         // ── Trainers CRUD ───────────────────────
         case 'ADD_TRAINER': {
@@ -378,6 +399,9 @@ function appReducer(state, action) {
                 challengeParticipants: state.challengeParticipants.filter(p => p.challengeId !== action.payload),
             }
 
+        case 'ARCHIVE_CHALLENGE': // payload: { id, archivedAt }
+            return { ...state, challenges: state.challenges.map(c => c.id === action.payload.id ? { ...c, ...action.payload } : c) }
+
         case 'JOIN_CHALLENGE':
             return { ...state, challengeParticipants: [...state.challengeParticipants, action.payload] }
 
@@ -389,17 +413,42 @@ function appReducer(state, action) {
                 ),
             }
 
-        case 'COMPLETE_CHALLENGE':
+        case 'COMPLETE_CHALLENGE': // tiers: { completedAt?, silverAt?, goldAt? }, the tiers newly claimed
             return {
                 ...state,
                 challengeParticipants: state.challengeParticipants.map(p =>
                     p.challengeId === action.payload.challengeId && p.memberId === action.payload.memberId
-                        ? { ...p, completedAt: action.payload.completedAt }
+                        ? { ...p, ...action.payload.tiers }
                         : p
                 ),
             }
 
-        // payload: log; memberPatch: the completion's counters/points for that member
+        // ── Leads ────────────────────────────────
+        case 'ADD_LEAD':
+            return {
+                ...state,
+                leads: [{ email: '', goal: '', trialDate: '', notes: '', ...action.payload }, ...state.leads],
+            }
+
+        case 'REFER_FRIEND': // payload: { name, phone }; members never see leads, so nothing changes here
+            return state
+
+        case 'SET_WEEKLY_GOAL': // payload: { memberId, weekStart, goal }
+            return {
+                ...state,
+                weeklyGoals: [action.payload, ...state.weeklyGoals.filter(g => g.memberId !== action.payload.memberId || g.weekStart !== action.payload.weekStart)],
+            }
+
+        case 'ADD_RENEWAL_REMINDERS': // payload: member ids just reminded
+            return {
+                ...state,
+                renewalReminders: [...action.payload.map(memberId => ({ memberId, sentAt: new Date().toISOString() })), ...state.renewalReminders],
+            }
+
+        case 'UPDATE_LEAD': // payload: { id, ...changed fields }
+            return { ...state, leads: state.leads.map(l => l.id === action.payload.id ? { ...l, ...action.payload } : l) }
+
+        // payload: log; memberPatch: that member's workout count. Points follow from the log itself.
         case 'ADD_WORKOUT_LOG':
             return {
                 ...state,
@@ -530,15 +579,33 @@ function persistActionToDb(action, currentState, currentUser) {
             return db.saveChallenge(action.payload, currentUser?.id)
         case 'DELETE_CHALLENGE':
             return db.deleteChallenge(action.payload)
+        case 'ARCHIVE_CHALLENGE':
+            return db.archiveChallenge(action.payload)
+        case 'SET_PHOTOS_ALLOWED':
+            return db.setPhotosAllowed(action.payload.memberId, action.payload.allowed)
+        case 'ADD_PARENTAL_CONSENT':
+            return db.addParentalConsent(action.payload)
+        case 'DELETE_PARENTAL_CONSENT':
+            return db.deleteParentalConsent(action.payload)
         case 'JOIN_CHALLENGE':
             return db.joinChallenge(action.payload)
         case 'LEAVE_CHALLENGE':
             return db.leaveChallenge(action.payload)
         case 'COMPLETE_CHALLENGE':
             return db.completeChallenge(action.payload)
+        case 'ADD_LEAD':
+            return db.addLead(action.payload)
+        case 'REFER_FRIEND':
+            return db.referFriend(action.payload)
+        case 'SET_WEEKLY_GOAL':
+            return db.setWeeklyGoal(action.payload)
+        case 'ADD_RENEWAL_REMINDERS':
+            return db.addRenewalReminders(action.payload)
+        case 'UPDATE_LEAD':
+            return db.updateLead(action.payload)
         case 'ADD_WORKOUT_LOG':
-            // Counters/points are saved only if the database accepted the log; otherwise the
-            // follow-up sync replaces the optimistic values with the stored ones
+            // The count is saved only if the database accepted the log; otherwise the
+            // follow-up sync replaces the optimistic value with the stored one
             return db.addWorkoutLog(action.payload).then(saved => saved && action.memberPatch && db.updateMember(action.memberPatch))
         default:
             return null
@@ -613,7 +680,7 @@ export function AppProvider({ children }) {
             setSaveError(false)
             return
         }
-        if (!isSupabaseConfigured) return
+        if (!isSupabaseConfigured || user.role === 'admin') return // the Forge admin belongs to no gym
 
         let mounted = true
         setIsSyncing(true)

@@ -467,11 +467,31 @@ export const DEFAULT_GYM_SETTINGS = {
     currency: 'INR (₹)',
     logoUrl: '',
     theme: 'dark',
+    gstRegistered: false,
+    gstRate: '',
+    pricesIncludeGst: true,
     tiers: [
         { id: 'tier-basic', name: 'Basic', price: '1500', duration: '30', membershipType: 'regular', features: 'Access to gym equipment' },
         { id: 'tier-standard', name: 'Standard', price: '2500', duration: '90', membershipType: 'regular', features: 'Equipment + Group Classes' },
         { id: 'tier-pt', name: 'Premium (PT)', price: '6000', duration: '30', membershipType: 'pt', features: 'All access + Personal Trainer' },
     ],
+}
+
+// Whole years from a YYYY-MM-DD date of birth to today
+export function ageFromDob(dob) {
+    const [y, m, d] = dob.split('-').map(Number)
+    const now = new Date()
+    const hadBirthday = now.getMonth() + 1 > m || (now.getMonth() + 1 === m && now.getDate() >= d)
+    return now.getFullYear() - y - (hadBirthday ? 0 : 1)
+}
+
+export const isMinor = dob => Boolean(dob) && ageFromDob(dob) < 18
+{
+    const eighteen = new Date(), tomorrow = new Date()
+    eighteen.setFullYear(eighteen.getFullYear() - 18)
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    tomorrow.setFullYear(tomorrow.getFullYear() - 18)
+    console.assert(!isMinor(toISODate(eighteen)) && isMinor(toISODate(tomorrow)) && !isMinor(''), 'isMinor')
 }
 
 /**
@@ -671,6 +691,28 @@ export function buildPaymentHistory(payments, members, settings) {
     }).sort((a, b) => new Date(b.date) - new Date(a.date))
 }
 
+// Text starting like a formula gets a leading ' so spreadsheets don't run it; numbers and phones (+91 …) stay as they are.
+const csvCell = (val) => {
+    const text = String(val ?? '')
+    const safe = /^[=@\t\r]/.test(text) || (/^[+-]/.test(text) && !/^[+-][\d\s().-]*$/.test(text)) ? `'${text}` : text
+    return `"${safe.replace(/"/g, '""')}"`
+}
+console.assert(csvCell('=1+1') === '"\'=1+1"' && csvCell('+91 98111 22334') === '"+91 98111 22334"' && csvCell('a "b"') === '"a ""b"""' && csvCell(null) === '""', 'csvCell')
+
+export function downloadCsv(filename, headers, rows) {
+    const lines = [headers, ...rows].map(row => row.map(csvCell).join(','))
+    // The leading BOM makes Excel read the file as UTF-8
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = filename
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+}
+
 export function downloadRevenueCsv(paymentHistory, exportRange = 'Monthly', exportPlan = 'All Plans') {
     const now = new Date()
     const maxDays = {
@@ -692,29 +734,18 @@ export function downloadRevenueCsv(paymentHistory, exportRange = 'Monthly', expo
         return true
     })
 
-    const escapeCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`
-    const headers = ['Receipt No', 'Date', 'Member Name', 'Plan', 'Payment Method', 'Amount (INR)']
-    const csvLines = [
-        headers.map(escapeCell).join(','),
-        ...rows.map(r => [
+    downloadCsv(
+        `forge-revenue-${exportRange.toLowerCase().replace(/\s+/g, '-')}.csv`,
+        ['Receipt No', 'Date', 'Member Name', 'Plan', 'Payment Method', 'Amount (INR)'],
+        rows.map(r => [
             r.receipt,
             formatDate(r.date),
             r.member,
             r.plan || (r.type === 'pt' ? 'Premium' : 'Standard'),
             r.method,
             r.amount,
-        ].map(escapeCell).join(',')),
-    ]
-
-    const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `forge-revenue-${exportRange.toLowerCase().replace(/\s+/g, '-')}.csv`
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
-    URL.revokeObjectURL(url)
+        ]),
+    )
 }
 
 export const CHALLENGE_METRICS = {
@@ -736,6 +767,26 @@ export function getChallengeProgress(challenge, memberId, clientAttendance = [],
     return challenge.metric === 'kcal' ? logs.reduce((sum, l) => sum + (l.kcal || 0), 0) : logs.length
 }
 
+/* A personal challenge's target on joining: the last 4 weeks' pace plus personalIncrease %, never below the
+ * challenge's own target. guard_challenge_participation() in schema.sql has the same rule and sets the stored value. */
+export function personalTarget(challenge, memberId, clientAttendance, workoutLogs, today = todayISO()) {
+    if (!challenge.personalIncrease) return null
+    const days = Math.round((parseLocalDate(challenge.endDate) - parseLocalDate(challenge.startDate)) / 86400000) + 1
+    const recent = getChallengeProgress({ metric: challenge.metric, startDate: shiftISO(today, -28), endDate: shiftISO(today, -1) }, memberId, clientAttendance, workoutLogs)
+    const target = Math.ceil(recent * days * (100 + challenge.personalIncrease) / 2800)
+    return Math.max(challenge.target, challenge.metric === 'checkins' ? Math.min(target, days) : target)
+}
+
+/* The steps of a challenge for one member: Bronze is the main target (or their personal one), Silver and Gold are
+ * optional. field is the participant field set when that tier's reward is claimed. */
+export function challengeTiers(challenge, participation) {
+    return [
+        { field: 'completedAt', label: challenge.targetSilver ? 'Bronze' : 'Goal', target: participation?.target ?? challenge.target, points: challenge.rewardPoints },
+        { field: 'silverAt', label: 'Silver', target: challenge.targetSilver, points: challenge.silverPoints },
+        { field: 'goldAt', label: 'Gold', target: challenge.targetGold, points: challenge.goldPoints },
+    ].filter(t => t.target)
+}
+
 if (import.meta.env?.DEV) {
     const ch = { metric: 'checkins', startDate: '2026-01-01', endDate: '2026-01-31' }
     const att = [{ memberId: 'm', date: '2026-01-05' }, { memberId: 'm', date: '2026-01-05' }, { memberId: 'm', date: '2026-02-01' }, { memberId: 'x', date: '2026-01-06' }]
@@ -743,4 +794,7 @@ if (import.meta.env?.DEV) {
     console.assert(getChallengeProgress(ch, 'm', att, logs) === 1, 'challenge check-ins: distinct in-window days')
     console.assert(getChallengeProgress({ ...ch, metric: 'kcal' }, 'm', att, logs) === 100, 'challenge kcal: in-window sum')
     console.assert(getChallengeProgress({ ...ch, metric: 'workouts' }, 'm', att, logs) === 1, 'challenge workouts: in-window count')
+    const personal = { metric: 'checkins', startDate: '2026-01-10', endDate: '2026-02-06', target: 1, personalIncrease: 20 } // 28 days
+    console.assert(personalTarget(personal, 'm', att, logs, '2026-01-10') === 2 && personalTarget({ ...personal, target: 9 }, 'm', att, logs, '2026-01-10') === 9
+        && personalTarget({ ...personal, metric: 'kcal' }, 'm', att, logs, '2026-01-11') === 180, 'personalTarget')
 }

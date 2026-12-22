@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { formatDate, daysUntil, findCurrentMember, resolveMemberPlan, formatCurrency, getMemberPendingAmount } from '../../utils/helpers'
+import { formatDate, daysUntil, findCurrentMember, isMinor, resolveMemberPlan, formatCurrency, getMemberPendingAmount } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, ProfileBanner, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { Save, Award, ShieldCheck, CheckCircle2 } from 'lucide-react'
@@ -19,6 +19,8 @@ export default function Profile() {
     const { user, updateUserProfile } = useAuth()
     const memberData = findCurrentMember(state.members, user)
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
+
+    const photosNeedParent = isMinor(memberData?.dob) && !state.parentalConsents.find(c => c.memberId === memberData.id)?.photosAllowed
 
     const [draft, setDraft] = useState(null)
     const [saved, setSaved] = useState(false)
@@ -162,6 +164,25 @@ export default function Profile() {
                     </FormActions>
                 </div>
             </Card>
+
+            {memberData && (
+                <Card title={<span style={{ color: 'var(--accent)' }}>Progress Photos</span>}>
+                    <label style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
+                        <input
+                            type="checkbox"
+                            checked={memberData.photosAllowed === true && !photosNeedParent}
+                            disabled={photosNeedParent}
+                            onChange={e => dispatch({ type: 'SET_PHOTOS_ALLOWED', payload: { memberId: memberData.id, allowed: e.target.checked } })}
+                        />
+                        My trainer may add progress photos of me
+                    </label>
+                    <p style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
+                        {photosNeedParent
+                            ? 'You are under 18, so your parent has to agree first. Ask your gym.'
+                            : 'Turning this off stops new photos. Ask your gym to delete existing ones.'}
+                    </p>
+                </Card>
+            )}
 
             <Card
                 title={

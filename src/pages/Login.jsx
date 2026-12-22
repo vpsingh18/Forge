@@ -15,13 +15,13 @@ const ROLE_META = {
     member: { pillClass: 'login-pill-member', label: 'MEMBER MODULE', barColor: 'var(--accent)' },
     trainer: { pillClass: 'login-pill-trainer', label: 'TRAINER MODULE', barColor: '#8B5CF6' },
     owner: { pillClass: 'login-pill-owner', label: 'OWNER MODULE', barColor: '#F59E0B' },
+    admin: { pillClass: 'login-pill-owner', label: 'FORGE ADMIN', barColor: '#F59E0B' },
 }
 
 export default function Login() {
     const [mode, setMode] = useState('signin') // 'signin' | 'signup'
     const [name, setName] = useState('')
-    const [role, setRole] = useState('owner')
-    const [gymName, setGymName] = useState('Forge Fitness Hub')
+    const [role, setRole] = useState('member')
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [passVisible, setPassVisible] = useState(false)
@@ -77,7 +77,6 @@ export default function Login() {
                     password,
                     name,
                     role,
-                    gymName,
                 })
                 if (signUpErr) {
                     setLoading(false)
@@ -224,7 +223,7 @@ export default function Login() {
                     <p className="login-form-sub">
                         {mode === 'signin'
                             ? 'Sign in — your role is detected automatically'
-                            : 'Register as a Gym Owner, Trainer, or Member'}
+                            : 'For members and trainers. Use the email address your gym has for you.'}
                     </p>
 
                     {/* Demo hint only when Supabase is not configured */}
@@ -279,8 +278,8 @@ export default function Login() {
 
                             <div className="login-fg">
                                 <label className="login-label">Role</label>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
-                                    {['owner', 'trainer', 'member'].map(r => (
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 8 }}>
+                                    {['member', 'trainer'].map(r => (
                                         <button
                                             key={r}
                                             type="button"
@@ -293,21 +292,6 @@ export default function Login() {
                                     ))}
                                 </div>
                             </div>
-
-                            {role === 'owner' && (
-                                <div className="login-fg">
-                                    <label className="login-label">Gym Name</label>
-                                    <div className="login-input-wrap">
-                                        <input
-                                            className="login-input"
-                                            type="text"
-                                            placeholder="Iron Peak Gym"
-                                            value={gymName}
-                                            onChange={e => setGymName(e.target.value)}
-                                        />
-                                    </div>
-                                </div>
-                            )}
                         </>
                     )}
 

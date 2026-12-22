@@ -1,5 +1,5 @@
 // Pure-JS CSV & JSON parser + field mapper for migrating data from legacy gym software
-import { computeMemberStatus, todayISO, toISODate } from './helpers'
+import { computeMemberStatus, parseLocalDate, todayISO, toISODate } from './helpers'
 
 export function parseCSV(text) {
     const rows = []
@@ -88,17 +88,23 @@ function pick(obj, aliases) {
     return ''
 }
 
+const isPastDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && toISODate(parseLocalDate(value)) === value && value <= todayISO()
+console.assert(isPastDate('2020-02-29') && !isPastDate('2021-02-29') && !isPastDate('10/01/2024') && !isPastDate('2999-01-01'), 'isPastDate')
+
 export function mapMemberRow(raw, index, existingMembers = [], trainers = []) {
     const name = pick(raw, ['name', 'full_name', 'fullname', 'member_name', 'client_name'])
     const email = pick(raw, ['email', 'email_address', 'mail'])
     const phone = pick(raw, ['phone', 'mobile', 'contact', 'phone_number', 'whatsapp'])
-    const age = Number(pick(raw, ['age'])) || 25
+    const age = Number(pick(raw, ['age'])) || null
     const weight = Number(pick(raw, ['weight', 'weight_kg'])) || 70
-    const height = Number(pick(raw, ['height', 'height_cm'])) || 170
+    const height = Number(pick(raw, ['height', 'height_cm'])) || null
     const goal = pick(raw, ['goal', 'fitness_goal', 'objective']) || 'General Fitness'
     const rawType = pick(raw, ['membershipType', 'membership_type', 'plan_type', 'type', 'tier']).toLowerCase()
     const membershipType = rawType.includes('pt') || rawType.includes('personal') || rawType.includes('premium') ? 'pt' : 'regular'
     const joinDate = pick(raw, ['joinDate', 'join_date', 'start_date', 'joined']) || todayISO()
+    // A new member's join date in the old software is when they first joined, unless the file says otherwise
+    const fileOriginalJoin = pick(raw, ['originalJoinDate', 'original_join_date', 'member_since', 'first_joined'])
+    const dob = pick(raw, ['dob', 'date_of_birth', 'birth_date'])
     const expiryDate = pick(raw, ['expiryDate', 'expiry_date', 'end_date', 'expiry', 'valid_until']) || toISODate(new Date(Date.now() + 90 * 86400000))
     const amountPaid = Number(pick(raw, ['amountPaid', 'amount_paid', 'amount', 'fee', 'price']).replace(/[^0-9.]/g, '')) || (membershipType === 'pt' ? 12000 : 4500)
     const trainerRef = pick(raw, ['trainerId', 'trainer_id', 'trainer', 'trainer_name'])
@@ -113,6 +119,9 @@ export function mapMemberRow(raw, index, existingMembers = [], trainers = []) {
 
     const errors = []
     if (!name) errors.push('Missing name')
+    for (const [label, value] of [['Date of birth', dob], ['Original join date', fileOriginalJoin]]) {
+        if (value && !isPastDate(value)) errors.push(`${label} must be a past date written as YYYY-MM-DD`)
+    }
 
     const status = computeMemberStatus(expiryDate)
 
@@ -123,6 +132,7 @@ export function mapMemberRow(raw, index, existingMembers = [], trainers = []) {
         isDuplicate: !!duplicate,
         existingId: duplicate?.id || null,
         data: {
+            ...duplicate, // keep what the file doesn't cover (date of birth, plan, discount...)
             id: duplicate?.id || (typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `member-mig-${Date.now()}-${index}`),
             name,
             email: email || `${name.toLowerCase().replace(/\s+/g, '.')}@migrated.forge`,
@@ -135,11 +145,14 @@ export function mapMemberRow(raw, index, existingMembers = [], trainers = []) {
             trainerId: matchedTrainer?.id || (membershipType === 'pt' ? trainers[0]?.id || null : null),
             status,
             joinDate,
+            dob: dob || duplicate?.dob || '',
+            originalJoinDate: fileOriginalJoin || (duplicate ? duplicate.originalJoinDate : isPastDate(joinDate) ? joinDate : '') || '',
+            imported: duplicate ? Boolean(duplicate.imported) : true,
             expiryDate,
             amountPaid,
             streak: Number(pick(raw, ['streak'])) || 0,
             totalWorkouts: Number(pick(raw, ['totalWorkouts', 'total_workouts', 'workouts'])) || 0,
-            points: Number(pick(raw, ['points'])) || 100,
+            points: Number(pick(raw, ['points'])) || 0,
             badges: duplicate?.badges || ['first-flame'],
             avatar: null,
         }
@@ -233,10 +246,10 @@ export function mapMembershipUpdateRow(raw, index, existingMembers = []) {
 }
 
 export const SAMPLE_TEMPLATES = {
-    members: `name,email,phone,age,weight,height,goal,membershipType,joinDate,expiryDate,amountPaid,trainer
-Rohan Kulkarni,rohan.k@email.com,+91 98111 22334,29,78,176,Muscle Gain,pt,2026-01-10,2026-07-10,15000,Priya Sharma
-Ananya Iyer,ananya.i@email.com,+91 98222 33445,26,60,164,Weight Loss,regular,2026-02-01,2026-08-01,7500,
-Vikram Desai,vikram.d@email.com,+91 98333 44556,34,84,180,Strength & Power,pt,2026-03-01,2026-09-01,15000,Rohit Verma`,
+    members: `name,email,phone,age,weight,height,goal,membershipType,originalJoinDate,joinDate,expiryDate,amountPaid,trainer
+Rohan Kulkarni,rohan.k@email.com,+91 98111 22334,29,78,176,Muscle Gain,pt,2024-06-15,2026-01-10,2026-07-10,15000,Priya Sharma
+Ananya Iyer,ananya.i@email.com,+91 98222 33445,26,60,164,Weight Loss,regular,,2026-02-01,2026-08-01,7500,
+Vikram Desai,vikram.d@email.com,+91 98333 44556,34,84,180,Strength & Power,pt,,2026-03-01,2026-09-01,15000,Rohit Verma`,
 
     trainers: `name,email,phone,specialization,experience,rating,certifications,joinDate
 Karan Malhotra,karan@forgegym.com,+91 99111 88222,Olympic Lifting & Strength,7,4.9,CSCS;USA-W L1,2025-05-01

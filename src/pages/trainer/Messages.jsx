@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useEffect } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
@@ -12,7 +12,8 @@ import './Messages.css'
 export default function TrainerMessages() {
     const { user } = useAuth()
     const { state, dispatch } = useApp()
-    const [text, setText] = useState('')
+    const { state: navState } = useLocation()
+    const [text, setText] = useState(navState?.draft || '') // text prepared by the page that opened the chat
     const messagesEndRef = useRef(null)
 
     const trainerData = findCurrentTrainer(state.trainers, user)
@@ -89,6 +90,7 @@ export default function TrainerMessages() {
 
     const setSelectedMemberId = id => {
         markSeen(openChatId, id)
+        if (text === navState?.draft) setText('') // the draft greets one client by name
         setSelectedId(id)
         setMobileChatOpen(true)
     }

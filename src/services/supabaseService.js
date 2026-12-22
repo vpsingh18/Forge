@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
-import { DEFAULT_GYM_SETTINGS, isUuid, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
+import { DEFAULT_GYM_SETTINGS, isMinor, isUuid, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
+import { LEGAL_VERSION, REQUIRED_CONSENTS } from '../data/legal'
 import {
     getLocalMemberAccounts,
     saveLocalMemberAccount,
@@ -167,6 +168,30 @@ export async function changeAccountEmail({ kind, id, oldEmail, newEmail, gymName
     }
 }
 
+// ── Forge admin (profiles.role = 'admin') ─────────────────────────────────────
+
+const functionErrorText = async error => (await error?.context?.json?.().catch(() => null))?.error || error?.message
+
+export async function fetchAllGyms() {
+    const { data, error } = await supabase.rpc('admin_list_gyms')
+    return { gyms: data || [], error: error?.message || null }
+}
+
+export async function updateGym({ id, founding, memberLimit }) {
+    const { error } = await supabase.rpc('admin_update_gym', { p_gym: id, p_founding: founding, p_member_limit: memberLimit })
+    return { error: error?.message || null }
+}
+
+// Creates the gym and its owner's login server-side. Returns { tempPassword, emailSent, emailError } or { error }.
+export async function createGymAccount({ email, ownerName, gymName, founding }) {
+    const tempPassword = generateTemporaryPassword()
+    const { data, error } = await supabase.functions.invoke('create-gym-account', {
+        body: { email, ownerName, gymName, founding, tempPassword, loginUrl: `${window.location.origin}/login` },
+    })
+    if (error || !data?.created) return { error: await functionErrorText(error) || 'Could not add the gym.' }
+    return { tempPassword, emailSent: data.emailSent, emailError: data.emailError }
+}
+
 // ── Row Mappers (DB snake_case <-> App camelCase) ─────────────────────────────
 
 export function fromDbMember(row) {
@@ -177,11 +202,11 @@ export function fromDbMember(row) {
         name: row.name,
         email: row.email,
         phone: row.phone || '',
-        age: row.age ?? 25,
+        age: row.age ?? null,
         dob: row.dob || '',
         gender: row.gender || '',
         weight: row.weight != null ? Number(row.weight) : null,
-        height: Number(row.height ?? 170),
+        height: row.height ? Number(row.height) : null,
         bmi: row.bmi != null ? Number(row.bmi) : undefined,
         bodyFat: row.body_fat != null ? Number(row.body_fat) : undefined,
         fatFreeWeight: row.fat_free_weight != null ? Number(row.fat_free_weight) : undefined,
@@ -198,10 +223,14 @@ export function fromDbMember(row) {
         joinDate: row.join_date || '',
         expiryDate: row.expiry_date || '',
         createdAt: row.created_at || '',
+        originalJoinDate: row.original_join_date || '', // when they first joined the gym, if before Forge
+        imported: Boolean(row.imported),
+        photosAllowed: row.photos_allowed ?? null, // null: not asked yet. Saved only by setPhotosAllowed
         amountPaid: Number(row.amount_paid ?? 0),
         streak: row.streak ?? 0,
         totalWorkouts: row.total_workouts ?? 0,
-        points: row.points ?? 0,
+        points: row.points ?? 0, // balance from before monthly points; part of the lifetime total only
+        hideFromLeaderboard: Boolean(row.hide_from_leaderboard),
         badges: row.badges || [],
         checkinSecret: row.checkin_secret || null, // read-only: never sent back in toDbMember
         avatar: null,
@@ -233,6 +262,8 @@ export function toDbMember(m) {
         trainer_id: isUuid(m.trainerId) ? m.trainerId : null,
         status: computeMemberStatus(m.expiryDate, m.status || 'active'),
         join_date: m.joinDate || todayISO(),
+        original_join_date: m.originalJoinDate || null,
+        imported: Boolean(m.imported),
         expiry_date: m.expiryDate || null,
         amount_paid: Number(m.amountPaid ?? 0),
         streak: Number(m.streak ?? 0),
@@ -383,6 +414,7 @@ export function fromDbPayment(row) {
         memberName: row.member_name || '',
         amount: Number(row.amount ?? 0),
         method: row.method || '',
+        discount: Number(row.discount ?? 0),
         paidAt: row.paid_at,
     }
 }
@@ -410,6 +442,9 @@ export function fromDbGymSettings(row) {
         currency: row.currency || DEFAULT_GYM_SETTINGS.currency,
         logoUrl: row.logo_url || '',
         theme: row.theme || DEFAULT_GYM_SETTINGS.theme,
+        gstRegistered: Boolean(row.gst_registered),
+        gstRate: row.gst_rate == null ? '' : String(Number(row.gst_rate)),
+        pricesIncludeGst: row.prices_include_gst ?? true,
         tiers: Array.isArray(row.tiers) && row.tiers.length ? row.tiers : DEFAULT_GYM_SETTINGS.tiers,
     }
 }
@@ -442,7 +477,58 @@ export async function checkOwnRoleRecordExists(role, authUserId) {
     return { exists: Boolean(data?.id), error: null }
 }
 
+// The signed-in member's own record and what still blocks them from using the app:
+// 'dob' (date of birth missing) or 'parent' (under 18, and the gym hasn't recorded a parent's consent).
+export async function fetchMemberAccess(authUserId, gymReadOnly) {
+    const { data, error } = await supabase.from('members')
+        .select('id, dob, parental_consents(photos_allowed)').eq('profile_id', authUserId).maybeSingle()
+    if (error || !data) return {} // can't check: don't lock people out, it is checked again at the next sign-in
+    // One row per member at most, so it comes as an object (or an array on older API versions)
+    const consent = [data.parental_consents].flat()[0]
+    const minor = isMinor(data.dob)
+    return {
+        memberId: data.id,
+        photosNeedParent: minor && !consent?.photos_allowed,
+        // a read-only gym can't save a date of birth
+        blockedBy: !data.dob ? (gymReadOnly ? null : 'dob') : minor && !consent ? 'parent' : null,
+    }
+}
+
+// Documents this user still has to accept
+export async function fetchPendingConsents(role, authUserId) {
+    const required = REQUIRED_CONSENTS[role] || []
+    if (required.length === 0) return []
+    const { data, error } = await supabase.from('consents').select('document')
+        .eq('profile_id', authUserId).eq('version', LEGAL_VERSION)
+    if (error) return [] // can't check: don't lock people out, they are asked at the next sign-in
+    return required.filter(doc => !data.some(c => c.document === doc))
+}
+
+export async function recordConsents(documents) {
+    // The database fills in who and when
+    const { error } = await supabase.from('consents').upsert(
+        documents.map(document => ({ document, version: LEGAL_VERSION })),
+        { onConflict: 'profile_id,document,version', ignoreDuplicates: true },
+    )
+    return { error }
+}
+
 // ── Fetch All Initial / Synced Data ───────────────────────────────────────────
+
+// Supabase returns at most 1,000 rows per request, so tables that keep growing are read page by page.
+// shortcut: stops at the newest 10,000 rows and reloads them on every sync, move reports to SQL when a gym nears that.
+const PAGE_SIZE = 1000
+async function fetchPages(buildQuery, maxPages = 10) {
+    const data = []
+    for (let page = 0; page < maxPages; page++) {
+        // id breaks ties so no row is repeated or skipped between pages
+        const res = await buildQuery().order('id').range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE - 1)
+        if (res.error) return res
+        data.push(...res.data)
+        if (res.data.length < PAGE_SIZE) break
+    }
+    return { data, error: null }
+}
 
 export async function fetchAllData() {
     if (!isSupabaseConfigured || !supabase) return null
@@ -461,7 +547,7 @@ export async function fetchAllData() {
         notifsRes,
         msgsRes,
         settingsRes,
-        leaderboardRes,
+        leaderboardsRes,
         paymentsRes,
         ratingAvgRes,
         ratingsRes,
@@ -470,29 +556,39 @@ export async function fetchAllData() {
         participantsRes,
         workoutLogsRes,
         gymRes,
+        leadsRes,
+        myPointsRes,
+        weeklyGoalsRes,
+        remindersRes,
+        parentConsentsRes,
     ] = await Promise.all([
-        supabase.from('members').select('*').order('created_at', { ascending: true }),
+        fetchPages(() => supabase.from('members').select('*').order('created_at', { ascending: true })),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
         supabase.from('workouts').select('*').order('created_at', { ascending: true }),
         supabase.from('diets').select('*'),
         supabase.from('programs').select('*').order('created_at', { ascending: true }),
         supabase.from('progress_logs').select('*').order('date', { ascending: true }).order('created_at', { ascending: true }),
         supabase.from('progress_photos').select('*').order('created_at', { ascending: true }),
-        supabase.from('sessions').select('*').order('date', { ascending: true }),
+        fetchPages(() => supabase.from('sessions').select('*').order('date', { ascending: false })).then(r => ({ ...r, data: r.data?.reverse() })),
         supabase.from('trainer_attendance').select('*').order('date', { ascending: false }),
-        supabase.from('client_attendance').select('*').order('date', { ascending: false }),
+        fetchPages(() => supabase.from('client_attendance').select('*').order('date', { ascending: false })),
         supabase.from('notifications').select('*').order('sent_at', { ascending: false }),
         supabase.from('messages').select('*').order('sent_at', { ascending: true }),
         supabase.from('gym_settings').select('*').limit(1),
-        supabase.rpc('get_leaderboard').then(r => r, () => ({ data: null })),
-        supabase.from('payments').select('*').order('paid_at', { ascending: false }),
+        supabase.rpc('get_leaderboards').then(r => r, () => ({ data: null })),
+        fetchPages(() => supabase.from('payments').select('*').order('paid_at', { ascending: false })),
         supabase.rpc('get_trainer_ratings').then(r => r, () => ({ data: null })),
         supabase.from('trainer_ratings').select('*').order('updated_at', { ascending: false }),
-        supabase.from('membership_renewals').select('*').order('renewed_at', { ascending: false }),
+        fetchPages(() => supabase.from('membership_renewals').select('*').order('renewed_at', { ascending: false })),
         supabase.from('challenges').select('*').order('start_date', { ascending: false }),
-        supabase.from('challenge_participants').select('*'),
-        supabase.from('workout_logs').select('*').order('completed_at', { ascending: false }),
-        supabase.from('gyms').select('name').limit(1),
+        fetchPages(() => supabase.from('challenge_participants').select('*')),
+        fetchPages(() => supabase.from('workout_logs').select('*').order('completed_at', { ascending: false })),
+        supabase.from('gyms').select('name, member_limit').limit(1),
+        supabase.from('leads').select('*').order('created_at', { ascending: false }),
+        supabase.rpc('get_my_points').then(r => r, () => ({ data: null })),
+        supabase.from('weekly_goals').select('member_id, week_start, goal'),
+        fetchPages(() => supabase.from('renewal_reminders').select('*').order('sent_at', { ascending: false })),
+        supabase.from('parental_consents').select('member_id, parent_name, parent_phone, photos_allowed, confirmed_at'),
     ])
 
     const members = (membersRes.data || []).map(fromDbMember)
@@ -540,17 +636,20 @@ export async function fetchAllData() {
         })
     }
 
-    const leaderboard = Array.isArray(leaderboardRes?.data) && leaderboardRes.data.length > 0
-        ? leaderboardRes.data.map(r => ({
-            id: r.id,
-            profileId: r.profile_id || null,
-            name: r.name,
-            points: r.points ?? 0,
-            streak: r.streak ?? 0,
-            totalWorkouts: r.total_workouts ?? 0,
-            badges: r.badges || [],
-        }))
-        : members
+    // Rows come ranked per board: the listed members plus the caller's own row (rank null in the bottom half)
+    const leaderboards = (leaderboardsRes?.data || []).map(r => ({
+        board: r.board,
+        memberId: r.member_id,
+        isMe: r.is_me,
+        name: r.name,
+        score: r.score,
+        activeDays: r.active_days,
+        badges: r.badges || [],
+        rank: r.rank,
+        total: r.total,
+        pointsToNext: r.points_to_next,
+    }))
+    const myPoints = myPointsRes?.data?.[0]
 
     return {
         members,
@@ -576,7 +675,16 @@ export async function fetchAllData() {
         settings: settingsRes.data?.[0]
             ? fromDbGymSettings(settingsRes.data[0])
             : { ...DEFAULT_GYM_SETTINGS, gymName: gymRes.data?.[0]?.name || DEFAULT_GYM_SETTINGS.gymName },
-        leaderboard,
+        leaderboards,
+        // Only a member has their own points; null for owners and trainers
+        myPoints: myPoints ? { month: myPoints.month_points, lifetime: myPoints.lifetime_points } : null,
+        weeklyGoals: (weeklyGoalsRes.data || []).map(r => ({ memberId: r.member_id, weekStart: r.week_start, goal: r.goal })),
+        renewalReminders: (remindersRes.data || []).map(r => ({ id: r.id, memberId: r.member_id, sentAt: r.sent_at })), // owner only (RLS)
+        // Owner gets the gym's, a member only their own (RLS)
+        parentalConsents: (parentConsentsRes.data || []).map(r => ({
+            memberId: r.member_id, parentName: r.parent_name, parentPhone: r.parent_phone, photosAllowed: r.photos_allowed, confirmedAt: r.confirmed_at,
+        })),
+        memberLimit: gymRes.data?.[0]?.member_limit ?? null,
         payments: (paymentsRes.data || []).map(fromDbPayment),
         // Owner gets every rating, a member only their own, a trainer none (RLS)
         trainerRatings: (ratingsRes.data || []).map(fromDbTrainerRating),
@@ -585,7 +693,54 @@ export async function fetchAllData() {
         challengeParticipants: (participantsRes.data || []).map(fromDbChallengeParticipant),
         // Owner gets every log, a member only their own (RLS)
         workoutLogs: (workoutLogsRes.data || []).map(fromDbWorkoutLog),
+        // Owner and trainers get every lead of the gym, members none (RLS)
+        leads: (leadsRes.data || []).map(fromDbLead),
     }
+}
+
+export function fromDbLead(row) {
+    return {
+        id: row.id,
+        name: row.name,
+        phone: row.phone,
+        email: row.email || '',
+        source: row.source,
+        referredBy: row.referred_by || null,
+        goal: row.goal || '',
+        status: row.status,
+        nextFollowUp: row.next_follow_up || '',
+        lastContactedAt: row.last_contacted_at || null,
+        trialDate: row.trial_date || '',
+        trialTrainerId: row.trial_trainer_id || null,
+        notes: row.notes || '',
+        lostReason: row.lost_reason || null,
+        archivedAt: row.archived_at || null,
+        convertedMemberId: row.converted_member_id || null,
+        convertedAt: row.converted_at || null,
+        createdAt: row.created_at,
+    }
+}
+
+// Copies only the fields present, so it serves both a new lead and a patch
+function toDbLead(l) {
+    const row = {}
+    if (l.name !== undefined) row.name = l.name
+    if (l.phone !== undefined) row.phone = l.phone
+    if (l.email !== undefined) row.email = l.email || null
+    if (l.source !== undefined) row.source = l.source
+    if (l.referredBy !== undefined) row.referred_by = isUuid(l.referredBy) ? l.referredBy : null
+    if (l.goal !== undefined) row.goal = l.goal || null
+    if (l.status !== undefined) row.status = l.status
+    if (l.nextFollowUp !== undefined) row.next_follow_up = l.nextFollowUp || null
+    if (l.lastContactedAt !== undefined) row.last_contacted_at = l.lastContactedAt
+    if (l.trialDate !== undefined) row.trial_date = l.trialDate || null
+    if (l.trialTrainerId !== undefined) row.trial_trainer_id = isUuid(l.trialTrainerId) ? l.trialTrainerId : null
+    if (l.notes !== undefined) row.notes = l.notes || null
+    if (l.lostReason !== undefined) row.lost_reason = l.lostReason
+    if (l.archivedAt !== undefined) row.archived_at = l.archivedAt
+    if (l.convertedMemberId !== undefined) row.converted_member_id = isUuid(l.convertedMemberId) ? l.convertedMemberId : null
+    if (l.convertedAt !== undefined) row.converted_at = l.convertedAt
+    return row
 }
 
 export function fromDbChallenge(row) {
@@ -595,10 +750,16 @@ export function fromDbChallenge(row) {
         description: row.description || '',
         metric: row.metric,
         target: row.target,
+        targetSilver: row.target_silver,
+        targetGold: row.target_gold,
+        personalIncrease: row.personal_increase,
         rewardPoints: row.reward_points ?? 0,
+        silverPoints: row.silver_points ?? 0,
+        goldPoints: row.gold_points ?? 0,
         badge: row.badge || '',
         startDate: row.start_date,
         endDate: row.end_date,
+        archivedAt: row.archived_at || null,
     }
 }
 
@@ -607,6 +768,9 @@ export function fromDbChallengeParticipant(row) {
         id: row.id,
         challengeId: row.challenge_id,
         memberId: row.member_id,
+        target: row.target, // personal target, or null to use the challenge's own
+        silverAt: row.silver_at || null,
+        goldAt: row.gold_at || null,
         joinedAt: row.joined_at,
         completedAt: row.completed_at || null,
     }
@@ -644,7 +808,8 @@ export function subscribeToRealtimeChanges(onChange) {
         'sessions', 'progress_logs', 'progress_photos',
         'client_attendance', 'trainer_attendance',
         'notifications', 'messages', 'gym_settings', 'payments', 'trainer_ratings',
-        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs',
+        'membership_renewals', 'challenges', 'challenge_participants', 'workout_logs', 'leads',
+        'weekly_goals', 'renewal_reminders', 'parental_consents',
     ]
 
     let channel = supabase.channel('forge-realtime-sync')
@@ -685,11 +850,11 @@ export const db = {
         if (payload.name !== undefined) patch.name = payload.name
         if (payload.email !== undefined) patch.email = payload.email
         if (payload.phone !== undefined) patch.phone = payload.phone
-        if (payload.age !== undefined) patch.age = Number(payload.age)
+        if (payload.age !== undefined) patch.age = Number(payload.age) || null
         if (payload.dob !== undefined) patch.dob = payload.dob || null
         if (payload.gender !== undefined) patch.gender = payload.gender || null
         if (payload.weight !== undefined) patch.weight = Number(payload.weight)
-        if (payload.height !== undefined) patch.height = Number(payload.height)
+        if (payload.height !== undefined) patch.height = Number(payload.height) || null
         if (payload.bmi !== undefined) patch.bmi = payload.bmi != null ? Number(payload.bmi) : null
         if (payload.bodyFat !== undefined) patch.body_fat = payload.bodyFat != null ? Number(payload.bodyFat) : null
         if (payload.fatFreeWeight !== undefined) patch.fat_free_weight = payload.fatFreeWeight != null ? Number(payload.fatFreeWeight) : null
@@ -710,14 +875,35 @@ export const db = {
             patch.status = payload.status
         }
         if (payload.joinDate !== undefined) patch.join_date = payload.joinDate
+        if (payload.originalJoinDate !== undefined) patch.original_join_date = payload.originalJoinDate || null
         if (payload.amountPaid !== undefined) patch.amount_paid = Number(payload.amountPaid)
-        if (payload.points !== undefined) patch.points = Number(payload.points)
-        if (payload.streak !== undefined) patch.streak = Number(payload.streak)
+        if (payload.hideFromLeaderboard !== undefined) patch.hide_from_leaderboard = payload.hideFromLeaderboard
         if (payload.totalWorkouts !== undefined) patch.total_workouts = Number(payload.totalWorkouts)
         if (payload.badges !== undefined) patch.badges = payload.badges
 
         if (Object.keys(patch).length === 0) return
         const { error } = await supabase.from('members').update(patch).eq('id', payload.id)
+        if (error) throw error
+    },
+
+    // Only the member themselves can change this (database trigger), so it is kept out of updateMember
+    async setPhotosAllowed(memberId, allowed) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
+        const { error } = await supabase.from('members').update({ photos_allowed: allowed }).eq('id', memberId)
+        if (error) throw error
+    },
+
+    async addParentalConsent({ memberId, parentName, parentPhone, photosAllowed }) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
+        const { error } = await supabase.from('parental_consents').insert({
+            member_id: memberId, parent_name: parentName, parent_phone: parentPhone, photos_allowed: photosAllowed, version: LEGAL_VERSION,
+        })
+        if (error) throw error
+    },
+
+    async deleteParentalConsent(memberId) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
+        const { error } = await supabase.from('parental_consents').delete().eq('member_id', memberId)
         if (error) throw error
     },
 
@@ -981,6 +1167,7 @@ export const db = {
             member_name: payment.memberName || null,
             amount: Number(payment.amount),
             method: payment.method || null,
+            discount: Number(payment.discount) || 0,
             paid_at: payment.paidAt,
             created_by: isUuid(createdBy) ? createdBy : null,
         })
@@ -996,7 +1183,12 @@ export const db = {
             description: challenge.description || null,
             metric: challenge.metric,
             target: challenge.target,
+            target_silver: challenge.targetSilver ?? null,
+            target_gold: challenge.targetGold ?? null,
+            personal_increase: challenge.personalIncrease ?? null,
             reward_points: challenge.rewardPoints,
+            silver_points: challenge.silverPoints ?? 0,
+            gold_points: challenge.goldPoints ?? 0,
             badge: challenge.badge || null,
             start_date: challenge.startDate,
             end_date: challenge.endDate,
@@ -1008,6 +1200,12 @@ export const db = {
     async deleteChallenge(id) {
         if (!isSupabaseConfigured || !supabase || !isUuid(id)) return
         const { error } = await supabase.from('challenges').delete().eq('id', id)
+        if (error) throw error
+    },
+
+    async archiveChallenge({ id, archivedAt }) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(id)) return
+        const { error } = await supabase.from('challenges').update({ archived_at: archivedAt }).eq('id', id)
         if (error) throw error
     },
 
@@ -1029,15 +1227,51 @@ export const db = {
         if (error) throw error
     },
 
-    async completeChallenge({ challengeId, memberId, completedAt }) {
+    // tiers: the fields newly reached; the database checks each target was met and sets its own time
+    async completeChallenge({ challengeId, memberId, tiers }) {
         if (!isSupabaseConfigured || !supabase || !isUuid(challengeId) || !isUuid(memberId)) return
-        const { error } = await supabase.from('challenge_participants').update({ completed_at: completedAt })
+        const columns = { completedAt: 'completed_at', silverAt: 'silver_at', goldAt: 'gold_at' }
+        const { error } = await supabase.from('challenge_participants')
+            .update(Object.fromEntries(Object.entries(tiers).map(([field, at]) => [columns[field], at])))
             .eq('challenge_id', challengeId).eq('member_id', memberId)
         if (error) throw error
     },
 
     // Resolves true only if the row was saved; the unique (member, workout, local day) index
     // rejects a second completion of the same workout on the same day
+    async addLead(lead) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(lead.id)) return
+        const { error } = await supabase.from('leads').insert({ id: lead.id, ...toDbLead(lead) })
+        if (error) throw error
+    },
+
+    // Members can't write leads directly; the database adds the friend as a lead of their gym
+    async referFriend({ name, phone }) {
+        if (!isSupabaseConfigured || !supabase) return
+        const { error } = await supabase.rpc('refer_friend', { p_name: name, p_phone: phone })
+        if (error) throw error
+    },
+
+    async setWeeklyGoal({ memberId, weekStart, goal }) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(memberId)) return
+        const { error } = await supabase.from('weekly_goals')
+            .upsert({ member_id: memberId, week_start: weekStart, goal }, { onConflict: 'member_id,week_start' })
+        if (error) throw error
+    },
+
+    async addRenewalReminders(memberIds) {
+        const rows = memberIds.filter(isUuid).map(id => ({ member_id: id }))
+        if (!isSupabaseConfigured || !supabase || rows.length === 0) return
+        const { error } = await supabase.from('renewal_reminders').insert(rows)
+        if (error) throw error
+    },
+
+    async updateLead(lead) {
+        if (!isSupabaseConfigured || !supabase || !isUuid(lead.id)) return
+        const { error } = await supabase.from('leads').update(toDbLead(lead)).eq('id', lead.id)
+        if (error) throw error
+    },
+
     async addWorkoutLog(log) {
         if (!isSupabaseConfigured || !supabase || !isUuid(log.memberId)) return false
         const { error } = await supabase.from('workout_logs').insert({
@@ -1122,6 +1356,9 @@ export const db = {
             logo_url: settings.logoUrl || null,
             theme: settings.theme || 'dark',
             tiers: settings.tiers || DEFAULT_GYM_SETTINGS.tiers,
+            gst_registered: Boolean(settings.gstRegistered),
+            gst_rate: settings.gstRate ? Number(settings.gstRate) : null,
+            prices_include_gst: settings.pricesIncludeGst ?? true,
             updated_at: new Date().toISOString(),
         }, { onConflict: 'owner_id' })
         if (error) throw error

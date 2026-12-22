@@ -1,13 +1,14 @@
-import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount, changeAccountEmail } from '../../services/supabaseService'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
-import { formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, parseLocalDate, rankBySearch } from '../../utils/helpers'
-import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet } from 'lucide-react'
+import { ageFromDob, isMinor, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, parseLocalDate, rankBySearch, downloadCsv } from '../../utils/helpers'
+import { MEMBER_GOALS } from '../../utils/leads'
+import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet, Download, ShieldCheck } from 'lucide-react'
 import Modal from '../../components/Modal'
-import { PageHeader, Select, Avatar, DateInput, FormActions } from '../../components/ui'
+import { PageHeader, Select, Avatar, DateInput, FormActions, FormField } from '../../components/ui'
 import PageContainer from '../../layouts/PageContainer'
 import './Members.css'
 
@@ -16,7 +17,7 @@ function freshMember() {
     return {
         name: '', email: '', phone: '', age: '', dob: '', gender: '',
         goal: 'General Fitness', membershipType: 'regular', trainerId: '',
-        status: 'active', joinDate: todayISO(),
+        status: 'active', joinDate: todayISO(), originalJoinDate: '',
         expiryDate: '', amountPaid: '', planId: '', discount: '',
         streak: 0, totalWorkouts: 0, weight: '', height: '',
         points: 0, badges: [], avatar: null
@@ -24,8 +25,6 @@ function freshMember() {
 }
 
 const GENDERS = ['Male', 'Female', 'Others', 'Prefer not to Say']
-
-const GOALS = ['Muscle Gain', 'Weight Loss', 'Strength', 'General Fitness', 'Flexibility', 'Stamina', 'Toning']
 
 function addDays(dateStr, days) {
     const d = parseLocalDate(dateStr)
@@ -42,23 +41,16 @@ console.assert(pctToAmount(1999, '10') === '199.9' && pctToAmount(1000, '') === 
 
 /* ── A payment is always stamped with the moment it is recorded, independent of joinDate ── */
 const PAYMENT_METHODS = ['Cash', 'UPI', 'Card']
-function makePayment(memberId, memberName, amount, method) {
-    return { id: generateUuid(), memberId, memberName, amount, method, paidAt: new Date().toISOString() }
-}
-
-/* ── Whole years from a YYYY-MM-DD date of birth to today ── */
-function ageFromDob(dob) {
-    const [y, m, d] = dob.split('-').map(Number)
-    const now = new Date()
-    const hadBirthday = now.getMonth() + 1 > m || (now.getMonth() + 1 === m && now.getDate() >= d)
-    return String(now.getFullYear() - y - (hadBirthday ? 0 : 1))
+// discount: what was taken off this plan period, recorded once, on its first payment
+function makePayment(memberId, memberName, amount, method, discount = 0) {
+    return { id: generateUuid(), memberId, memberName, amount, method, discount, paidAt: new Date().toISOString() }
 }
 
 /* ── Convert member record to form-friendly strings ── */
 function memberToForm(member) {
     return {
         ...member,
-        age: member.dob ? ageFromDob(member.dob) : String(member.age || ''),
+        age: member.dob ? String(ageFromDob(member.dob)) : String(member.age || ''),
         weight: String(member.weight || ''),
         height: String(member.height || ''),
         amountPaid: member.amountPaid != null ? String(member.amountPaid) : '',
@@ -95,14 +87,32 @@ export default function Members() {
     const [searchParams, setSearchParams] = useSearchParams()
     const search = searchParams.get('q') || ''
     const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
-    const [filter, setFilter] = useState('all')
+    const [filter, setFilter] = useState(searchParams.get('show') === 'consent' ? 'consent' : 'all')
+    const [consentTarget, setConsentTarget] = useState(null) // member under 18 whose parent's consent is being recorded
+    const [consentForm, setConsentForm] = useState(null)
     const [deleteConfirm, setDeleteConfirm] = useState(null)
+
+    // Coming from Leads → Convert: open Add Member pre-filled, and link the lead once the member is saved
+    const location = useLocation()
+    const navigate = useNavigate()
+    const convertLead = location.state?.convertLead
+    const [convertLeadId, setConvertLeadId] = useState(convertLead?.id || null)
+    useEffect(() => {
+        // Forget the lead in the browser history, so going back or reloading doesn't reopen the form
+        if (convertLead) navigate(location.pathname, { replace: true })
+    }, [convertLead, navigate, location.pathname])
 
     // ── Modal state machine ──
     // mode: null | 'add' | 'edit' | 'renew'
-    const [mode, setMode] = useState(null)
+    const [mode, setMode] = useState(convertLead ? 'add' : null)
     const [step, setStep] = useState(1)
-    const [form, setForm] = useState(freshMember)
+    const [form, setForm] = useState(() => ({
+        ...freshMember(),
+        ...(convertLead ? {
+            name: convertLead.name, phone: convertLead.phone, email: convertLead.email || '',
+            goal: convertLead.goal || 'General Fitness', trainerId: convertLead.trialTrainerId || '',
+        } : {}),
+    }))
     const [assignTarget, setAssignTarget] = useState(null)
     const [selectedTrainerId, setSelectedTrainerId] = useState('')
     const [provisioning, setProvisioning] = useState(false)
@@ -127,9 +137,12 @@ export default function Members() {
     const showStep1 = (mode === 'add' || mode === 'edit') && step === 1
     const showStep2 = (mode === 'add' || mode === 'edit') ? step === 2 : mode === 'renew'
 
+    const parentConsentOf = m => state.parentalConsents.find(c => c.memberId === m.id)
+    const needsConsent = m => isMinor(m.dob) && !parentConsentOf(m)
+
     // Name matches first, then email, then the assigned trainer's name
     const filtered = rankBySearch(
-        state.members.filter(m => filter === 'all' || computeMemberStatus(m.expiryDate, m.status) === filter),
+        state.members.filter(m => filter === 'all' || (filter === 'consent' ? needsConsent(m) : computeMemberStatus(m.expiryDate, m.status) === filter)),
         m => [m.name, m.email, m.trainerId ? state.trainers.find(t => t.id === m.trainerId)?.name : ''],
         search,
     )
@@ -137,6 +150,7 @@ export default function Members() {
     // ── Openers ──
     const closeModal = () => {
         setMode(null)
+        setConvertLeadId(null)
         setDiscountMode('amount')
         setDiscountPct('')
     }
@@ -211,12 +225,38 @@ export default function Members() {
     const handleRecordPayment = () => {
         const amount = Number(paymentAmount)
         if (!paymentTarget || !(amount > 0)) return
+        // The current plan period began with the last renewal, or with the first payment if there was none
+        const periodStart = Math.max(0, ...state.renewals.filter(r => r.memberId === paymentTarget.id).map(r => Date.parse(r.renewedAt)))
+        const discountRecorded = state.payments.some(p => p.memberId === paymentTarget.id && p.discount > 0 && Date.parse(p.paidAt) >= periodStart)
         dispatch({
             type: 'UPDATE_MEMBER',
             payload: { id: paymentTarget.id, amountPaid: (paymentTarget.amountPaid || 0) + amount },
-            payment: makePayment(paymentTarget.id, paymentTarget.name, amount, paymentMethod),
+            payment: makePayment(paymentTarget.id, paymentTarget.name, amount, paymentMethod, discountRecorded ? 0 : Number(paymentTarget.discount) || 0),
         })
         setPaymentTarget(null)
+    }
+
+    // ── Parent's consent (members under 18) ──
+    const openConsent = (member) => {
+        setConsentTarget(member)
+        setConsentForm({ parentName: '', parentPhone: '', photosAllowed: false, signed: false })
+    }
+    const recordedConsent = consentTarget && parentConsentOf(consentTarget)
+    const parentDigits = (consentForm?.parentPhone || '').replace(/\D/g, '').length
+    const consentPhoneOk = parentDigits >= 7 && parentDigits <= 15
+    const canSaveConsent = consentForm && consentForm.parentName.trim() && consentPhoneOk && consentForm.signed
+    const handleSaveConsent = (e) => {
+        e.preventDefault()
+        if (!canSaveConsent) return
+        dispatch({
+            type: 'ADD_PARENTAL_CONSENT',
+            payload: { memberId: consentTarget.id, parentName: consentForm.parentName.trim(), parentPhone: consentForm.parentPhone.trim(), photosAllowed: consentForm.photosAllowed },
+        })
+        setConsentTarget(null)
+    }
+    const handleWithdrawConsent = () => {
+        dispatch({ type: 'DELETE_PARENTAL_CONSENT', payload: consentTarget.id })
+        setConsentTarget(null)
     }
 
     // ── Field handlers ──
@@ -228,7 +268,7 @@ export default function Members() {
                 next.status = computeMemberStatus(value, prev.status)
             }
             if (key === 'dob') {
-                next.age = value && value <= new Date().toLocaleDateString('en-CA') ? ageFromDob(value) : ''
+                next.age = value && value <= new Date().toLocaleDateString('en-CA') ? String(ageFromDob(value)) : ''
             }
             return next
         })
@@ -310,6 +350,7 @@ export default function Members() {
     const today = new Date().toLocaleDateString('en-CA') // local YYYY-MM-DD
     const ageError = isNonNegative(form.age) ? '' : 'Age cannot be negative'
     const dobError = form.dob && form.dob > today ? 'Date of birth cannot be in the future' : ''
+    const originalJoinError = form.originalJoinDate && form.originalJoinDate > today ? 'Cannot be in the future' : ''
     const isDobOk = mode !== 'add' || form.dob !== '' // required for new members; older records may lack one
     const planPrice = selectedPlan ? Number(selectedPlan.price) || 0 : null
     const discountError = discountMode === 'percent'
@@ -320,7 +361,7 @@ export default function Members() {
     const amountError = isNonNegative(form.amountPaid) ? '' : 'Amount cannot be negative'
 
     const canProceedStep1 = form.name.trim() && isEmailOk && isPhoneOk && !ageError && !dobError && isDobOk
-    const canSavePlan = form.planId && form.joinDate && !discountError && !amountError
+    const canSavePlan = form.planId && form.joinDate && !discountError && !amountError && !originalJoinError
 
     // What the owner should know after an email change (login updated? were both addresses notified?)
     const describeEmailChange = (newEmail, result) => !result.loginChanged
@@ -352,7 +393,13 @@ export default function Members() {
             dispatch({
                 type: 'ADD_MEMBER',
                 payload: { ...payload, id, createdAt: new Date().toISOString() },
-                payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid, paymentMethod) : undefined,
+                payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid, paymentMethod, payload.discount) : undefined,
+            }).then(saved => {
+                // Only once the member is stored: the lead refers to it
+                if (saved && convertLeadId) dispatch({
+                    type: 'UPDATE_LEAD',
+                    payload: { id: convertLeadId, status: 'converted', convertedMemberId: id, convertedAt: new Date().toISOString(), nextFollowUp: '' },
+                })
             })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({
@@ -370,7 +417,7 @@ export default function Members() {
             })
             return
         } else if (mode === 'edit') {
-            if (!canProceedStep1 || discountError) return
+            if (!canProceedStep1 || discountError || originalJoinError) return
             // The email is their login: change it on the server everywhere first, so login and record never disagree
             let emailResult = null
             if (emailChanged) {
@@ -403,12 +450,25 @@ export default function Members() {
             dispatch({
                 type: 'UPDATE_MEMBER',
                 payload: { ...payload, amountPaid: (existing?.amountPaid || 0) + amount },
-                payment: amount > 0 ? makePayment(payload.id, payload.name, amount, paymentMethod) : undefined,
+                payment: amount > 0 ? makePayment(payload.id, payload.name, amount, paymentMethod, payload.discount) : undefined,
                 renewal,
             })
         }
         closeModal()
     }
+
+    // Exports the members currently shown. Headers match the Data Migration import aliases, so the file can be re-imported.
+    const handleExport = () => downloadCsv(
+        `forge-members-${todayISO()}.csv`,
+        ['Name', 'Email', 'Phone', 'Age', 'Date of Birth', 'Gender', 'Weight (kg)', 'Height (cm)', 'Goal', 'Membership Type', 'Plan', 'Trainer', 'Status', 'Original Join Date', 'Join Date', 'Expiry Date', 'Amount Paid', 'Amount Pending', 'Discount', 'Total Workouts'],
+        filtered.map(m => [
+            m.name, m.email, m.phone, m.dob ? ageFromDob(m.dob) : m.age || '', m.dob, m.gender, m.weight, m.height || '', m.goal,
+            m.membershipType, resolveMemberPlan(m, state.settings)?.name, state.trainers.find(t => t.id === m.trainerId)?.name,
+            computeMemberStatus(m.expiryDate, m.status), m.originalJoinDate, m.joinDate, m.expiryDate,
+            m.amountPaid, getMemberPendingAmount(m, state.payments, state.settings), m.discount,
+            m.totalWorkouts,
+        ]),
+    )
 
     const handleDelete = (id) => {
         dispatch({ type: 'DELETE_MEMBER', payload: id })
@@ -432,7 +492,11 @@ export default function Members() {
                     />
                     <Select size="sm" style={{ width: 150 }} value={filter} onChange={e => setFilter(e.target.value)}>
                         {['all', 'active', 'expiring', 'expired'].map(f => <option key={f} value={f}>{f.charAt(0).toUpperCase() + f.slice(1)}</option>)}
+                        <option value="consent">Needs parent consent</option>
                     </Select>
+                    <button className="btn btn-secondary btn-sm" onClick={handleExport} disabled={filtered.length === 0} title="Export the members shown">
+                        <Download size={16} /> Export CSV
+                    </button>
                     <button className="btn btn-primary btn-sm" onClick={openAdd} id="add-member-btn">
                         <Plus size={16} /> Add Member
                     </button>
@@ -511,7 +575,18 @@ export default function Members() {
                                 </span>
                             </div>
 
+                            {needsConsent(member) && (
+                                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--warning)' }}>
+                                    Under 18: can’t use the app until a parent’s consent is recorded.
+                                </p>
+                            )}
+
                             <div className="member-actions">
+                                {isMinor(member.dob) && (
+                                    <button className="btn btn-ghost btn-sm" onClick={() => openConsent(member)}>
+                                        <ShieldCheck size={14} /> Parent Consent
+                                    </button>
+                                )}
                                 {(effectiveStatus === 'expiring' || effectiveStatus === 'expired') && (
                                     <button className="btn btn-ghost btn-sm" onClick={() => openRenew(member)} title="Renew">
                                         <RefreshCw size={14} /> Renew
@@ -613,7 +688,7 @@ export default function Members() {
                             <div className="ui-form-field">
                                 <label className="ui-form-label">Goal</label>
                                 <Select value={form.goal} onChange={e => handleField('goal', e.target.value)}>
-                                    {GOALS.map(g => <option key={g} value={g}>{g}</option>)}
+                                    {MEMBER_GOALS.map(g => <option key={g} value={g}>{g}</option>)}
                                 </Select>
                             </div>
                             <div className="ui-form-field">
@@ -660,6 +735,11 @@ export default function Members() {
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Joining Date *</label>
                                     <DateInput value={form.joinDate} onChange={e => handleJoinDateChange(e.target.value)} />
+                                </div>
+                                <div className="ui-form-field">
+                                    <label className="ui-form-label">Member Since (if before Forge)</label>
+                                    <DateInput max={today} value={form.originalJoinDate} onChange={e => handleField('originalJoinDate', e.target.value)} />
+                                    {originalJoinError && <span className="ui-form-error">{originalJoinError}</span>}
                                 </div>
                                 <div className="ui-form-field">
                                     <label className="ui-form-label">Expiry Date</label>
@@ -775,7 +855,7 @@ export default function Members() {
                             </button>
                         )}
                         {mode === 'edit' && (
-                            <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!canProceedStep1 || !!discountError || emailSaving}>
+                            <button className="btn btn-primary btn-sm" onClick={handleSave} disabled={!canProceedStep1 || !!discountError || !!originalJoinError || emailSaving}>
                                 {emailSaving ? 'Changing email...' : config.saveLabel}
                             </button>
                         )}
@@ -853,6 +933,52 @@ export default function Members() {
                         </button>
                     </div>
                 </div>
+            </Modal>
+
+            {/* Parent's Consent Modal */}
+            <Modal
+                isOpen={!!consentTarget}
+                onClose={() => setConsentTarget(null)}
+                title={consentTarget ? `Parent Consent — ${consentTarget.name}` : 'Parent Consent'}
+            >
+                {consentTarget && (recordedConsent ? (
+                    <div className="ui-form">
+                        <div className="plan-summary">
+                            <div className="plan-summary-row"><span>Parent or guardian</span><strong>{recordedConsent.parentName}</strong></div>
+                            <div className="plan-summary-row"><span>Phone</span><strong>{recordedConsent.parentPhone}</strong></div>
+                            <div className="plan-summary-row"><span>Progress photos</span><strong>{recordedConsent.photosAllowed ? 'Allowed' : 'Not allowed'}</strong></div>
+                            <div className="plan-summary-row"><span>Recorded on</span><strong>{formatDate(toISODate(new Date(recordedConsent.confirmedAt)))}</strong></div>
+                        </div>
+                        <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                            To change these details, withdraw the consent and record it again. While it is withdrawn, {consentTarget.name} can’t use the app.
+                        </p>
+                        <FormActions>
+                            <button type="button" className="btn btn-danger btn-sm" onClick={handleWithdrawConsent}>Withdraw Consent</button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConsentTarget(null)}>Close</button>
+                        </FormActions>
+                    </div>
+                ) : (
+                    <form className="ui-form" onSubmit={handleSaveConsent}>
+                        <FormField label="Parent or guardian’s name" htmlFor="consent-name" required>
+                            <input id="consent-name" className="input" maxLength={100} value={consentForm.parentName} onChange={e => setConsentForm({ ...consentForm, parentName: e.target.value })} />
+                        </FormField>
+                        <FormField label="Their phone" htmlFor="consent-phone" required error={consentForm.parentPhone && !consentPhoneOk ? 'Enter a valid phone number' : ''}>
+                            <input id="consent-phone" className="input" type="tel" value={consentForm.parentPhone} onChange={e => setConsentForm({ ...consentForm, parentPhone: e.target.value })} />
+                        </FormField>
+                        <label style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
+                            <input type="checkbox" checked={consentForm.photosAllowed} onChange={e => setConsentForm({ ...consentForm, photosAllowed: e.target.checked })} />
+                            They also agreed to progress photos (optional)
+                        </label>
+                        <label style={{ display: 'flex', gap: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
+                            <input type="checkbox" checked={consentForm.signed} onChange={e => setConsentForm({ ...consentForm, signed: e.target.checked })} />
+                            I have their signed consent form
+                        </label>
+                        <FormActions>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setConsentTarget(null)}>Cancel</button>
+                            <button type="submit" className="btn btn-primary btn-sm" disabled={!canSaveConsent}>Save Consent</button>
+                        </FormActions>
+                    </form>
+                ))}
             </Modal>
 
             {/* Record Payment Modal */}

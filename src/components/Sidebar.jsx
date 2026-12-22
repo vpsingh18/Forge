@@ -8,7 +8,7 @@ import {
     LayoutDashboard, Users, Dumbbell, UtensilsCrossed,
     TrendingUp, Bell, Trophy,
     MessageSquare, CalendarCheck, Flame,
-    ChartBar, Camera, Activity, CalendarDays, Key, Database, LayoutGrid
+    ChartBar, Camera, Activity, CalendarDays, Key, Database, LayoutGrid, UserPlus, FileText
 } from 'lucide-react'
 import './Sidebar.css'
 
@@ -30,8 +30,10 @@ function buildMenuItems(role, hasUnreadReply) {
             { path: '/owner/revenue', icon: TrendingUp, label: 'Revenue', primary: true },
             { path: '/owner/renewals', icon: Key, label: 'Renewals' },
             { path: '/owner/analytics', icon: ChartBar, label: 'Analytics' },
+            { path: '/owner/reports', icon: FileText, label: 'Reports' },
             { path: '/owner/attendance', icon: CalendarCheck, label: 'Attendance' },
             { section: 'Management' },
+            { path: '/owner/leads', icon: UserPlus, label: 'Leads' },
             { path: '/owner/members', icon: Users, label: 'Members', primary: true },
             { path: '/owner/trainers', icon: Dumbbell, label: 'Trainers' },
             { path: '/owner/schedule', icon: CalendarDays, label: 'Schedule', primary: true },
@@ -42,6 +44,7 @@ function buildMenuItems(role, hasUnreadReply) {
         trainer: [
             { path: '/trainer', icon: LayoutDashboard, label: 'Dashboard', short: 'Home', primary: true },
             { path: '/trainer/members', icon: Users, label: 'My Members', short: 'Members', primary: true },
+            { path: '/trainer/leads', icon: UserPlus, label: 'Leads' },
             { path: '/trainer/workout-builder', icon: Dumbbell, label: 'Workout Plans', short: 'Plans', primary: true },
             { path: '/trainer/diet-builder', icon: UtensilsCrossed, label: 'Diet Charts' },
             { path: '/trainer/progress', icon: TrendingUp, label: 'Progress' },

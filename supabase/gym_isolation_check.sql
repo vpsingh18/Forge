@@ -20,14 +20,16 @@ declare
     ist timestamp := now() at time zone 'Asia/Kolkata';
     r text[] := '{}';
     n int; ok boolean; b boolean; v uuid;
+    lA uuid; lB uuid; wA uuid; cA uuid; cP uuid;
+    wk date := date_trunc('week', ist)::date;   -- this week's Monday
 begin
     -- ---------------------------------------------------------------- fixtures (as postgres)
     insert into auth.users (id, email, raw_user_meta_data, raw_app_meta_data) values
-        (uA, 'iso-owner-a@forge.test', '{"role":"owner","name":"Owner A","gym_name":"Iso Gym A"}', '{}'),
-        (uB, 'iso-owner-b@forge.test', '{"role":"owner","name":"Owner B","gym_name":"Iso Gym B"}', '{}');
-    select gym_id into gA from public.profiles where id = uA;
-    select gym_id into gB from public.profiles where id = uB;
-    r := r || ((case when gA is not null and gB is not null and gA <> gB then 'PASS' else 'FAIL' end) || ' owner sign-up creates a separate gym each');
+        (uA, 'iso-owner-a@forge.test', '{"name":"Owner A"}', '{}'),
+        (uB, 'iso-owner-b@forge.test', '{"name":"Owner B"}', '{}');
+    gA := public.create_gym_for_owner(uA, 'Iso Gym A', false);
+    gB := public.create_gym_for_owner(uB, 'Iso Gym B', false);
+    r := r || ((case when gA is not null and gB is not null and gA <> gB then 'PASS' else 'FAIL' end) || ' each new owner gets a separate gym');
 
     insert into public.trainers (name, email, gym_id) values ('Trainer A', 'iso-trainer-a@forge.test', gA) returning id into tA;
     insert into public.members (name, email, gym_id) values ('Member A', 'iso-member-a@forge.test', gA) returning id into mA;
@@ -199,6 +201,184 @@ begin
     reset role;
     r := r || ((case when (select deleted_at from public.profiles where id = uMemA) is null then 'PASS' else 'FAIL' end) || ' anonymous caller cannot revoke accounts');
 
+    -- ---------------------------------------------------------------- leads, consents, leaderboard
+    insert into public.members (name, email, gym_id) select 'Rank ' || i, 'iso-rank-' || i || '@forge.test', gA from generate_series(1, 12) i;
+    perform set_config('request.jwt.claims', json_build_object('sub', uB, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    insert into public.leads (name, phone) values ('Lead B', '+91 98111 22334') returning id into lB;
+    insert into public.consents (document, version) values ('terms', 'iso');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uTA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    insert into public.leads (name, phone) values ('Lead A', '+91 98111 22334') returning id into lA;
+    r := r || ((case when (select gym_id from public.leads where id = lA) = gA then 'PASS' else 'FAIL' end) || ' trainer adds a lead in own gym; same phone allowed in two gyms');
+    ok := false;
+    begin insert into public.leads (name, phone) values ('Dup', '098111-22334'); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' same phone refused twice in one gym, whatever the format');
+    ok := false;
+    begin insert into public.leads (name, phone, gym_id) values ('X', '9000000001', gB); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer A cannot insert a gym B lead');
+    update public.leads set notes = 'x' where id = lB;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' trainer A cannot update a gym B lead');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.leads) = 1 and exists (select 1 from public.leads where id = lA) then 'PASS' else 'FAIL' end) || ' owner A sees the trainer''s lead, none of gym B');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.leads) = 0 then 'PASS' else 'FAIL' end) || ' member sees no leads');
+    ok := false;
+    begin insert into public.leads (name, phone) values ('M', '9000000002'); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot add a lead');
+    insert into public.consents (document, version) values ('health_data', 'iso');
+    r := r || ((case when (select count(*) from public.consents) = 1 then 'PASS' else 'FAIL' end) || ' member records and sees only own consent');
+    ok := false;
+    begin insert into public.consents (document, version, profile_id) values ('terms', 'iso', uA); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' consent cannot be recorded for someone else');
+    ok := false;
+    begin insert into public.consents (document, version, accepted_at) values ('terms', 'iso', now() - interval '1 year'); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' consent cannot be backdated');
+    ok := false;
+    begin update public.consents set version = 'x'; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' consent cannot be edited');
+    ok := false;
+    begin delete from public.consents; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' consent cannot be deleted');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.consents) = 1 and exists (select 1 from public.consents where profile_id = uMemA) then 'PASS' else 'FAIL' end) || ' owner A sees own gym consents, none of gym B');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    -- ---------------------------------------------------------------- points, boards, goals, challenges, referrals
+    -- Shared B: a gap, then last week Mon-Wed with a workout-heavy Monday
+    insert into public.client_attendance (member_id, member_name, date, time, gym_id)
+        select mShB, 'Shared B', d, '07:00', gB from unnest(array[wk - 17, wk - 7, wk - 6, wk - 5]) d;
+    insert into public.workout_logs (member_id, log_date, gym_id) select mShB, wk - 7, gB from generate_series(1, 4);
+    r := r || ((case when (select sum(points) from public.points_ledger(gB, wk - 7, mShB)) = 290 then 'PASS' else 'FAIL' end) || ' points: 100 (capped day) + 20 + 20 + 100 weekly goal + 50 comeback');
+    r := r || ((case when (select count(*) from public.points_ledger(gB, wk - 7, mShB) where kind = 'goal' and day = wk - 5) = 1 then 'PASS' else 'FAIL' end) || ' weekly goal is earned on the day it is reached');
+    insert into public.weekly_goals (member_id, week_start, goal, gym_id) values (mShB, wk - 7, 4, gB);
+    r := r || ((case when (select sum(points) from public.points_ledger(gB, wk - 7, mShB)) = 190 then 'PASS' else 'FAIL' end) || ' a weekly goal of 4 is not met by 3 days');
+    -- Rank i has i joined referrals = 300 x i points
+    insert into public.leads (name, phone, source, referred_by, status, converted_at, gym_id)
+        select 'Ref', '90000' || lpad((i * 100 + k)::text, 5, '0'), 'referral', m.id, 'converted', now(), gA
+        from generate_series(1, 12) i join public.members m on m.email = 'iso-rank-' || i || '@forge.test' cross join lateral generate_series(1, i) k;
+    update public.members set hide_from_leaderboard = true where email = 'iso-rank-12@forge.test';
+    insert into public.workouts (member_id, name, exercises, gym_id) values (mA, 'W', '[]', gA) returning id into wA;
+    insert into public.challenges (title, metric, target, reward_points, target_silver, silver_points, start_date, end_date, gym_id)
+        values ('Tiers', 'workouts', 1, 70, 5, 80, ist::date - 3, ist::date + 3, gA) returning id into cA;
+    insert into public.challenges (title, metric, target, reward_points, personal_increase, start_date, end_date, gym_id)
+        values ('Personal', 'checkins', 2, 10, 20, ist::date, ist::date + 27, gA) returning id into cP;
+    insert into public.client_attendance (member_id, member_name, date, time, gym_id)
+        select mA, 'Member A', wk - i, '07:00', gA from generate_series(1, 10) i;
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    select month_points into n from public.get_my_points();
+    ok := false;
+    begin insert into public.workout_logs (member_id, workout_id, log_date) values (mA, wA, ist::date - 5); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot backdate a workout');
+    ok := false;
+    begin insert into public.workout_logs (member_id, workout_id, log_date, kcal) values (mA, wA, ist::date, 999999); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot log an absurd kcal');
+    ok := false;
+    begin insert into public.workout_logs (member_id, log_date) values (mA, ist::date); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot log a workout that is not theirs');
+    ok := false;
+    begin insert into public.client_attendance (member_id, member_name, date, time) values (mA, 'Member A', ist::date, '07:00'); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot check themselves in');
+    r := r || ((case when (select count(*) from public.client_attendance) = 10 then 'PASS' else 'FAIL' end) || ' member still sees own check-ins (control)');
+    update public.members set points = 99999, streak = 99, goal = 'Strength' where id = mA;
+    r := r || ((case when (select points = 0 and streak = 0 and goal = 'Strength' from public.members where id = mA) then 'PASS' else 'FAIL' end) || ' member cannot set own points; the rest of the edit is saved');
+    insert into public.challenge_participants (challenge_id, member_id) values (cA, mA);
+    ok := false;
+    begin update public.challenge_participants set completed_at = now() where challenge_id = cA; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' unfinished challenge cannot be claimed');
+    ok := false;
+    begin insert into public.challenge_participants (challenge_id, member_id, completed_at) values (cP, mA, now()); if (select completed_at from public.challenge_participants where challenge_id = cP) is null then raise exception 'x'; end if; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' joining as already completed is not possible');
+    insert into public.workout_logs (member_id, workout_id, log_date) values (mA, wA, ist::date);
+    update public.challenge_participants set completed_at = now() - interval '40 days' where challenge_id = cA;
+    r := r || ((case when (select completed_at > now() - interval '1 hour' from public.challenge_participants where challenge_id = cA) then 'PASS' else 'FAIL' end) || ' finished challenge can be claimed, at the server''s time');
+    ok := false;
+    begin update public.challenge_participants set silver_at = now() where challenge_id = cA; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' silver cannot be claimed on bronze progress');
+    ok := false;
+    begin update public.challenge_participants set completed_at = null where challenge_id = cA; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' a claim cannot be undone and repeated');
+    insert into public.challenge_participants (challenge_id, member_id, target) values (cP, mA, 1);
+    r := r || ((case when (select target from public.challenge_participants where challenge_id = cP) = 12 then 'PASS' else 'FAIL' end) || ' personal target is 120% of the last 4 weeks, set by the database');
+    r := r || ((case when (select month_points from public.get_my_points()) = n + 100 then 'PASS' else 'FAIL' end) || ' workout (30) and bronze (70) reach own month points');
+    r := r || ((case when (select count(*) from public.get_my_points()) = 1 then 'PASS' else 'FAIL' end) || ' member sees only own totals');
+    insert into public.weekly_goals (member_id, week_start, goal) values (mA, wk + 7, 2);
+    ok := false;
+    begin insert into public.weekly_goals (member_id, week_start, goal) values (mA, wk, 2); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' weekly goal cannot change for the current week');
+    r := r || ((case when (select count(*) from public.weekly_goals) = 1 then 'PASS' else 'FAIL' end) || ' member sees own weekly goal, none of gym B');
+    perform public.refer_friend('Friend', '98765 43210');
+    perform public.refer_friend('Known', '+91 98111 22334');
+    ok := false;
+    begin perform public.refer_friend('Bad', '12'); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' referral with a bad phone number refused');
+    r := r || ((case when (select count(*) from public.leads) = 0 then 'PASS' else 'FAIL' end) || ' member still cannot read leads after referring');
+    ok := false;
+    begin perform public.points_ledger(gA, ist::date); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot read the points ledger');
+    ok := false;
+    begin insert into public.renewal_reminders (member_id) values (mA); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot add a renewal reminder');
+    ok := false;
+    begin update public.gyms set founding = true, member_limit = 9999; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot change gym plan settings');
+    -- 15 members: top 8 listed, plus own row
+    r := r || ((case when (select count(*) from public.get_leaderboards() where board = 'points') between 8 and 9 and (select max(score) from public.get_leaderboards() where board = 'points') = 3600 then 'PASS' else 'FAIL' end) || ' points board lists the top half and own row');
+    r := r || ((case when (select member_id is null and name = 'Hidden member' from public.get_leaderboards() where board = 'points' and rank = 1) then 'PASS' else 'FAIL' end) || ' hidden member is listed without a name');
+    r := r || ((case when (select count(*) from public.get_leaderboards() where is_me) = 3 and (select rank from public.get_leaderboards() where board = 'consistent' and is_me) is not distinct from (select rank from public.get_leaderboards() where board = 'consistent' and is_me and score > 0) then 'PASS' else 'FAIL' end) || ' own row on every board that applies; no rank without a score');
+    r := r || ((case when (select count(*) from public.get_leaderboards() where rank is null and not is_me) = 0 then 'PASS' else 'FAIL' end) || ' only the caller can appear without a rank');
+    r := r || ((case when (select count(*) from public.get_leaderboard()) between 8 and 9 then 'PASS' else 'FAIL' end) || ' leaderboard for older app versions still works');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uTA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    insert into public.weekly_goals (member_id, week_start, goal) values (mA, wk + 7, 4) on conflict (member_id, week_start) do update set goal = 4;
+    r := r || ((case when (select goal from public.weekly_goals where member_id = mA) = 4 then 'PASS' else 'FAIL' end) || ' trainer can adjust a client''s weekly goal');
+    ok := false;
+    begin insert into public.weekly_goals (member_id, week_start, goal) values (mB, wk + 7, 4); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot set a goal for a gym B member');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when exists (select 1 from public.leads where phone_key = '9876543210' and referred_by = mA and gym_id = gA) and not exists (select 1 from public.leads where name = 'Known') then 'PASS' else 'FAIL' end) || ' referral arrives as a lead; a known number is skipped');
+    insert into public.renewal_reminders (member_id) values (mA);
+    ok := false;
+    begin update public.gyms set member_limit = 9999; if not found then raise exception 'x'; end if; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' owner cannot raise the member limit');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uB, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.renewal_reminders) = 0 and (select count(*) from public.weekly_goals where gym_id = gA) = 0 then 'PASS' else 'FAIL' end) || ' owner B sees no gym A reminders or goals');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    update public.gyms set founding = true where id = gB;
+    r := r || ((case when (select trial_ends_at = created_at + interval '30 days' from public.gyms where id = gB) then 'PASS' else 'FAIL' end) || ' founding gym gets a 30-day trial');
+
     -- ---------------------------------------------------------------- read-only (inactive) gym A
     update public.gyms set subscription_status = 'inactive' where id = gA;
 
@@ -214,6 +394,9 @@ begin
     delete from public.payments where gym_id = gA;
     get diagnostics n = row_count;
     r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' inactive gym: delete refused');
+    ok := false;
+    begin insert into public.leads (name, phone) values ('Late', '9000000003'); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' inactive gym: lead insert refused');
     reset role;
     perform set_config('request.jwt.claims', '', true);
 
@@ -226,9 +409,14 @@ begin
 
     perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
     perform set_config('role', 'authenticated', true);
+    ok := false;
+    begin perform public.refer_friend('Late', '9000000004'); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' inactive gym: referral refused');
     update public.profiles set name = 'blocked' where id = uMemA;
     get diagnostics n = row_count;
     r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' inactive gym: profile edit refused');
+    insert into public.consents (document, version) values ('health_data', 'iso-2');
+    r := r || 'PASS inactive gym: member can still give consent'::text;
     reset role;
     perform set_config('request.jwt.claims', '', true);
 

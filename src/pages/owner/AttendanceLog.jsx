@@ -4,7 +4,8 @@ import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, DataTable, Select, FormActions } from '../../components/ui'
 import Modal from '../../components/Modal'
 import MiniCalendar from '../../components/MiniCalendar'
-import { formatDate, todayISO, timeToMinutes } from '../../utils/helpers'
+import { downloadCsv, formatDate, todayISO, timeToMinutes } from '../../utils/helpers'
+import { Download } from 'lucide-react'
 
 const toISO = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
@@ -69,6 +70,12 @@ export default function AttendanceLog() {
         { key: 'markedBy', label: 'Marked By', render: r => state.trainers.find(t => t.id === r.markedBy)?.name || 'Gym Staff' },
     ]
 
+    const exportCsv = () => {
+        const cols = isTrainers ? trainerColumns : columns
+        const cell = (c, r) => (c.key === 'date' ? r.date : c.render ? c.render(r) : r[c.key])
+        downloadCsv(`forge-${isTrainers ? 'trainer' : 'member'}-attendance-${fromDate}-to-${toDate}.csv`, cols.map(c => c.label), rows.map(r => cols.map(c => cell(c, r))))
+    }
+
     return (
         <PageContainer>
             <PageHeader
@@ -110,6 +117,7 @@ export default function AttendanceLog() {
                             <option>1 Month</option>
                             <option>Custom</option>
                         </Select>
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={rows.length === 0} onClick={exportCsv}><Download size={14} /> Export CSV</button>
                     </>
                 }
             >
