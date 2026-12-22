@@ -62,6 +62,12 @@ begin
     perform set_config('request.jwt.claims', json_build_object('sub', uT, 'role', 'authenticated')::text, true); perform set_config('role', 'authenticated', true);
     ok := false; begin insert into public.progress_photos (member_id, photo_url) values (mA, 'x'); exception when others then ok := true; end;
     r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' photo refused until the member allows it');
+    ok := false; begin update public.members set dob = '1990-01-01' where id = mK; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot change a birth date');
+    ok := false; begin update public.members set dob = '1990-01-01' where id = mA; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot fill in a missing birth date');
+    update public.members set goal = 'Strength' where id = mK; get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can still edit a client (control)');
     insert into public.leads (name, phone) values ('Lead', '9811100001') returning id into l1;
     update public.leads set status = 'ready' where id = l1;
     r := r || ((case when (select count(*) from public.notifications) = 0 then 'PASS' else 'FAIL' end) || ' trainer does not see owner alerts');
@@ -109,6 +115,10 @@ begin
     perform set_config('request.jwt.claims', json_build_object('sub', uT, 'role', 'authenticated')::text, true); perform set_config('role', 'authenticated', true);
     insert into public.progress_photos (member_id, photo_url) values (mA, 'x'), (mK, 'x');
     r := r || 'PASS photos upload once allowed'::text;
+    ok := false; begin update public.progress_photos set photo_url = 'z' where member_id = mA; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' a saved photo cannot be edited');
+    delete from public.progress_photos where member_id = mA; get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' a saved photo can be deleted (control)');
     reset role; perform set_config('request.jwt.claims', '', true);
     delete from public.parental_consents where member_id = mK;
     perform set_config('request.jwt.claims', json_build_object('sub', uT, 'role', 'authenticated')::text, true); perform set_config('role', 'authenticated', true);

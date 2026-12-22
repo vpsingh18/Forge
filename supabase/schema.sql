@@ -1286,6 +1286,37 @@ drop trigger if exists notify_owner_of_lead on public.leads;
 create trigger notify_owner_of_lead after insert or update on public.leads
     for each row execute function public.notify_owner_of_lead();
 
+-- A converted referral earns the referrer points, so only the owner converts a lead or undoes it, at the server's time
+create or replace function public.protect_lead_conversion()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+    v_was boolean := tg_op = 'UPDATE' and old.status = 'converted';
+begin
+    if auth.uid() is null then
+        return new;
+    end if;
+    if public.current_user_role() is distinct from 'owner'
+        and ((new.status = 'converted') is distinct from v_was
+            or new.converted_member_id is distinct from case when tg_op = 'UPDATE' then old.converted_member_id end) then
+        raise exception 'Only the gym owner can convert a lead' using errcode = '42501';
+    end if;
+    -- Clearing is allowed to the owner: deleting the referring member does it
+    if v_was and new.status = 'converted' and new.referred_by is distinct from old.referred_by
+        and (new.referred_by is not null or public.current_user_role() is distinct from 'owner') then
+        raise exception 'The referrer cannot change after a lead is converted' using errcode = '42501';
+    end if;
+    new.converted_at := case when new.status <> 'converted' then null when v_was then old.converted_at else now() end;
+    return new;
+end;
+$$;
+revoke execute on function public.protect_lead_conversion() from public, anon, authenticated;
+drop trigger if exists protect_lead_conversion on public.leads;
+create trigger protect_lead_conversion before insert or update on public.leads
+    for each row execute function public.protect_lead_conversion();
+
 -- Forge's own admin: profiles.role = 'admin', no gym, so no gym's rows are visible. It works only through these two
 -- functions and the create-gym-account Edge Function. Set the role in the SQL editor; sign-up can never get it.
 create or replace function public.admin_list_gyms()
@@ -1604,9 +1635,9 @@ begin
     new.points := old.points;
     new.streak := old.streak;
 
-    -- A member may fill in a missing date of birth but not change it: it decides whether a parent must consent
-    if new.dob is distinct from old.dob and old.dob is not null and public.current_user_role() = 'member' then
-        raise exception 'Only your gym can change your date of birth' using errcode = '42501';
+    -- A member may fill in their own missing date of birth. Only the owner can change it: it decides whether a parent must consent
+    if new.dob is distinct from old.dob and (old.dob is not null or old.profile_id is distinct from auth.uid()) then
+        raise exception 'Only the gym owner can change a date of birth' using errcode = '42501';
     end if;
 
     if new.original_join_date is distinct from old.original_join_date or new.imported is distinct from old.imported then
@@ -1720,13 +1751,42 @@ drop policy if exists "authenticated_read_programs" on public.programs;
 create policy "authenticated_read_programs" on public.programs
     for select using (auth.role() = 'authenticated');
 
--- Workouts: trainers manage client workouts; members read/update their own workouts
+-- Workouts: trainers manage client workouts; members read their own and tick off exercises (logging them earns points)
 drop policy if exists "trainer_assigned_workouts" on public.workouts;
 create policy "trainer_assigned_workouts" on public.workouts
-    for all using (
-        public.current_user_role() = 'trainer'
-        or member_id in (select id from public.members where profile_id = auth.uid())
-    );
+    for all using ((select public.current_user_role()) = 'trainer');
+
+drop policy if exists "member_read_own_workouts" on public.workouts;
+create policy "member_read_own_workouts" on public.workouts
+    for select using (member_id in (select id from public.members where profile_id = (select auth.uid())));
+
+drop policy if exists "member_tick_own_workouts" on public.workouts;
+create policy "member_tick_own_workouts" on public.workouts
+    for update using (member_id in (select id from public.members where profile_id = (select auth.uid())));
+
+-- RLS cannot restrict columns: anyone but the owner and trainers may only change the exercises' completed marks
+create or replace function public.protect_workout_content()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+    if auth.uid() is null or public.current_user_role() in ('owner', 'trainer') then
+        return new;
+    end if;
+    if to_jsonb(new) - 'exercises' is distinct from to_jsonb(old) - 'exercises'
+        or (select jsonb_agg(t.e - 'completed' - 'completedAt' order by t.n) from jsonb_array_elements(new.exercises) with ordinality t(e, n))
+            is distinct from
+           (select jsonb_agg(t.e - 'completed' - 'completedAt' order by t.n) from jsonb_array_elements(old.exercises) with ordinality t(e, n)) then
+        raise exception 'Only your trainer can change a workout' using errcode = '42501';
+    end if;
+    return new;
+end;
+$$;
+revoke execute on function public.protect_workout_content() from public, anon, authenticated;
+drop trigger if exists protect_workout_content on public.workouts;
+create trigger protect_workout_content before update on public.workouts
+    for each row execute function public.protect_workout_content();
 
 -- Diets: trainers manage PT client diets; members read their own
 drop policy if exists "trainer_assigned_diets" on public.diets;
@@ -1851,6 +1911,8 @@ create policy "trainer_member_progress_photos" on public.progress_photos
 drop policy if exists "photos_need_permission" on public.progress_photos;
 create policy "photos_need_permission" on public.progress_photos as restrictive
     for insert with check (public.photos_permitted(member_id));
+-- Permission is checked on upload, so a saved photo is never edited, only deleted
+revoke update on public.progress_photos from anon, authenticated;
 
 -- Parent consent: the owner records or withdraws it for a member of their gym; the member reads their own
 drop policy if exists "owner_all_parental_consents" on public.parental_consents;
@@ -1993,6 +2055,10 @@ create policy "owner_all_renewal_reminders" on public.renewal_reminders
 drop policy if exists "staff_all_leads" on public.leads;
 create policy "staff_all_leads" on public.leads
     for all using ((select public.current_user_role()) in ('owner', 'trainer'));
+
+drop policy if exists "only_owner_deletes_leads" on public.leads;
+create policy "only_owner_deletes_leads" on public.leads as restrictive
+    for delete using ((select public.current_user_role()) = 'owner');
 
 -- Consents: each person adds and reads their own; an owner reads those of their gym. No update or delete.
 drop policy if exists "consents_insert_own" on public.consents;
