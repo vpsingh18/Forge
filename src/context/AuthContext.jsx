@@ -6,6 +6,9 @@ import { getLocalMemberAccounts, saveLocalMemberAccount, isAccountDeletedLocally
 
 const AuthContext = createContext(null)
 
+// Read at load, because Supabase signs the user in from an emailed reset link and then clears the hash
+let recoveryPending = isSupabaseConfigured && window.location.hash.includes('type=recovery')
+
 const DEMO_USERS = {
     owner: {
         id: 'owner-1',
@@ -79,7 +82,7 @@ async function fetchProfileUser(authUser) {
         gymName: profile?.gym_name || meta.gym_name || 'Forge Fitness Hub',
         avatar: profile?.avatar_url || null,
         phone: meta.phone || '',
-        mustResetPassword: Boolean(meta.must_reset_password),
+        mustResetPassword: recoveryPending || Boolean(meta.must_reset_password),
         deletedAt: profile?.deleted_at || null,
         roleRecordCreated: profile?.role_record_created,
         gymReadOnly,
@@ -157,6 +160,7 @@ export function AuthProvider({ children }) {
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
             if (!mounted) return
+            if (event === 'USER_UPDATED' || event === 'SIGNED_OUT') recoveryPending = false
             if (session?.user) {
                 const { user: activeUser } = await resolveActiveSessionUser(session.user, {
                     allowLink: event === 'USER_UPDATED',

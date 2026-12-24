@@ -54,7 +54,7 @@ export default function ResetPassword() {
                     <div className="login-brand-logo" style={{ marginBottom: 12 }}>FORGE<span>.</span></div>
                     <h1 className="login-form-heading">SET NEW PASSWORD</h1>
                     <p className="login-form-sub">
-                        Signed in as <strong>{user.email}</strong>. You must reset your temporary password before accessing your dashboard.
+                        Signed in as <strong>{user.email}</strong>. Set a new password to continue to your dashboard.
                     </p>
 
                     {error && (
