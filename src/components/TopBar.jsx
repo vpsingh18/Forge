@@ -4,7 +4,7 @@ import {
     LayoutDashboard, TrendingUp, Key, ChartBar, Dumbbell,
     CalendarDays, Database, Settings, UtensilsCrossed,
     Camera, MessageSquare, Activity, CalendarCheck, Trophy,
-    UserCircle, ArrowRight, FileText
+    UserCircle, ArrowRight, FileText, Building2, CreditCard
 } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
@@ -14,6 +14,12 @@ import { weeklyProgress } from '../utils/goals'
 import './TopBar.css'
 
 const ROLE_PAGES = {
+    admin: [
+        { label: 'Dashboard', keywords: 'home overview kpi revenue mrr', path: '/admin', icon: LayoutDashboard },
+        { label: 'Gyms', keywords: 'add gym owners member limit founding', path: '/admin/gyms', icon: Building2 },
+        { label: 'Billing', keywords: 'payments trials read-only subscriptions', path: '/admin/billing', icon: CreditCard },
+        { label: 'Settings', keywords: 'theme password account', path: '/admin/settings', icon: Settings },
+    ],
     owner: [
         { label: 'Dashboard Overview', keywords: 'home business overview kpi', path: '/owner', icon: LayoutDashboard },
         { label: 'Revenue & Invoices', keywords: 'payments csv export receipts money', path: '/owner/revenue', icon: TrendingUp },
@@ -453,7 +459,9 @@ export default function TopBar() {
             ? 'Search members, trainers, reports... (Ctrl+K)'
             : role === 'trainer'
                 ? 'Search members, programs, pages... (Ctrl+K)'
-                : 'Search workouts, diet, pages... (Ctrl+K)'
+                : role === 'admin'
+                    ? 'Search pages... (Ctrl+K)'
+                    : 'Search workouts, diet, pages... (Ctrl+K)'
 
     const renderSearchDropdown = () => (
         <div className="topbar-search-dropdown" role="listbox">
@@ -568,6 +576,8 @@ export default function TopBar() {
                         <><Star size={14} className="stat-icon" /> Rated {trainerData?.rating || '—'}</>
                     ) : role === 'member' ? (
                         <><Flame size={14} className="stat-icon" /> {weeklyProgress(memberData?.id, state).streak}-week streak</>
+                    ) : role === 'admin' ? (
+                        <><Star size={14} className="stat-icon" /> Forge Admin</>
                     ) : (
                         <><Users size={14} className="stat-icon" /> {memberCount} Members</>
                     )}
@@ -591,8 +601,8 @@ export default function TopBar() {
                     {mobileSearchOpen ? <X size={18} /> : <Search size={18} />}
                 </button>
 
-                {/* Notifications Bell */}
-                <div ref={notifRef} style={{ position: 'relative' }}>
+                {/* Notifications Bell (gym notifications only, so the admin has none) */}
+                <div ref={notifRef} hidden={role === 'admin'} style={{ position: 'relative' }}>
                     <button
                         className="topbar-icon-btn"
                         aria-label="Notifications"
@@ -695,9 +705,11 @@ export default function TopBar() {
                                 <span className="topbar-dropdown-email">{user?.email || 'user@example.com'}</span>
                             </div>
                             <div className="topbar-dropdown-divider" />
-                            <button type="button" className="topbar-dropdown-item" onClick={handleProfileActions}>
-                                <User size={16} /> Profile Actions
-                            </button>
+                            {role !== 'admin' && (
+                                <button type="button" className="topbar-dropdown-item" onClick={handleProfileActions}>
+                                    <User size={16} /> Profile Actions
+                                </button>
+                            )}
                             <button
                                 type="button"
                                 className="topbar-dropdown-item"

@@ -6,7 +6,9 @@ import Onboarding from './pages/Onboarding'
 import ResetPassword from './pages/ResetPassword'
 import ConsentGate from './pages/ConsentGate'
 import AgeGate from './pages/AgeGate'
-import Admin from './pages/Admin'
+import AdminDashboard from './pages/admin/AdminDashboard'
+import AdminGyms from './pages/admin/Gyms'
+import AdminBilling from './pages/admin/Billing'
 import Legal from './pages/Legal'
 import DashboardLayout from './layouts/DashboardLayout'
 
@@ -82,12 +84,12 @@ function ProtectedRoute({ children, allowedRole }) {
   return <DashboardLayout>{children}</DashboardLayout>
 }
 
-// Forge's own admin has no gym, so the page needs no gym data or dashboard layout
-function AdminRoute() {
+// Forge's own admin has no gym, so ProtectedRoute's wait for gym data would never end
+function AdminRoute({ children }) {
   const { user, isLoading } = useAuth()
   if (isLoading) return <AuthLoadingScreen />
   if (user?.role !== 'admin' || user.mustResetPassword) return <RoleRedirect />
-  return <Admin />
+  return <DashboardLayout>{children}</DashboardLayout>
 }
 
 function RoleRedirect() {
@@ -107,7 +109,10 @@ export default function App() {
       <Route path="/onboarding" element={<Onboarding />} />
       <Route path="/" element={<RoleRedirect />} />
 
-      <Route path="/admin" element={<AdminRoute />} />
+      <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
+      <Route path="/admin/gyms" element={<AdminRoute><AdminGyms /></AdminRoute>} />
+      <Route path="/admin/billing" element={<AdminRoute><AdminBilling /></AdminRoute>} />
+      <Route path="/admin/settings" element={<AdminRoute><AccountSettings /></AdminRoute>} />
 
       {/* Owner */}
       <Route path="/owner" element={<ProtectedRoute allowedRole="owner"><OwnerDashboard /></ProtectedRoute>} />

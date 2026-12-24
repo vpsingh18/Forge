@@ -1319,10 +1319,13 @@ create trigger protect_lead_conversion before insert or update on public.leads
 
 -- Forge's own admin: profiles.role = 'admin', no gym, so no gym's rows are visible. It works only through these two
 -- functions and the create-gym-account Edge Function. Set the role in the SQL editor; sign-up can never get it.
+-- Dropped first because Postgres can't replace a function whose returned columns changed
+drop function if exists public.admin_list_gyms();
 create or replace function public.admin_list_gyms()
 returns table (
     id uuid, name text, owner_name text, owner_email text, created_at timestamptz, active_members integer,
-    member_limit integer, founding boolean, trial_ends_at timestamptz, billing_status text, billing_exempt boolean, can_write boolean
+    member_limit integer, founding boolean, trial_ends_at timestamptz, billing_status text, billing_exempt boolean, can_write boolean,
+    billing_interval text
 )
 language plpgsql
 stable
@@ -1339,7 +1342,8 @@ begin
            (select count(*)::integer from public.members m where m.gym_id = g.id
               and case when m.expiry_date is null then m.status <> 'expired'
                        else m.expiry_date >= (now() at time zone 'Asia/Kolkata')::date end),
-           g.member_limit, g.founding, g.trial_ends_at, g.billing_status, g.billing_exempt, public.gym_is_active(g.id)
+           g.member_limit, g.founding, g.trial_ends_at, g.billing_status, g.billing_exempt, public.gym_is_active(g.id),
+           g.billing_interval
     from public.gyms g
     left join lateral (select x.gym_name from public.gym_settings x where x.gym_id = g.id order by x.updated_at desc limit 1) s on true
     left join lateral (select p.name, p.email from public.profiles p

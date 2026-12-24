@@ -101,12 +101,8 @@ export default function Select({
         const clampedWidth = Math.min(width, bound.right - bound.left - margin * 2)
         const left = Math.max(bound.left + margin, Math.min(rect.left, bound.right - clampedWidth - margin))
 
-        const themeContainer = trigger.closest('.theme-owner, .theme-trainer, .theme-member')
-        const themeClass = themeContainer?.classList.contains('theme-trainer')
-            ? 'theme-trainer'
-            : themeContainer?.classList.contains('theme-member')
-              ? 'theme-member'
-              : 'theme-owner'
+        const themeContainer = trigger.closest('.theme-owner, .theme-trainer, .theme-member, .theme-admin')
+        const themeClass = ['theme-trainer', 'theme-member', 'theme-admin'].find(c => themeContainer?.classList.contains(c)) || 'theme-owner'
 
         setMenuPos({
             placement: openUp ? 'up' : 'down',

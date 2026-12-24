@@ -1,12 +1,11 @@
 import { useEffect, useState } from 'react'
 import { CreditCard } from 'lucide-react'
 import { Card } from '../../components/ui'
+import { FORGE_PRICES } from '../../data/forgePrices'
 import { isSupabaseConfigured } from '../../lib/supabase'
 import { fetchGymBilling, startGymSubscription } from '../../services/supabaseService'
 
 const CHECKOUT_SRC = 'https://checkout.razorpay.com/v1/checkout.js'
-// Shown on the buttons; what is charged comes from the Razorpay plans, so change both together
-const PRICES = { yearly: '₹11,000', monthly: '₹999' }
 // Razorpay statuses that mean the gym already has a live subscription
 const LIVE_STATUSES = ['authenticated', 'active', 'pending', 'halted']
 
@@ -86,10 +85,10 @@ export default function BillingCard({ title, gymName }) {
                 <>
                     <div style={{ display: 'flex', gap: 'var(--space-3)', marginTop: 'var(--space-4)', flexWrap: 'wrap' }}>
                         <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => subscribe('yearly')}>
-                            <CreditCard size={14} /> Subscribe yearly · {PRICES.yearly}
+                            <CreditCard size={14} /> Subscribe yearly · ₹{FORGE_PRICES.yearly.toLocaleString('en-IN')}
                         </button>
                         <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => subscribe('monthly')}>
-                            <CreditCard size={14} /> Subscribe monthly · {PRICES.monthly}
+                            <CreditCard size={14} /> Subscribe monthly · ₹{FORGE_PRICES.monthly.toLocaleString('en-IN')}
                         </button>
                     </div>
                     <p style={{ margin: 'var(--space-3) 0 0', fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>

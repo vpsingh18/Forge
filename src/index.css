@@ -64,6 +64,19 @@
   --gradient-accent: linear-gradient(135deg, #7DD3FC, #38BDF8);
 }
 
+/* Forge Admin Theme (lime) */
+.theme-admin {
+  --accent: #C6F135;
+  --accent-hover: #AED91F;
+  --accent-light: #D9F77A;
+  --accent-glow: rgba(198, 241, 53, 0.2);
+  --accent-glow-strong: rgba(198, 241, 53, 0.35);
+  --gradient-hero: linear-gradient(135deg, #C6F135, #7ED321);
+  --gradient-accent: linear-gradient(135deg, #C6F135, #AED91F);
+  --shadow-glow: 0 0 20px var(--accent-glow);
+  --shadow-glow-strong: 0 0 30px var(--accent-glow-strong);
+}
+
 /* Light Theme Override (toggled via Owner System Settings) */
 :root[data-theme="light"],
 :root[data-theme="light"] .theme-owner {
@@ -95,6 +108,17 @@
   --accent-glow-strong: rgba(2, 132, 199, 0.28);
   --gradient-hero: linear-gradient(135deg, #0284C7, #2563EB);
   --gradient-accent: linear-gradient(135deg, #0284C7, #0369A1);
+}
+
+/* Lime is too pale to read on white, so light mode uses a darker shade */
+:root[data-theme="light"] .theme-admin {
+  --accent: #4D7C0F;
+  --accent-hover: #3F6212;
+  --accent-light: #65A30D;
+  --accent-glow: rgba(77, 124, 15, 0.14);
+  --accent-glow-strong: rgba(77, 124, 15, 0.28);
+  --gradient-hero: linear-gradient(135deg, #4D7C0F, #65A30D);
+  --gradient-accent: linear-gradient(135deg, #4D7C0F, #3F6212);
 }
 
 :root {

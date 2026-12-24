@@ -91,6 +91,11 @@
         padding-top: env(safe-area-inset-top);
     }
 
+    /* The admin has no strip, so the layout itself clears the notch */
+    .dashboard-layout.theme-admin {
+        padding-top: env(safe-area-inset-top);
+    }
+
     .dashboard-bottom {
         flex-direction: column;
     }
