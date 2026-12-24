@@ -8,7 +8,8 @@ import {
     LayoutDashboard, Users, Dumbbell, UtensilsCrossed,
     TrendingUp, Bell, Trophy,
     MessageSquare, CalendarCheck, Flame,
-    ChartBar, Camera, Activity, CalendarDays, Key, Database, LayoutGrid, UserPlus, FileText
+    ChartBar, Camera, Activity, CalendarDays, Key, Database, LayoutGrid, UserPlus, FileText,
+    Building2, CreditCard
 } from 'lucide-react'
 import './Sidebar.css'
 
@@ -24,6 +25,11 @@ function readSeenMessageIds(storageKey) {
 
 function buildMenuItems(role, hasUnreadReply) {
     const menus = {
+        admin: [
+            { path: '/admin', icon: LayoutDashboard, label: 'Dashboard', short: 'Home', primary: true },
+            { path: '/admin/gyms', icon: Building2, label: 'Gyms', primary: true },
+            { path: '/admin/billing', icon: CreditCard, label: 'Billing', primary: true },
+        ],
         owner: [
             { section: 'Business' },
             { path: '/owner', icon: LayoutDashboard, label: 'Dashboard', short: 'Home', primary: true },

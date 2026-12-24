@@ -15,7 +15,7 @@ const ROLE_META = {
     member: { pillClass: 'login-pill-member', label: 'MEMBER MODULE', barColor: 'var(--accent)' },
     trainer: { pillClass: 'login-pill-trainer', label: 'TRAINER MODULE', barColor: '#8B5CF6' },
     owner: { pillClass: 'login-pill-owner', label: 'OWNER MODULE', barColor: '#F59E0B' },
-    admin: { pillClass: 'login-pill-owner', label: 'FORGE ADMIN', barColor: '#F59E0B' },
+    admin: { pillClass: 'login-pill-admin', label: 'FORGE ADMIN', barColor: '#C6F135' },
 }
 
 export default function Login() {

@@ -23,10 +23,12 @@ export default function DashboardLayout({ children }) {
 
     return (
         <div className={`dashboard-layout ${themeClass}`}>
-            <div className="gym-strip">
-                <strong>{state.settings?.gymName || user?.gymName}</strong>
-                <span>{user?.role}</span>
-            </div>
+            {user?.role !== 'admin' && (
+                <div className="gym-strip">
+                    <strong>{state.settings?.gymName || user?.gymName}</strong>
+                    <span>{user?.role}</span>
+                </div>
+            )}
             <TopBar />
             <div className="dashboard-bottom">
                 <Sidebar />

@@ -1,40 +1,24 @@
-import { useEffect, useState } from 'react'
-import { Check, Copy, LogOut, Pencil, Plus } from 'lucide-react'
-import { useAuth } from '../context/AuthContext'
-import { createGymAccount, fetchAllGyms, updateGym } from '../services/supabaseService'
-import { formatDate, toISODate } from '../utils/helpers'
-import Modal from '../components/Modal'
-import PageContainer from '../layouts/PageContainer'
-import { PageHeader, Card, DataTable, FormField, FormActions } from '../components/ui'
+import { useState } from 'react'
+import { Check, Copy, Pencil, Plus } from 'lucide-react'
+import { useGyms } from '../../hooks/useGyms'
+import { createGymAccount, updateGym } from '../../services/supabaseService'
+import { gymKpis, gymStatus, isOverLimit, localDay } from '../../utils/gyms'
+import Modal from '../../components/Modal'
+import StatCard from '../../components/StatCard'
+import PageContainer from '../../layouts/PageContainer'
+import { PageHeader, Card, StatGrid, DataTable, ActionToolbar, FormField, FormActions } from '../../components/ui'
 
 const NEW_GYM = { gymName: '', ownerName: '', email: '', founding: false }
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-const localDay = iso => formatDate(toISODate(new Date(iso)))
-
-function gymStatus(gym) {
-    if (gym.billing_exempt) return { label: 'Free', tag: 'tag-info' }
-    if (!gym.can_write) return { label: 'Read-only', tag: 'tag-danger' }
-    if (gym.billing_status === 'active') return { label: 'Paid', tag: 'tag-success' }
-    if (gym.on_trial) return { label: `Trial until ${localDay(gym.trial_ends_at)}`, tag: 'tag-warning' }
-    return { label: 'Payment due', tag: 'tag-warning' }
-}
-
-const loadGyms = () => fetchAllGyms().then(({ gyms, error }) => ({
-    // Clock comparison happens here, not during render
-    gyms: gyms.map(g => ({ ...g, on_trial: new Date(g.trial_ends_at).getTime() > Date.now() })),
-    error: error ? 'Could not load the gyms. Check your connection and reload the page.' : '',
-}))
 
 // Forge's own admin: lists gyms, adds them and changes their founding status and member limit. Sees no member details.
-export default function Admin() {
-    const { user, logout } = useAuth()
-    const [data, setData] = useState(null) // { gyms, error }
+export default function Gyms() {
+    const { gyms, error: loadError, reload } = useGyms()
+    const [search, setSearch] = useState('')
     const [modal, setModal] = useState(null) // { type: 'add' | 'edit' | 'added', form }
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
     const [copied, setCopied] = useState(false)
-
-    useEffect(() => { loadGyms().then(setData) }, [])
 
     const form = modal?.form
     const open = (type, next) => { setModal({ type, form: next }); setError(''); setCopied(false) }
@@ -48,7 +32,7 @@ export default function Admin() {
         setSaving(false)
         if (result.error) { setError(result.error); return }
         open('added', { ...gym, ...result })
-        loadGyms().then(setData)
+        reload()
     }
 
     const handleEdit = async (e) => {
@@ -58,7 +42,7 @@ export default function Admin() {
         setSaving(false)
         if (saveErr) { setError(saveErr); return }
         setModal(null)
-        loadGyms().then(setData)
+        reload()
     }
 
     const canAdd = form && modal.type === 'add' && form.gymName.trim() && form.ownerName.trim() && EMAIL_RE.test(form.email.trim())
@@ -73,58 +57,61 @@ export default function Admin() {
             Founding gym{modal?.type === 'add' ? ' (30-day trial instead of 14)' : ''}
         </label>
     )
+    const kpis = gyms && gymKpis(gyms)
+    const query = search.trim().toLowerCase()
+    const shown = gyms?.filter(g => [g.name, g.owner_name, g.owner_email].some(v => v?.toLowerCase().includes(query)))
     const errorText = error && <span className="ui-form-error" role="alert">{error}</span>
 
     return (
-        <div className="theme-owner" style={{ minHeight: '100vh', background: 'var(--bg-primary)', color: 'var(--text-primary)' }}>
-            <main style={{ maxWidth: 1200, margin: '0 auto', padding: 'var(--space-6) var(--space-4)' }}>
-                <PageContainer>
-                    <PageHeader
-                        title="Forge"
-                        accentTitle="Admin"
-                        subtitle={`Signed in as ${user.email}`}
-                        actions={
-                            <>
-                                <button type="button" className="btn btn-primary btn-sm" onClick={() => open('add', NEW_GYM)}><Plus size={16} /> Add Gym</button>
-                                <button type="button" className="btn btn-secondary btn-sm" onClick={logout}><LogOut size={14} /> Sign Out</button>
-                            </>
-                        }
+        <>
+            <PageContainer>
+                <PageHeader
+                    title="ALL"
+                    accentTitle="GYMS"
+                    subtitle="Add gyms, and change their member limit or founding status"
+                    actions={<button type="button" className="btn btn-primary btn-sm" onClick={() => open('add', NEW_GYM)}><Plus size={16} /> Add Gym</button>}
+                />
+
+                <StatGrid cols={2}>
+                    <StatCard label="Founding Gyms" value={kpis?.founding ?? '—'} sub={kpis && `Of ${kpis.total} in total`} />
+                    <StatCard label="Over Member Limit" value={kpis?.overLimit ?? '—'} sub="Gyms above their limit" />
+                </StatGrid>
+
+                <Card title="Gyms" subtitle={gyms ? `${gyms.length} in total` : undefined}>
+                    <ActionToolbar searchValue={search} onSearchChange={setSearch} searchPlaceholder="Search by gym, owner or email..." />
+                    <DataTable
+                        data={shown}
+                        emptyText={!gyms ? loadError || 'Loading...' : query ? 'No gyms match your search.' : 'No gyms yet. Add the first one.'}
+                        columns={[
+                            {
+                                key: 'name', label: 'Gym', render: g => (
+                                    <span style={{ fontWeight: 600 }}>{g.name} {g.founding && <span className="tag tag-info">Founding</span>}</span>
+                                ),
+                            },
+                            {
+                                key: 'owner', label: 'Owner', render: g => (
+                                    <div>{g.owner_name || '—'}<div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{g.owner_email}</div></div>
+                                ),
+                            },
+                            { key: 'created_at', label: 'Added', render: g => localDay(g.created_at) },
+                            {
+                                key: 'members', label: 'Active members', align: 'right', render: g => (
+                                    <span className={isOverLimit(g) ? 'text-danger' : ''}>{g.active_members} of {g.member_limit}</span>
+                                ),
+                            },
+                            { key: 'status', label: 'Status', render: g => { const s = gymStatus(g); return <span className={`tag ${s.tag}`}>{s.label}</span> } },
+                            {
+                                key: 'actions', label: '', align: 'right', render: g => (
+                                    <button
+                                        type="button" className="btn btn-ghost btn-sm" aria-label={`Edit ${g.name}`}
+                                        onClick={() => open('edit', { id: g.id, name: g.name, founding: g.founding, memberLimit: String(g.member_limit) })}
+                                    ><Pencil size={14} /> Edit</button>
+                                ),
+                            },
+                        ]}
                     />
-                    <Card title="Gyms" subtitle={data && !data.error ? `${data.gyms.length} in total` : undefined}>
-                        <DataTable
-                            data={data?.gyms}
-                            emptyText={!data ? 'Loading...' : data.error || 'No gyms yet. Add the first one.'}
-                            columns={[
-                                {
-                                    key: 'name', label: 'Gym', render: g => (
-                                        <span style={{ fontWeight: 600 }}>{g.name} {g.founding && <span className="tag tag-info">Founding</span>}</span>
-                                    ),
-                                },
-                                {
-                                    key: 'owner', label: 'Owner', render: g => (
-                                        <div>{g.owner_name || '—'}<div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{g.owner_email}</div></div>
-                                    ),
-                                },
-                                { key: 'created_at', label: 'Added', render: g => localDay(g.created_at) },
-                                {
-                                    key: 'members', label: 'Active members', align: 'right', render: g => (
-                                        <span className={g.active_members > g.member_limit ? 'text-danger' : ''}>{g.active_members} of {g.member_limit}</span>
-                                    ),
-                                },
-                                { key: 'status', label: 'Status', render: g => { const s = gymStatus(g); return <span className={`tag ${s.tag}`}>{s.label}</span> } },
-                                {
-                                    key: 'actions', label: '', align: 'right', render: g => (
-                                        <button
-                                            type="button" className="btn btn-ghost btn-sm" aria-label={`Edit ${g.name}`}
-                                            onClick={() => open('edit', { id: g.id, name: g.name, founding: g.founding, memberLimit: String(g.member_limit) })}
-                                        ><Pencil size={14} /> Edit</button>
-                                    ),
-                                },
-                            ]}
-                        />
-                    </Card>
-                </PageContainer>
-            </main>
+                </Card>
+            </PageContainer>
 
             <Modal isOpen={modal?.type === 'add'} onClose={() => setModal(null)} title="Add Gym">
                 {modal?.type === 'add' && (
@@ -185,6 +172,6 @@ export default function Admin() {
                     </div>
                 )}
             </Modal>
-        </div>
+        </>
     )
 }
