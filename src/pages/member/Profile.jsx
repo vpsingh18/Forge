@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { formatDate, daysUntil, findCurrentMember, isMinor, resolveMemberPlan, formatCurrency, getMemberPendingAmount } from '../../utils/helpers'
+import { formatDate, daysUntil, findCurrentMember, isMinor, resolveMemberPlan, getAgreedPrice, formatCurrency, getMemberPendingAmount } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, ProfileBanner, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { Save, Award, ShieldCheck, CheckCircle2 } from 'lucide-react'
@@ -57,10 +57,11 @@ export default function Profile() {
 
     const daysLeft = memberData?.expiryDate ? daysUntil(memberData.expiryDate) : 0
     const myPlan = resolveMemberPlan(memberData, state.settings)
+    const planPrice = getAgreedPrice(memberData, state.settings)
     const currency = state.settings?.currency
     const membershipRows = memberData ? [
         { label: 'Plan', value: myPlan?.name || memberData.plan || '—' },
-        { label: 'Plan Price', value: myPlan ? formatCurrency(myPlan.price, currency) : '—' },
+        { label: 'Plan Price', value: planPrice != null ? formatCurrency(planPrice, currency) : '—' },
         ...(Number(memberData.discount) > 0 ? [{ label: 'Discount', value: formatCurrency(Number(memberData.discount), currency) }] : []),
         { label: 'Joined', value: memberData.joinDate ? formatDate(memberData.joinDate) : '—' },
         { label: 'Expires', value: memberData.expiryDate ? formatDate(memberData.expiryDate) : '—' },

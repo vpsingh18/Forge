@@ -131,6 +131,11 @@ export default function Members() {
     const availablePlans = getMembershipPlansFromSettings(state.settings)
     const currencySetting = state.settings?.currency
     const selectedPlan = availablePlans.find(p => String(p.id) === String(form.planId)) || resolveMemberPlan(form, state.settings)
+    // Editing keeps the price the member agreed to; joining, renewing or switching plan takes today's price
+    const editing = mode === 'edit' ? state.members.find(m => m.id === form.id) : null
+    const keepsPlan = planId => Boolean(editing) && String(editing.planId || '') === String(planId || '')
+    const priceOf = plan => (keepsPlan(plan?.id) ? editing.planPrice : null) ?? (plan ? Number(plan.price) || 0 : null)
+    const planPrice = priceOf(selectedPlan)
 
     const modalOpen = mode !== null
     const config = mode ? MODAL_CONFIG[mode] : null
@@ -276,7 +281,7 @@ export default function Members() {
 
     const selectPlan = (plan) => {
         const expiry = form.joinDate ? addDays(form.joinDate, plan.duration) : ''
-        const discount = discountMode === 'percent' ? pctToAmount(plan.price, discountPct) : form.discount
+        const discount = discountMode === 'percent' ? pctToAmount(priceOf(plan), discountPct) : form.discount
         const disc = Number(discount) || 0
         setForm(prev => ({
             ...prev,
@@ -303,12 +308,12 @@ export default function Members() {
 
     const handleDiscountPct = (val) => {
         setDiscountPct(val)
-        handleDiscount(pctToAmount(selectedPlan?.price, val))
+        handleDiscount(pctToAmount(planPrice, val))
     }
 
     const handleDiscountMode = (nextMode) => {
         setDiscountMode(nextMode)
-        const price = Number(selectedPlan?.price) || 0
+        const price = planPrice || 0
         if (nextMode === 'percent') {
             setDiscountPct(form.discount !== '' && price > 0 ? String(Math.round((Number(form.discount) / price) * 10000) / 100) : '')
         }
@@ -352,7 +357,6 @@ export default function Members() {
     const dobError = form.dob && form.dob > today ? 'Date of birth cannot be in the future' : ''
     const originalJoinError = form.originalJoinDate && form.originalJoinDate > today ? 'Cannot be in the future' : ''
     const isDobOk = mode !== 'add' || form.dob !== '' // required for new members; older records may lack one
-    const planPrice = selectedPlan ? Number(selectedPlan.price) || 0 : null
     const discountError = discountMode === 'percent'
         ? (discountPct === '' || (Number(discountPct) >= 0 && Number(discountPct) <= 100) ? '' : 'Discount must be between 0% and 100%')
         : (form.discount === '' || (Number(form.discount) >= 0 && (planPrice == null || Number(form.discount) <= planPrice))
@@ -381,6 +385,7 @@ export default function Members() {
             height: Number(form.height) || 0,
             amountPaid: Number(form.amountPaid) || 0,
             discount: Number(form.discount) || 0,
+            planPrice: keepsPlan(form.planId) ? editing.planPrice : planPrice,
             trainerId: form.trainerId || null
         }
 
@@ -816,7 +821,7 @@ export default function Members() {
                                         <span>Duration</span><strong>{selectedPlan.duration} days</strong>
                                     </div>
                                     <div className="plan-summary-row">
-                                        <span>Price</span><strong>{formatCurrency(selectedPlan.price, currencySetting)}</strong>
+                                        <span>Price</span><strong>{formatCurrency(planPrice, currencySetting)}</strong>
                                     </div>
                                     {Number(form.discount) > 0 && !discountError && (
                                         <div className="plan-summary-row">
@@ -824,7 +829,7 @@ export default function Members() {
                                         </div>
                                     )}
                                     <div className="plan-summary-row" style={{ fontWeight: 800 }}>
-                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, (Number(selectedPlan.price) || 0) - (discountError ? 0 : Number(form.discount) || 0)), currencySetting)}</strong>
+                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, planPrice - (discountError ? 0 : Number(form.discount) || 0)), currencySetting)}</strong>
                                     </div>
                                     {form.expiryDate && (
                                         <div className="plan-summary-row">

@@ -218,6 +218,7 @@ export function fromDbMember(row) {
         goal: row.goal || 'General Fitness',
         membershipType: row.membership_type || 'regular',
         planId: row.plan_id || '',
+        planPrice: row.plan_price != null ? Number(row.plan_price) : null, // agreed when joining or renewing
         discount: Number(row.discount ?? 0),
         assignedProgramId: row.assigned_program_id || null,
         status: computeMemberStatus(row.expiry_date, row.status || 'active'),
@@ -258,6 +259,7 @@ export function toDbMember(m) {
         goal: m.goal || 'General Fitness',
         membership_type: m.membershipType || 'regular',
         plan_id: m.planId || null,
+        plan_price: m.planPrice ?? null,
         discount: Number(m.discount ?? 0),
         assigned_program_id: isUuid(m.assignedProgramId) ? m.assignedProgramId : null,
         trainer_id: isUuid(m.trainerId) ? m.trainerId : null,
@@ -873,6 +875,7 @@ export const db = {
         if (payload.goal !== undefined) patch.goal = payload.goal
         if (payload.membershipType !== undefined) patch.membership_type = payload.membershipType
         if (payload.planId !== undefined) patch.plan_id = payload.planId || null
+        if (payload.planPrice !== undefined) patch.plan_price = payload.planPrice
         if (payload.discount !== undefined) patch.discount = Number(payload.discount ?? 0)
         if (payload.assignedProgramId !== undefined) patch.assigned_program_id = isUuid(payload.assignedProgramId) ? payload.assignedProgramId : null
         if (payload.trainerId !== undefined) patch.trainer_id = isUuid(payload.trainerId) ? payload.trainerId : null

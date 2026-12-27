@@ -1230,6 +1230,13 @@ alter table public.members add column if not exists photos_allowed boolean;
 alter table public.members add column if not exists original_join_date date; -- when they first joined the gym, if before Forge
 alter table public.members add column if not exists imported boolean not null default false; -- imported members are not newcomers
 
+-- The plan's price when the member joined or renewed, so a later price change never alters what they owe. Null: today's price.
+alter table public.members add column if not exists plan_price numeric(10,2) check (plan_price >= 0);
+update public.members m
+set plan_price = (t->>'price')::numeric
+from public.gym_settings s cross join lateral jsonb_array_elements(s.tiers) t
+where s.gym_id = m.gym_id and t->>'id' = m.plan_id and m.plan_price is null and t->>'price' ~ '^\d+(\.\d+)?$';
+
 -- A challenge someone earned points from is archived, not deleted (policy challenges_keep_earned)
 alter table public.challenges add column if not exists archived_at timestamptz;
 
@@ -1624,6 +1631,7 @@ begin
         -- Self-created member rows always start with no plan and nothing paid
         new.membership_type := 'regular';
         new.plan_id := null;
+        new.plan_price := null;
         new.discount := 0;
         new.status := 'active';
         new.join_date := (now() at time zone 'Asia/Kolkata')::date;
@@ -1678,6 +1686,7 @@ begin
 
     if new.membership_type is distinct from old.membership_type
         or new.plan_id is distinct from old.plan_id
+        or new.plan_price is distinct from old.plan_price
         or new.discount is distinct from old.discount
         or new.status is distinct from old.status
         or new.join_date is distinct from old.join_date

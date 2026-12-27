@@ -542,20 +542,35 @@ export function resolveMemberPlan(member, settings) {
 }
 
 /**
- * Amount still owed for the member's current plan period: plan price − discount − payments in the period.
+ * What the member's current plan period costs: the price agreed when they joined or renewed, else the plan's
+ * price today (older records). Null without a plan.
+ */
+export function getAgreedPrice(member, settings) {
+    return member?.planPrice ?? resolveMemberPlan(member, settings)?.price ?? null
+}
+
+/**
+ * Amount still owed for the member's current plan period: agreed price − discount − payments in the period.
  * A payment belongs to the period if made on/after joinDate, or up to EXPIRING_WINDOW_DAYS + 1 days before it
  * (early renewals start the day after the old expiry but the payment is stamped on the renewal day).
  */
 export function getMemberPendingAmount(member, payments, settings) {
-    const plan = resolveMemberPlan(member, settings)
-    if (!plan || !member.joinDate) return 0
+    const price = getAgreedPrice(member, settings)
+    if (price == null || !member.joinDate) return 0
     const start = parseLocalDate(member.joinDate)
     if (!start) return 0
     start.setDate(start.getDate() - EXPIRING_WINDOW_DAYS - 1)
     const paid = (payments || [])
         .filter(p => p.memberId === member.id && p.paidAt && new Date(p.paidAt) >= start)
         .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-    return Math.max(0, (Number(plan.price) || 0) - (Number(member.discount) || 0) - paid)
+    return Math.max(0, price - (Number(member.discount) || 0) - paid)
+}
+{
+    const settings = { tiers: [{ id: 1, name: 'Basic', price: '1800' }] }
+    const m = { id: 'm', planId: '1', joinDate: '2026-06-01', discount: 0 }
+    const paid = [{ memberId: 'm', amount: 1500, paidAt: '2026-06-01T10:00:00Z' }]
+    console.assert(getMemberPendingAmount({ ...m, planPrice: 1500 }, paid, settings) === 0 && getMemberPendingAmount(m, paid, settings) === 300
+        && getMemberPendingAmount({ ...m, planId: 'gone', planPrice: 2000 }, paid, settings) === 500 && getMemberPendingAmount({ ...m, planId: '' }, paid, settings) === 0, 'getMemberPendingAmount')
 }
 
 /* ── Renewals ──

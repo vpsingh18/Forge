@@ -316,6 +316,9 @@ begin
     r := r || ((case when (select count(*) from public.client_attendance) = 10 then 'PASS' else 'FAIL' end) || ' member still sees own check-ins (control)');
     update public.members set points = 99999, streak = 99, goal = 'Strength' where id = mA;
     r := r || ((case when (select points = 0 and streak = 0 and goal = 'Strength' from public.members where id = mA) then 'PASS' else 'FAIL' end) || ' member cannot set own points; the rest of the edit is saved');
+    ok := false;
+    begin update public.members set plan_price = 1 where id = mA; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot change their agreed plan price');
     insert into public.challenge_participants (challenge_id, member_id) values (cA, mA);
     ok := false;
     begin update public.challenge_participants set completed_at = now() where challenge_id = cA; exception when others then ok := true; end;
