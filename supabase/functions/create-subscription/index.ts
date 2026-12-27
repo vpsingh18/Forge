@@ -63,17 +63,29 @@ Deno.serve(async (req) => {
 
         const auth = `Basic ${btoa(`${keyId}:${keySecret}`)}`
 
-        // One live subscription per gym. An abandoned (never paid) checkout can be replaced.
+        // One subscription per gym that can still be paid: the webhook ignores a payment for any other one.
+        // So if the old one can't be checked or cancelled, stop instead of replacing it.
         const existingId = profile.gyms?.razorpay_subscription_id
         if (existingId) {
-            const res = await fetch(`https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(existingId)}`, {
-                headers: { Authorization: auth },
-            })
-            if (res.ok) {
-                const existing = await res.json()
-                if (['authenticated', 'active', 'pending', 'halted', 'paused'].includes(existing.status)) {
-                    return json({ error: 'This gym already has a subscription.' }, 409)
+            const existingUrl = `https://api.razorpay.com/v1/subscriptions/${encodeURIComponent(existingId)}`
+            const res = await fetch(existingUrl, { headers: { Authorization: auth } })
+            if (!res.ok) {
+                return json({ error: 'Could not check your current subscription with Razorpay. Please try again in a few minutes.' }, 502)
+            }
+            const existing = await res.json()
+            if (existing.status === 'created') {
+                // Never paid. Same plan: reopen it, so paying in either window counts. Other plan: cancel it first.
+                if (existing.plan_id === plans[interval]) return json({ subscriptionId: existingId, keyId })
+                const cancelRes = await fetch(`${existingUrl}/cancel`, {
+                    method: 'POST',
+                    headers: { Authorization: auth, 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cancel_at_cycle_end: false }),
+                })
+                if (!cancelRes.ok) {
+                    return json({ error: 'Could not cancel your earlier unpaid checkout. Please try again in a few minutes.' }, 502)
                 }
+            } else if (!['cancelled', 'completed', 'expired'].includes(existing.status)) {
+                return json({ error: 'This gym already has a subscription.' }, 409)
             }
         }
 
@@ -93,11 +105,15 @@ Deno.serve(async (req) => {
         }
 
         // Stored before checkout opens, so the webhook can always find the gym by subscription id.
-        const { error: updateErr } = await adminClient
+        // Only if no other window stored one meanwhile (null: the webhook may already have cleared the cancelled one).
+        const { data: stored, error: updateErr } = await adminClient
             .from('gyms')
             .update({ razorpay_subscription_id: created.id, billing_interval: interval, billing_status: created.status })
             .eq('id', profile.gym_id)
+            .or(`razorpay_subscription_id.is.null${existingId ? `,razorpay_subscription_id.eq.${existingId}` : ''}`)
+            .select('id')
         if (updateErr) return json({ error: updateErr.message }, 500)
+        if (!stored.length) return json({ error: 'A checkout is already open in another window. Use that one, or try again.' }, 409)
 
         return json({ subscriptionId: created.id, keyId })
     } catch (err) {
