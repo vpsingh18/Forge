@@ -315,10 +315,10 @@ function appReducer(state, action) {
                 ),
             }
 
-        case 'ADD_NOTIFICATION':
+        case 'ADD_NOTIFICATION': // payload: one broadcast, or a list of personal reminders
             return {
                 ...state,
-                notifications: [action.payload, ...state.notifications],
+                notifications: [].concat(action.payload, state.notifications),
             }
 
         case 'ADD_MESSAGE':

@@ -206,7 +206,7 @@ export default function Notifications() {
                                         </div>
                                         <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginBottom: 'var(--space-2)', lineHeight: 1.5 }}>{n.message}</p>
                                         <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
-                                            <span className="tag tag-info">{audienceLabel[n.audience] || n.audience}</span>
+                                            <span className="tag tag-info">{state.members.find(m => m.id === n.memberId)?.name || audienceLabel[n.audience] || n.audience}</span>
                                             <span className="tag tag-success">{n.channel} · {n.recipientCount}</span>
                                         </div>
                                     </div>

@@ -40,6 +40,8 @@ begin
     r := r || 'PASS same email allowed in two gyms'::text;
     insert into public.payments (member_id, member_name, amount, gym_id) values (mA, 'Member A', 100, gA), (mB, 'Member B', 100, gB);
     insert into public.notifications (title, message, gym_id) values ('A', 'for A', gA), ('B', 'for B', gB);
+    insert into public.notifications (title, message, audience, member_id, gym_id)
+        values ('Private', 'Hi Member A', 'expiring', mA, gA), ('Private', 'Hi Shared A', 'expiring', mShA, gA);
     insert into public.sessions (trainer_id, member_id, client_name, date, time_from, status, gym_id)
         values (tA, mA, 'Member A', (ist + interval '3 days')::date, '10:00', 'Confirmed', gA) returning id into sFar;
     insert into public.sessions (trainer_id, member_id, client_name, date, time_from, status, gym_id)
@@ -73,6 +75,7 @@ begin
                       and (select count(*) from public.members where id = mA) = 1 then 'PASS' else 'FAIL' end) || ' owner A sees own members, none of gym B');
     r := r || ((case when (select count(*) from public.payments where gym_id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' owner A sees no gym B payments');
     r := r || ((case when (select count(*) from public.notifications where gym_id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' owner A sees no gym B notifications');
+    r := r || ((case when (select count(*) from public.notifications where title = 'Private') = 2 then 'PASS' else 'FAIL' end) || ' owner A sees every personal reminder they sent');
     r := r || ((case when (select count(*) from public.profiles where id = uB) = 0 then 'PASS' else 'FAIL' end) || ' owner A cannot read gym B profiles');
     r := r || ((case when (select count(*) from public.gyms where id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' owner A sees only own gym row');
     r := r || ((case when (select count(*) from public.get_leaderboard() where id in (mB, mShB)) = 0 then 'PASS' else 'FAIL' end) || ' leaderboard RPC excludes gym B');
@@ -109,6 +112,8 @@ begin
     r := r || ((case when b then 'PASS' else 'FAIL' end) || ' trainer A can claim own-gym member (control)');
     r := r || ((case when (select count(*) from public.members where gym_id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' trainer A sees no gym B members');
     r := r || ((case when (select count(*) from public.sessions where id = sB) = 0 then 'PASS' else 'FAIL' end) || ' trainer A sees no gym B sessions');
+    r := r || ((case when (select count(*) from public.notifications where title = 'Private') = 0
+                      and exists (select 1 from public.notifications where title = 'A') then 'PASS' else 'FAIL' end) || ' trainer sees broadcasts but no personal reminders');
     update public.sessions set status = 'Cancelled' where id = sB;
     get diagnostics n = row_count;
     r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' trainer A cannot cancel a gym B session');
@@ -118,6 +123,8 @@ begin
     -- ---------------------------------------------------------------- member A
     perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
     perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select array_agg(member_id) from public.notifications where title = 'Private') = array[mA]
+                      and exists (select 1 from public.notifications where title = 'A') then 'PASS' else 'FAIL' end) || ' member sees broadcasts and only their own personal reminder');
     ok := false;
     begin update public.profiles set gym_id = gB where id = uMemA; exception when others then ok := true; end;
     r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot move own profile to gym B');

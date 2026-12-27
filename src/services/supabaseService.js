@@ -393,6 +393,7 @@ export function fromDbNotification(row) {
         audience: row.audience,
         channel: row.channel,
         recipientCount: row.recipient_count,
+        memberId: row.member_id || null,
         sentAt: row.sent_at
             ? new Date(row.sent_at).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
             : '',
@@ -1333,16 +1334,19 @@ export const db = {
         if (error) throw error
     },
 
-    async addNotification(notif) {
-        if (!isSupabaseConfigured || !supabase) return
-        const { error } = await supabase.from('notifications').insert({
+    // One broadcast, or a list of personal reminders. A reminder without a usable member id is dropped, never sent to everyone.
+    async addNotification(payload) {
+        const rows = [].concat(payload).filter(n => !n.memberId || isUuid(n.memberId)).map(notif => ({
             ...(isUuid(notif.id) ? { id: notif.id } : {}),
             title: notif.title,
             message: notif.message,
             audience: notif.audience || 'all',
             channel: notif.channel || 'Push Notification',
             recipient_count: Number(notif.recipientCount || 0),
-        })
+            ...(notif.memberId ? { member_id: notif.memberId } : {}),
+        }))
+        if (!isSupabaseConfigured || !supabase || rows.length === 0) return
+        const { error } = await supabase.from('notifications').insert(rows)
         if (error) throw error
     },
 

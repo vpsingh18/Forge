@@ -64,24 +64,22 @@ export default function Renewals() {
     const handleRemindSingle = (member) => openReminderModal(member)
 
     const handleSendReminder = () => {
-        const recipientCount =
-            notifyModal === 'expiring' ? expiringSoon.length :
-            notifyModal === 'overdue' ? overdue.length : 1
+        const reminded = notifyModal === 'expiring' ? expiringSoon : notifyModal === 'overdue' ? overdue : [notifyModal]
         dispatch({
             type: 'ADD_NOTIFICATION',
-            payload: {
+            payload: reminded.map(m => ({
                 id: generateUuid(),
+                memberId: m.id,
                 title: notifyModal === 'overdue' || notifyModal?.status === 'expired'
                     ? 'Membership Overdue Reminder'
                     : 'Membership Renewal Reminder',
-                message: reminderMessage.trim(),
+                message: reminderMessage.trim().replaceAll('{name}', () => m.name),
                 audience: 'expiring',
                 channel: reminderChannel,
-                recipientCount,
+                recipientCount: 1,
                 sentAt: new Date().toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
-            }
+            }))
         })
-        const reminded = notifyModal === 'expiring' ? expiringSoon : notifyModal === 'overdue' ? overdue : [notifyModal]
         dispatch({ type: 'ADD_RENEWAL_REMINDERS', payload: reminded.map(m => m.id) })
         setNotifyModal(null)
         setSentToast(true)
@@ -186,7 +184,7 @@ export default function Renewals() {
                             onChange={e => setSearch(e.target.value)}
                             style={{ width: 200 }}
                         />
-                        <button className="btn btn-primary btn-sm" onClick={handleRemindAll}>
+                        <button className="btn btn-primary btn-sm" onClick={handleRemindAll} disabled={displayList.length === 0}>
                             <Bell size={15} /> Remind All
                         </button>
                     </>
@@ -224,7 +222,7 @@ export default function Renewals() {
                             <option>Push Notification</option>
                         </Select>
                     </FormField>
-                    <FormField label="Message">
+                    <FormField label="Message" hint={typeof notifyModal === 'string' ? "Each member gets their own private reminder, with {name} replaced by their name." : undefined}>
                         <textarea className="input" rows={4} value={reminderMessage} onChange={e => setReminderMessage(e.target.value)} />
                     </FormField>
                     <FormActions>

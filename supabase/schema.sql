@@ -1237,6 +1237,10 @@ set plan_price = (t->>'price')::numeric
 from public.gym_settings s cross join lateral jsonb_array_elements(s.tiers) t
 where s.gym_id = m.gym_id and t->>'id' = m.plan_id and m.plan_price is null and t->>'price' ~ '^\d+(\.\d+)?$';
 
+-- A reminder for one member: only they and the owner can read it (notifications_read_all). Null: a broadcast.
+alter table public.notifications add column if not exists member_id uuid references public.members(id) on delete cascade;
+create index if not exists idx_notifications_member on public.notifications(member_id);
+
 -- A challenge someone earned points from is archived, not deleted (policy challenges_keep_earned)
 alter table public.challenges add column if not exists archived_at timestamptz;
 
@@ -2092,10 +2096,13 @@ drop policy if exists "messages_own" on public.messages;
 create policy "messages_own" on public.messages
     for all using (sender_id = auth.uid() or receiver_id = auth.uid());
 
--- Notifications & Gym Settings: authenticated users can read; alerts for the owner name leads, so only the owner sees them
+-- Notifications & Gym Settings: authenticated users can read; alerts for the owner name leads, so only the owner sees them,
+-- and a reminder for one member is seen by that member and the owner
 drop policy if exists "notifications_read_all" on public.notifications;
 create policy "notifications_read_all" on public.notifications
-    for select using (auth.role() = 'authenticated' and (audience <> 'owner' or (select public.current_user_role()) = 'owner'));
+    for select using (auth.role() = 'authenticated' and ((select public.current_user_role()) = 'owner'
+        or (audience <> 'owner' and (member_id is null
+            or member_id in (select id from public.members where profile_id = (select auth.uid()))))));
 
 drop policy if exists "authenticated_read_settings" on public.gym_settings;
 create policy "authenticated_read_settings" on public.gym_settings
