@@ -530,6 +530,8 @@ async function fetchPages(buildQuery, maxPages = 10) {
     return { data, error: null }
 }
 
+// Throws if any table can't be read: a failed request must never look like a gym without rows.
+// Leaderboards, rating averages and own points are extras, so without them the rest still loads.
 export async function fetchAllData() {
     if (!isSupabaseConfigured || !supabase) return null
 
@@ -575,9 +577,9 @@ export async function fetchAllData() {
         supabase.from('notifications').select('*').order('sent_at', { ascending: false }),
         supabase.from('messages').select('*').order('sent_at', { ascending: true }),
         supabase.from('gym_settings').select('*').limit(1),
-        supabase.rpc('get_leaderboards').then(r => r, () => ({ data: null })),
+        supabase.rpc('get_leaderboards').then(r => ({ data: r.data }), () => ({ data: null })),
         fetchPages(() => supabase.from('payments').select('*').order('paid_at', { ascending: false })),
-        supabase.rpc('get_trainer_ratings').then(r => r, () => ({ data: null })),
+        supabase.rpc('get_trainer_ratings').then(r => ({ data: r.data }), () => ({ data: null })),
         supabase.from('trainer_ratings').select('*').order('updated_at', { ascending: false }),
         fetchPages(() => supabase.from('membership_renewals').select('*').order('renewed_at', { ascending: false })),
         supabase.from('challenges').select('*').order('start_date', { ascending: false }),
@@ -585,11 +587,15 @@ export async function fetchAllData() {
         fetchPages(() => supabase.from('workout_logs').select('*').order('completed_at', { ascending: false })),
         supabase.from('gyms').select('name, member_limit').limit(1),
         supabase.from('leads').select('*').order('created_at', { ascending: false }),
-        supabase.rpc('get_my_points').then(r => r, () => ({ data: null })),
+        supabase.rpc('get_my_points').then(r => ({ data: r.data }), () => ({ data: null })),
         supabase.from('weekly_goals').select('member_id, week_start, goal'),
         fetchPages(() => supabase.from('renewal_reminders').select('*').order('sent_at', { ascending: false })),
         supabase.from('parental_consents').select('member_id, parent_name, parent_phone, photos_allowed, confirmed_at'),
-    ])
+    ]).then(results => {
+        const failed = results.find(r => r.error)
+        if (failed) throw failed.error
+        return results
+    })
 
     const members = (membersRes.data || []).map(fromDbMember)
     const ratingAvgs = new Map((ratingAvgRes.data || []).map(r => [r.trainer_id, r]))

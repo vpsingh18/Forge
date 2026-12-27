@@ -52,7 +52,7 @@ import UserProfile from './pages/UserProfile'
 import AccountSettings from './pages/AccountSettings'
 import Leads from './pages/Leads'
 
-function AuthLoadingScreen() {
+function AuthLoadingScreen({ onRetry, retrying }) {
   return (
     <div style={{
       minHeight: '100vh',
@@ -66,21 +66,29 @@ function AuthLoadingScreen() {
       fontFamily: 'var(--font-mono, monospace)',
     }}>
       <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '0.12em' }}>FORGE<span style={{ color: 'var(--accent, #F59E0B)' }}>.</span></div>
-      <div style={{ fontSize: 12, color: 'var(--text-muted, #888)' }}>Restoring session...</div>
+      {onRetry ? (
+        <>
+          <div role="alert" style={{ fontSize: 12, color: 'var(--text-muted, #888)', textAlign: 'center', padding: '0 16px' }}>Couldn&apos;t load your gym&apos;s data. Check your connection.</div>
+          <button type="button" className="btn btn-primary" onClick={onRetry} disabled={retrying}>{retrying ? 'Trying again...' : 'Try again'}</button>
+        </>
+      ) : (
+        <div style={{ fontSize: 12, color: 'var(--text-muted, #888)' }}>Restoring session...</div>
+      )}
     </div>
   )
 }
 
 function ProtectedRoute({ children, allowedRole }) {
   const { user, isLoading } = useAuth()
-  const { isDataLoading } = useApp()
+  const { isDataLoading, isSyncing, loadFailed, refreshData } = useApp()
   if (isLoading) return <AuthLoadingScreen />
   if (!user) return <Navigate to="/login" replace />
   if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
   if (user.blockedBy) return <AgeGate />
   if (user.pendingConsents?.length) return <ConsentGate />
   if (allowedRole && user.role !== allowedRole) return <Navigate to={`/${user.role}`} replace />
-  if (isDataLoading) return <AuthLoadingScreen />
+  // Never open a gym whose data didn't load: it would look empty, and saving Settings would overwrite the real prices
+  if (isDataLoading) return <AuthLoadingScreen onRetry={loadFailed ? () => refreshData({ silent: false }) : undefined} retrying={isSyncing} />
   return <DashboardLayout>{children}</DashboardLayout>
 }
 

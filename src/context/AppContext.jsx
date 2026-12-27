@@ -617,6 +617,7 @@ export function AppProvider({ children }) {
     const [isSyncing, setIsSyncing] = useState(false)
     const [saveError, setSaveError] = useState(false)
     const [loadedUserId, setLoadedUserId] = useState(null)
+    const [loadFailed, setLoadFailed] = useState(false)
     const { user } = useAuth()
     // Derived in render so the first paint after sign-in already counts as loading (no empty-state flash).
     const isDataLoading = Boolean(isSupabaseConfigured && user && loadedUserId !== user.id)
@@ -636,14 +637,20 @@ export function AppProvider({ children }) {
             return
         }
         isRefreshingRef.current = true
+        const userId = userRef.current.id
         if (!silent) setIsSyncing(true)
         try {
             const data = await fetchAllData()
-            if (data && pendingWritesRef.current === 0) {
+            // Someone else may have signed in while this was loading
+            if (data && pendingWritesRef.current === 0 && userRef.current?.id === userId) {
                 rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
+                setLoadedUserId(userId)
+                setLoadFailed(false)
             }
         } catch (err) {
+            // Keep the data already on screen; before the first load, the loading screen offers a retry
             console.error('Failed to sync Supabase data:', err)
+            if (userRef.current?.id === userId) setLoadFailed(true)
         } finally {
             isRefreshingRef.current = false
             if (!silent) setIsSyncing(false)
@@ -678,25 +685,14 @@ export function AppProvider({ children }) {
             }
             rawDispatch({ type: 'RESET_DATA' })
             setSaveError(false)
+            setLoadedUserId(null)
+            setLoadFailed(false)
             return
         }
         if (!isSupabaseConfigured || user.role === 'admin') return // the Forge admin belongs to no gym
 
         let mounted = true
-        setIsSyncing(true)
-        fetchAllData()
-            .then(data => {
-                if (mounted && data) {
-                    rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
-                }
-            })
-            .catch(err => console.error('Failed to load Supabase data:', err))
-            .finally(() => {
-                if (mounted) {
-                    setIsSyncing(false)
-                    setLoadedUserId(user.id)
-                }
-            })
+        refreshData({ silent: false })
 
         const unsubscribeRealtime = subscribeToRealtimeChanges(() => {
             if (mounted) scheduleSync(350)
@@ -780,7 +776,7 @@ export function AppProvider({ children }) {
     }, [state.sessions, isDataLoading, dispatch])
 
     return (
-        <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
+        <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, loadFailed, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
             {children}
         </AppContext.Provider>
     )
