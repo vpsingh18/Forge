@@ -1,5 +1,5 @@
 import { addDaysISO } from './reports'
-import { parseLocalDate, todayISO } from './helpers'
+import { parseLocalDate, todayISO, toISODate } from './helpers'
 
 // Weekly goal: active days (a check-in or a completed workout) in a Monday-to-Sunday week.
 // The same rules are in points_ledger() in supabase/schema.sql.
@@ -7,6 +7,12 @@ export const DEFAULT_WEEKLY_GOAL = 3
 export const WEEKLY_GOAL_CHOICES = [2, 3, 4, 5]
 
 export const mondayOf = iso => addDaysISO(iso, -((parseLocalDate(iso).getDay() + 6) % 7))
+
+// Workouts repeat every week, so an exercise ticked before this Monday is to do again
+export const clearOldTicks = (exercises, today = todayISO()) => exercises.map(e =>
+    e.completed && !(e.completedAt && toISODate(new Date(e.completedAt)) >= mondayOf(today))
+        ? { ...e, completed: false, completedAt: null }
+        : e)
 
 export function goalForWeek(weeklyGoals, memberId, week) {
     const set = weeklyGoals.filter(g => g.memberId === memberId && g.weekStart <= week)
@@ -90,6 +96,8 @@ if (import.meta.env?.DEV) {
     const p = weeklyProgress('m', data(visits('2026-06-01', '2026-06-02', '2026-06-15', '2026-06-16', '2026-06-29', '2026-06-30', '2026-07-06')), '2026-07-07')
     console.assert(p.streak === 1 && p.best === 2 && p.done === 1 && p.freezeLeft, 'weeklyProgress', p)
     console.assert(mondayOf('2026-06-07') === '2026-06-01' && mondayOf('2026-06-08') === '2026-06-08', 'mondayOf')
+    const at = (...d) => ({ completed: true, completedAt: new Date(...d).toISOString() })
+    console.assert(clearOldTicks([at(2026, 5, 7, 23, 59), at(2026, 5, 8, 0, 1), { completed: true }], '2026-06-14').map(e => e.completed).join() === 'false,true,false', 'clearOldTicks')
     // 10 days away (+50), then two visits meeting a goal of 2 (+100), one with 4 workouts (capped at 100)
     const pts = localPoints('m', data(visits('2026-05-29', '2026-06-08', '2026-06-09'), { workoutLogs: Array.from({ length: 4 }, () => ({ memberId: 'm', logDate: '2026-06-09' })) }), '2026-06-10')
     console.assert(pts.month === 20 + 50 + 100 + 100, 'localPoints', pts)

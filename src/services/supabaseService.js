@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { DEFAULT_GYM_SETTINGS, isMinor, isUuid, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
+import { clearOldTicks } from '../utils/goals'
 import { LEGAL_VERSION, REQUIRED_CONSENTS } from '../data/legal'
 import {
     getLocalMemberAccounts,
@@ -660,8 +661,9 @@ export async function fetchAllData() {
     return {
         members,
         trainers,
-        // Archived workouts (replaced by a newer program) are history; everything else is current
-        workouts: (workoutsRes.data || []).filter(w => !w.archived_at).map(fromDbWorkout),
+        // Archived workouts (replaced by a newer program) are history and keep their ticks; everything else is current
+        workouts: (workoutsRes.data || []).filter(w => !w.archived_at).map(fromDbWorkout)
+            .map(w => ({ ...w, exercises: clearOldTicks(w.exercises) })),
         workoutHistory: (workoutsRes.data || []).filter(w => w.archived_at).map(fromDbWorkout),
         diets: (dietsRes.data || []).map(fromDbDiet),
         programs: (programsRes.data || []).map(p => ({
