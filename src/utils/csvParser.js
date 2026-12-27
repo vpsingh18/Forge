@@ -88,7 +88,10 @@ function pick(obj, aliases) {
     return ''
 }
 
-const isPastDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && toISODate(parseLocalDate(value)) === value && value <= todayISO()
+// Only YYYY-MM-DD: 10/01/2027 could be January or October, and the database refuses 25/12/2026
+const isDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && toISODate(parseLocalDate(value)) === value
+const isPastDate = value => isDate(value) && value <= todayISO()
+const dateErrors = fields => fields.filter(([, value]) => value && !isDate(value)).map(([label]) => `${label} must be a date written as YYYY-MM-DD`)
 console.assert(isPastDate('2020-02-29') && !isPastDate('2021-02-29') && !isPastDate('10/01/2024') && !isPastDate('2999-01-01'), 'isPastDate')
 
 // The amount in "₹4,500", "Rs. 4500" or "4500.50"; NaN if there is none
@@ -124,11 +127,13 @@ export function mapMemberRow(raw, index, existingMembers = [], trainers = []) {
     const rawType = pick(raw, ['membershipType', 'membership_type', 'plan_type', 'type', 'tier']).toLowerCase()
     const fileType = rawType.includes('pt') || rawType.includes('personal') || rawType.includes('premium') ? 'pt' : 'regular'
     const membershipType = rawType || !existing ? fileType : existing.membershipType
-    const joinDate = pick(raw, ['joinDate', 'join_date', 'start_date', 'joined']) || (existing ? existing.joinDate : todayISO())
+    const fileJoin = pick(raw, ['joinDate', 'join_date', 'start_date', 'joined'])
+    const joinDate = fileJoin || (existing ? existing.joinDate : todayISO())
     // A new member's join date in the old software is when they first joined, unless the file says otherwise
     const fileOriginalJoin = pick(raw, ['originalJoinDate', 'original_join_date', 'member_since', 'first_joined'])
     const dob = pick(raw, ['dob', 'date_of_birth', 'birth_date'])
-    const expiryDate = pick(raw, ['expiryDate', 'expiry_date', 'end_date', 'expiry', 'valid_until']) || existing?.expiryDate || ''
+    const fileExpiry = pick(raw, ['expiryDate', 'expiry_date', 'end_date', 'expiry', 'valid_until'])
+    const expiryDate = fileExpiry || existing?.expiryDate || ''
     const amountText = pick(raw, ['amountPaid', 'amount_paid', 'amount', 'fee', 'price'])
     const amountPaid = amountText ? parseAmount(amountText) : existing?.amountPaid ?? 0
     const trainerRef = pick(raw, ['trainerId', 'trainer_id', 'trainer', 'trainer_name'])
@@ -139,6 +144,7 @@ export function mapMemberRow(raw, index, existingMembers = [], trainers = []) {
     const errors = emailConflict(existing, email)
     if (!name) errors.push('Missing name')
     if (!expiryDate && !existing) errors.push('Missing expiry date')
+    errors.push(...dateErrors([['Expiry date', fileExpiry], ['Join date', fileJoin]]))
     if (Number.isNaN(amountPaid)) errors.push('Amount paid must be a number')
     for (const [label, value] of [['Date of birth', dob], ['Original join date', fileOriginalJoin]]) {
         if (value && !isPastDate(value)) errors.push(`${label} must be a past date written as YYYY-MM-DD`)
@@ -185,6 +191,7 @@ export function mapTrainerRow(raw, index, existingTrainers = []) {
     const existing = findExisting(existingTrainers, email, phone)
 
     const name = pick(raw, ['name', 'full_name', 'trainer_name']) || existing?.name || ''
+    const fileJoin = pick(raw, ['joinDate', 'join_date', 'start_date'])
     const experience = pickNumber(raw, ['experience', 'years', 'exp'], existing ? existing.experience : 2)
     const rating = Number(pick(raw, ['rating'])) || 4.7
     const certsRaw = pick(raw, ['certifications', 'certs', 'certificates'])
@@ -193,6 +200,7 @@ export function mapTrainerRow(raw, index, existingTrainers = []) {
     const errors = emailConflict(existing, email)
     if (!name) errors.push('Missing name')
     if (experience < 0) errors.push('Experience cannot be negative')
+    errors.push(...dateErrors([['Join date', fileJoin]]))
 
     return {
         rowIndex: index + 1,
@@ -214,7 +222,7 @@ export function mapTrainerRow(raw, index, existingTrainers = []) {
             specialization: pick(raw, ['specialization', 'specialty', 'focus']) || existing?.specialization || 'General Conditioning',
             experience,
             certifications,
-            joinDate: pick(raw, ['joinDate', 'join_date', 'start_date']) || (existing ? existing.joinDate : todayISO()),
+            joinDate: fileJoin || (existing ? existing.joinDate : todayISO()),
             sessionsThisMonth: pickNumber(raw, ['sessionsThisMonth', 'sessions'], existing?.sessionsThisMonth ?? 0),
         }
     }
@@ -238,6 +246,7 @@ export function mapMembershipUpdateRow(raw, index, existingMembers = []) {
     const errors = []
     if (!matched) errors.push('Member not found (match by email, phone, or exact name)')
     if (!expiryDate && !amountPaid && !rawType) errors.push('No membership fields to update')
+    errors.push(...dateErrors([['Expiry date', expiryDate]]))
 
     const updates = { id: matched?.id }
     if (expiryDate) {
@@ -259,6 +268,18 @@ export function mapMembershipUpdateRow(raw, index, existingMembers = []) {
             name: matched?.name || name || email || `Row ${index + 1}`,
         }
     }
+}
+
+// The whole file is saved at once, and the database refuses all of it if two rows are for the same email
+export function flagRepeatedRows(rows) {
+    const firstRow = new Map()
+    return rows.map(r => {
+        const email = (r.data.email || '').trim().toLowerCase()
+        if (!r.valid || !email) return r
+        if (firstRow.has(email)) return { ...r, valid: false, errors: [`Same email or person as row ${firstRow.get(email)}`] }
+        firstRow.set(email, r.rowIndex)
+        return r
+    })
 }
 
 export const SAMPLE_TEMPLATES = {
