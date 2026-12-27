@@ -51,7 +51,8 @@ export default function MemberDashboard() {
 
     // ── Get current member from state ──
     const memberData = findCurrentMember(state.members, user)
-    const todayWorkout = state.workouts.find(w => w.memberId === memberData?.id)
+    const weekday = new Date().toLocaleDateString('en-US', { weekday: 'long' }) // workouts store the day as 'Monday'
+    const todayWorkout = state.workouts.find(w => w.memberId === memberData?.id && w.day === weekday)
     const totalExercises = todayWorkout?.exercises.length || 0
     const completedExercises = todayWorkout?.exercises.filter(e => e.completed).length || 0
 
