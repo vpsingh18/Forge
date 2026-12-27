@@ -27,7 +27,8 @@ alter table public.profiles add column if not exists deleted_at timestamptz;
 alter table public.profiles drop constraint if exists profiles_role_check;
 alter table public.profiles add constraint profiles_role_check check (role in ('owner', 'trainer', 'member', 'admin'));
 
--- Helper function to read current user's role cleanly in RLS policies
+-- Helper function to read current user's role cleanly in RLS policies. A removed account has no role and no gym
+-- (current_user_gym_id below), so its old login can only read its own profile and consents.
 create or replace function public.current_user_role()
 returns text
 language sql
@@ -35,7 +36,7 @@ stable
 security definer
 set search_path = public
 as $$
-    select role from public.profiles where id = auth.uid();
+    select role from public.profiles where id = auth.uid() and deleted_at is null;
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -62,7 +63,7 @@ stable
 security definer
 set search_path = public
 as $$
-    select gym_id from public.profiles where id = auth.uid();
+    select gym_id from public.profiles where id = auth.uid() and deleted_at is null;
 $$;
 
 -- Subscription state; set server-side only (manually or by billing). 'inactive' makes the gym read-only.

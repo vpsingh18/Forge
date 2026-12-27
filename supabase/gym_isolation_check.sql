@@ -425,6 +425,62 @@ begin
     update public.gyms set founding = true where id = gB;
     r := r || ((case when (select trial_ends_at = created_at + interval '30 days' from public.gyms where id = gB) then 'PASS' else 'FAIL' end) || ' founding gym gets a 30-day trial');
 
+    -- ---------------------------------------------------------------- removed accounts (their login still works)
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    perform public.revoke_deleted_user(uTA, null);
+    perform public.revoke_deleted_user(uMemA, null);
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uTA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.members) = 0 and (select count(*) from public.sessions) = 0
+                      and (select count(*) from public.leads) = 0 and (select count(*) from public.notifications) = 0
+                      and (select count(*) from public.progress_logs) = 0 and (select count(*) from public.messages) = 0
+                      and (select count(*) from public.gyms) = 0 and (select count(*) from public.get_leaderboards()) = 0 then 'PASS' else 'FAIL' end) || ' removed trainer sees no gym data');
+    r := r || ((case when (select count(*) from public.profiles) = 1 and (select deleted_at from public.profiles where id = uTA) is not null then 'PASS' else 'FAIL' end) || ' removed trainer can read only their own profile (the app needs it to say the account was removed)');
+    update public.profiles set deleted_at = null where id = uTA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' removed trainer cannot restore themselves');
+    ok := false;
+    begin insert into public.leads (name, phone, gym_id) values ('Removed', '9000000005', gA); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' removed trainer cannot add a lead');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.members) = 0 and (select count(*) from public.sessions) = 0
+                      and (select count(*) from public.leads) = 0 and (select count(*) from public.notifications) = 0
+                      and (select count(*) from public.progress_logs) = 0 and (select count(*) from public.messages) = 0
+                      and (select count(*) from public.gyms) = 0 and (select count(*) from public.get_leaderboards()) = 0 then 'PASS' else 'FAIL' end) || ' removed member sees no gym data');
+    r := r || ((case when (select count(*) from public.profiles) = 1 and (select deleted_at from public.profiles where id = uMemA) is not null then 'PASS' else 'FAIL' end) || ' removed member can read only their own profile (the app needs it to say the account was removed)');
+    update public.profiles set deleted_at = null where id = uMemA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' removed member cannot restore themselves');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    perform public.restore_user_access('iso-trainer-a@forge.test');
+    perform public.restore_user_access('iso-member-a@forge.test');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uTA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.members where gym_id = gA) > 0 then 'PASS' else 'FAIL' end) || ' restored trainer sees the gym again (control)');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.members where id = mA) = 1 then 'PASS' else 'FAIL' end) || ' restored member sees their own record again (control)');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
     -- ---------------------------------------------------------------- read-only (inactive) gym A
     update public.gyms set subscription_status = 'inactive' where id = gA;
 
