@@ -6,7 +6,7 @@ import StatCard from '../../components/StatCard'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Avatar, Select, FormField } from '../../components/ui'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, isMinor, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS, monthlyRevenue } from '../../utils/helpers'
+import { formatCurrency, formatShortRupees, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, isMinor, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS, monthlyRevenue } from '../../utils/helpers'
 import { useSaveStatus } from '../../hooks/useSaveStatus'
 import { dueFollowUps } from '../../utils/leads'
 import { joinedOn, memberActivity, todayVsUsual, usesCheckIns } from '../../utils/reports'
@@ -151,7 +151,7 @@ export default function OwnerDashboard() {
                 />
                 <StatCard
                     label="Monthly Revenue"
-                    value={`₹${(monthRevenue / 100000).toFixed(2)}L`}
+                    value={formatShortRupees(monthRevenue)}
                     trend={revenueTrendPct == null ? 'No revenue last month' : `${Math.abs(revenueTrendPct)}% vs last month`}
                     trendDirection={revenueTrendPct > 0 ? 'up' : revenueTrendPct < 0 ? 'down' : 'none'}
                     trendVariant={revenueTrendPct == null || revenueTrendPct === 0 ? 'info' : undefined}
@@ -160,7 +160,7 @@ export default function OwnerDashboard() {
                 <StatCard
                     label="Renewals Due"
                     value={expiringMembers}
-                    trend={`₹${Math.round(expiringRevenue / 1000)}K at risk`}
+                    trend={`${formatShortRupees(expiringRevenue)} at risk`}
                     trendDirection="none"
                     trendVariant="danger"
                     sub={expiredMembers > 0 ? `${expiredMembers} in grace period` : `Next ${EXPIRING_WINDOW_DAYS} days`}

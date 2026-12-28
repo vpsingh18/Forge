@@ -84,11 +84,9 @@ export function calculateTotalCalories(exercises, weightKg) {
     }, 0)
 }
 
+// Rupees only for now: a gym with another currency saved also gets rupees
 const CURRENCY_CONFIG = {
     'INR (₹)': { locale: 'en-IN', currency: 'INR' },
-    'USD ($)': { locale: 'en-US', currency: 'USD' },
-    'EUR (€)': { locale: 'en-IE', currency: 'EUR' },
-    'GBP (£)': { locale: 'en-GB', currency: 'GBP' },
 }
 
 /**
@@ -101,6 +99,15 @@ export function formatCurrency(amount, currencySetting = 'INR (₹)') {
         currency: cfg.currency,
         maximumFractionDigits: 0
     }).format(Number(amount) || 0)
+}
+
+/**
+ * Short rupee amount for a KPI card: ₹800, ₹45.5K, ₹1.50L. Rounded down below a lakh, so ₹99,999 is not shown as ₹100K
+ */
+export function formatShortRupees(amount) {
+    if (amount >= 100000) return `₹${(amount / 100000).toFixed(2)}L`
+    if (amount >= 1000) return `₹${Math.floor(amount / 100) / 10}K`
+    return formatCurrency(amount)
 }
 
 /**
@@ -797,4 +804,5 @@ if (import.meta.env?.DEV) {
     const personal = { metric: 'checkins', startDate: '2026-01-10', endDate: '2026-02-06', target: 1, personalIncrease: 20 } // 28 days
     console.assert(personalTarget(personal, 'm', att, logs, '2026-01-10') === 2 && personalTarget({ ...personal, target: 9 }, 'm', att, logs, '2026-01-10') === 9
         && personalTarget({ ...personal, metric: 'kcal' }, 'm', att, logs, '2026-01-11') === 180, 'personalTarget')
+    console.assert([0, 999, 1000, 45500, 99999, 100000, 150000].map(formatShortRupees).join() === '₹0,₹999,₹1K,₹45.5K,₹99.9K,₹1.00L,₹1.50L', 'formatShortRupees')
 }
