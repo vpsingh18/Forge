@@ -16,7 +16,6 @@ export function generateTemporaryPassword() {
     const lower = 'abcdefghijkmnopqrstuvwxyz'
     const digits = '23456789'
     const symbols = '!@#$%'
-    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)]
     const all = upper + lower + digits + symbols
     // Drawn again until every kind of character is in it; crypto, because Math.random can be predicted
     let password
