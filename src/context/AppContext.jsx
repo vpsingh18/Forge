@@ -326,6 +326,12 @@ function appReducer(state, action) {
                 notifications: [].concat(action.payload, state.notifications),
             }
 
+        // A record shown before it was saved, and the save failed: put the earlier version back, or take it off
+        case 'UNDO_UNSAVED': {
+            const { list, id, previous } = action.payload
+            return { ...state, [list]: state[list].flatMap(r => (r.id !== id ? [r] : previous ? [previous] : [])) }
+        }
+
         case 'ADD_MESSAGE':
             return {
                 ...state,
@@ -483,6 +489,16 @@ function isLatestProgressLog(logs, log) {
 }
 
 // Reducer-only actions that load server data; everything else is a user change that gets persisted
+// Actions undone on screen when their save fails, so trying again isn't refused as a clash or "already checked in"
+const UNDO_LISTS = {
+    ADD_SESSION: 'sessions',
+    ADD_CLIENT_ATTENDANCE: 'clientAttendance',
+    ADD_TRAINER_ATTENDANCE: 'trainerAttendance',
+    ADD_MESSAGE: 'messages',
+    ADD_PROGRAM: 'programs',
+    UPDATE_SESSION_ATTENDANCE: 'sessions',
+}
+
 const SYNC_ACTIONS = new Set(['LOAD_ALL_DATA', 'RESET_DATA', 'LOAD_PHOTO_IMAGES'])
 
 function persistActionToDb(action, currentState, currentUser) {
@@ -759,6 +775,12 @@ export function AppProvider({ children }) {
             .catch(err => {
                 console.error(`Failed to persist ${action.type}:`, err)
                 setSaveError(true)
+                const list = UNDO_LISTS[action.type]
+                // Not the automatic closing of past sessions (no checkIn): undoing that would start it again, endlessly
+                if (list && (action.type !== 'UPDATE_SESSION_ATTENDANCE' || action.payload.checkIn)) {
+                    const { id } = action.payload
+                    rawDispatch({ type: 'UNDO_UNSAVED', payload: { list, id, previous: currentState[list].find(r => r.id === id) } })
+                }
                 return false
             })
             .finally(() => {
@@ -781,7 +803,7 @@ export function AppProvider({ children }) {
     }, [state.sessions, isDataLoading, dispatch])
 
     return (
-        <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, loadFailed, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
+        <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, loadFailed, refreshData, saveError, showSaveError: () => setSaveError(true), clearSaveError: () => setSaveError(false) }}>
             {children}
         </AppContext.Provider>
     )

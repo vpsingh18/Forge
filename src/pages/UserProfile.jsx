@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { useAuth } from '../context/AuthContext'
 import { getInitials, findCurrentTrainer, DEFAULT_GYM_SETTINGS } from '../utils/helpers'
+import { useSaveStatus } from '../hooks/useSaveStatus'
 import { Save, CheckCircle2, Star, Users, ShieldCheck } from 'lucide-react'
 
 export default function UserProfile() {
-    const { state, dispatch } = useApp()
+    const { state, dispatch, showSaveError } = useApp()
     const { user, updateUserProfile } = useAuth()
 
     const isTrainer = user?.role === 'trainer'
@@ -14,7 +15,7 @@ export default function UserProfile() {
     const currentGymSettings = state.settings || DEFAULT_GYM_SETTINGS
 
     const [draft, setDraft] = useState(null)
-    const [saved, setSaved] = useState(false)
+    const { saving, saved, track } = useSaveStatus()
 
     const form = draft ?? (isTrainer ? {
         name: trainerData?.name || user?.name || '',
@@ -41,14 +42,19 @@ export default function UserProfile() {
     const phoneError = form.phone && !/^\+?[\d\s-]{10,}$/.test(form.phone) ? 'Invalid phone format' : ''
     const experienceError = isTrainer && String(form.experience ?? '') !== '' && !(Number(form.experience) >= 0) ? 'Experience cannot be negative' : ''
 
-    const handleSave = async (e) => {
+    const handleSave = (e) => {
         e.preventDefault()
-        if (phoneError || experienceError) return
+        if (saving || phoneError || experienceError) return
         const nextName = form.name.trim() || user?.name || 'User'
+        const saves = []
+        const saveAccount = patch => saves.push(updateUserProfile(patch).then(ok => {
+            if (!ok) showSaveError()
+            return ok
+        }))
 
         if (isTrainer) {
             if (trainerData) {
-                dispatch({
+                saves.push(dispatch({
                     type: 'UPDATE_TRAINER',
                     payload: {
                         id: trainerData.id,
@@ -58,24 +64,24 @@ export default function UserProfile() {
                         experience: Number(form.experience) || 0,
                         certifications: form.certifications,
                     },
-                })
+                }))
             }
-            await updateUserProfile({ name: nextName })
+            saveAccount({ name: nextName })
         } else if (isOwner) {
             const nextGymName = form.gymName.trim() || DEFAULT_GYM_SETTINGS.gymName
-            dispatch({
+            saves.push(dispatch({
                 type: 'SAVE_SETTINGS',
                 payload: {
                     ...currentGymSettings,
                     gymName: nextGymName,
                 },
-            })
-            await updateUserProfile({ name: nextName, gymName: nextGymName, phone: form.phone.trim() })
+            }))
+            saveAccount({ name: nextName, gymName: nextGymName, phone: form.phone.trim() })
         }
 
-        setDraft(null)
-        setSaved(true)
-        setTimeout(() => setSaved(false), 2500)
+        // edits made while it was saving stay
+        track(Promise.all(saves).then(done => done.every(Boolean)),
+            () => setDraft(current => (current === draft ? null : current)))
     }
 
     const displayName = (isTrainer ? trainerData?.name : null) || user?.name || 'User'
@@ -259,8 +265,8 @@ export default function UserProfile() {
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button type="submit" className="btn btn-primary btn-sm" disabled={!!phoneError || !!experienceError}>
-                        <Save size={15} /> Update Profile
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !!phoneError || !!experienceError}>
+                        <Save size={15} /> {saving ? 'Saving…' : 'Update Profile'}
                     </button>
                 </div>
             </form>

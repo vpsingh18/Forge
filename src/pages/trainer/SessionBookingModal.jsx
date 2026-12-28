@@ -4,6 +4,7 @@ import Modal from '../../components/Modal'
 import MiniCalendar from '../../components/MiniCalendar'
 import { Avatar, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { findSessionClashes, todayISO } from '../../utils/helpers'
+import { useSaveStatus } from '../../hooks/useSaveStatus'
 
 // shortcut: fixed gym hours (5 AM–10 PM); read them from gym Settings once open/close times are added there
 const GYM_OPEN_HOUR = 5
@@ -101,7 +102,7 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
     const [timeFrom, setTimeFrom] = useState('')
     const [timeTo, setTimeTo] = useState('')
     const [notes, setNotes] = useState('')
-    const [done, setDone] = useState(false)
+    const booking = useSaveStatus(900)
     const [customTime, setCustomTime] = useState(false)
     // "HH:MM" strings compare correctly as text
     const endBeforeStart = !!(timeFrom && timeTo && timeTo <= timeFrom)
@@ -116,22 +117,20 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
     const nextSlot = t => TIME_SLOTS[TIME_SLOTS.indexOf(t) + 1]
 
     function reset() {
-        setStep(1); setClientId(null); setDate(''); setTimeFrom(''); setTimeTo(''); setNotes(''); setDone(false); setClashError(''); setCustomTime(false)
+        setStep(1); setClientId(null); setDate(''); setTimeFrom(''); setTimeTo(''); setNotes(''); booking.reset(); setClashError(''); setCustomTime(false)
     }
 
     function handleClose() { reset(); onClose() }
 
     function handleConfirm() {
-        if (done || endBeforeStart) return
+        if (booking.saving || booking.saved || endBeforeStart) return
         if (startHasPassed(date, timeFrom)) { setClashError('Start time has already passed.'); return }
         const clash = clashesFor(timeFrom, timeTo)[0]
         if (clash) {
             setClashError(`Clashes with ${clash.clientName || 'another session'} (${clash.timeFrom}–${clash.timeTo || '?'}, ${clash.status}).`)
             return
         }
-        onConfirm({ clientId, clientName: selectedClient.name, date, timeFrom, timeTo, notes })
-        setDone(true)
-        setTimeout(() => { reset(); onClose() }, 900)
+        booking.track(onConfirm({ clientId, clientName: selectedClient.name, date, timeFrom, timeTo, notes }), null, handleClose)
     }
 
     const STEP_LABELS = ['Select Member', 'Pick Date', 'Time Slot']
@@ -295,12 +294,12 @@ export default function SessionBookingModal({ isOpen, onClose, ptClients, onConf
                         <FormActions align="between">
                             <button className="btn btn-secondary btn-sm" onClick={() => setStep(2)}>← Back</button>
                             <button
-                                className={`btn btn-sm ${done ? 'btn-secondary' : 'btn-primary'}`}
-                                disabled={!timeFrom || !timeTo || endBeforeStart || startPassed || done}
+                                className={`btn btn-sm ${booking.saved ? 'btn-secondary' : 'btn-primary'}`}
+                                disabled={!timeFrom || !timeTo || endBeforeStart || startPassed || booking.saving || booking.saved}
                                 onClick={handleConfirm}
                                 style={{ minWidth: 148, opacity: timeFrom && timeTo && !endBeforeStart && !startPassed ? 1 : 0.4 }}
                             >
-                                {done ? '✓ Session Booked!' : 'Confirm Session'}
+                                {booking.saving ? 'Booking…' : booking.saved ? '✓ Session Booked!' : 'Confirm Session'}
                             </button>
                         </FormActions>
                     </div>

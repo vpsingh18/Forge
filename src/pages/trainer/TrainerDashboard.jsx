@@ -67,9 +67,10 @@ export default function TrainerDashboard() {
     const [sessionModal, setSessionModal] = useState(false)
     const [attendanceModal, setAttendanceModal] = useState(false)
 
-    function handleBookSession(form) {
-        if (!trainerData) return
-        dispatch({
+    // These resolve once the save has worked or failed, so the popups confirm only what was really saved
+    async function handleBookSession(form) {
+        if (!trainerData) return false
+        return dispatch({
             type: 'ADD_SESSION',
             payload: {
                 id: generateUuid(),
@@ -81,40 +82,41 @@ export default function TrainerDashboard() {
         })
     }
 
-    function handleClockIn() {
-        if (!trainerData) return
-        dispatch({
+    async function handleClockIn() {
+        if (!trainerData) return false
+        return dispatch({
             type: 'ADD_TRAINER_ATTENDANCE',
             payload: { id: generateUuid(), trainerId: trainerData.id, date: today, clockIn: nowTime(), clockOut: null }
         })
     }
 
-    function handleClockOut() {
-        if (!trainerData) return
-        dispatch({
+    async function handleClockOut() {
+        if (!trainerData) return false
+        return dispatch({
             type: 'ADD_TRAINER_ATTENDANCE',
             payload: { ...(trainerRecord || {}), trainerId: trainerData.id, date: today, clockOut: nowTime() }
         })
     }
 
-    function handleMarkClientAttendance(member) {
+    async function handleMarkClientAttendance(member) {
         if (!trainerData) return { blocked: 'error' }
         const existing = (state.clientAttendance || []).find(
             r => r.memberId === member.id && r.date === today
         )
         if (existing) return { blocked: 'already', time: existing.time }
         if (computeMemberStatus(member.expiryDate, member.status) === 'expired') return { blocked: 'expired' }
-        dispatch({
+        const ok = await dispatch({
             type: 'ADD_CLIENT_ATTENDANCE',
             payload: {
                 id: generateUuid(), memberId: member.id, memberName: member.name,
                 date: today, time: nowTime(), markedBy: trainerData.id,
             }
         })
+        return ok ? {} : { blocked: 'error' }
     }
 
     // One check-in for a PT session: marks the session Attended and records the client's gym attendance
-    function handleSessionCheckIn(sessionId) {
+    async function handleSessionCheckIn(sessionId) {
         const session = (state.sessions || []).find(s => s.id === sessionId)
         if (!session || session.trainerId !== trainerData?.id) return { blocked: 'notMine' }
         const name = session.clientName
@@ -123,11 +125,12 @@ export default function TrainerDashboard() {
         if (session.status !== 'Confirmed') return { blocked: 'notConfirmed', name, status: session.status }
         const member = state.members.find(m => m.id === session.memberId)
         if (member) {
-            const gym = handleMarkClientAttendance(member)
-            if (gym?.blocked === 'expired') return { blocked: 'expired', name, expiryDate: member.expiryDate }
+            const gym = await handleMarkClientAttendance(member)
+            if (gym.blocked === 'expired') return { blocked: 'expired', name, expiryDate: member.expiryDate }
+            if (gym.blocked === 'error') return { blocked: 'error', name }
         }
-        dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: session.id, status: 'Completed', checkIn: nowTime() } })
-        return { name }
+        const ok = await dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: session.id, status: 'Completed', checkIn: nowTime() } })
+        return ok ? { name } : { blocked: 'error', name }
     }
 
     // PT clients first; sort is stable so existing order holds within each group

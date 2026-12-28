@@ -36,14 +36,18 @@ export default function Messages() {
 
     const handleSend = () => {
         if (!canSend) return
+        const content = text.trim()
         const msg = {
             id: generateUuid(),
             senderId: memberChatId,
             receiverId: trainerChatId,
-            content: text.trim(),
+            content,
             sentAt: todayISO()
         }
-        dispatch({ type: 'ADD_MESSAGE', payload: msg })
+        dispatch({ type: 'ADD_MESSAGE', payload: msg }).then(ok => {
+            // not sent: put it back in the box, before anything typed since
+            if (!ok) setText(current => (current ? `${content}\n${current}` : content))
+        })
         setText('')
     }
 

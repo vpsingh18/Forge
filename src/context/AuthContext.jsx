@@ -267,9 +267,8 @@ export function AuthProvider({ children }) {
         setLoadError(null)
     }
 
+    // Resolves true once saved, false if it failed (the name shown then stays as it was)
     const updateUserProfile = async (patch) => {
-        if (!patch) return
-        setUser(prev => (prev ? { ...prev, ...patch } : prev))
         if (isSupabaseConfigured && supabase && isUuid(user?.id)) {
             const dbPatch = {}
             if (patch.name !== undefined) dbPatch.name = patch.name
@@ -277,14 +276,22 @@ export function AuthProvider({ children }) {
             if (patch.avatar !== undefined) dbPatch.avatar_url = patch.avatar
             if (Object.keys(dbPatch).length > 0) {
                 const { error } = await supabase.from('profiles').update(dbPatch).eq('id', user.id)
-                if (error) console.error('Supabase updateProfile error:', error.message)
+                if (error) {
+                    console.error('Supabase updateProfile error:', error.message)
+                    return false
+                }
             }
             // phone has no profiles column; kept in the user's own auth metadata
             if (patch.phone !== undefined) {
                 const { error } = await supabase.auth.updateUser({ data: { phone: patch.phone } })
-                if (error) console.error('Supabase update phone error:', error.message)
+                if (error) {
+                    console.error('Supabase update phone error:', error.message)
+                    return false
+                }
             }
         }
+        setUser(prev => (prev ? { ...prev, ...patch } : prev))
+        return true
     }
 
     // Reads the account again, e.g. after the gym recorded a parent's consent. Throws if it couldn't be loaded.
