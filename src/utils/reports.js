@@ -1,5 +1,5 @@
 import { addDaysISO, computeMemberStatus, computeRenewalStats, daysUntil, getMemberPendingAmount, lastCompletedRenewalMonth, parseLocalDate, RENEWAL_GRACE_DAYS, resolveMemberPlan, todayISO, toISODate } from './helpers'
-import { analyzeTrends, mapGoalToEnum } from './trendEngine'
+import { goalTrend } from './trendEngine'
 
 // Definitions shared by every report: an active member has an unexpired membership; churn is not renewing
 // within the 15-day grace period, counted in the month the renewal was due (computeRenewalStats).
@@ -249,16 +249,11 @@ export function renewalsSaved(renewals, reminders, members, settings, today = to
     })
 }
 
-// What shows that a goal is being reached: muscle for Strength, body fat for General Fitness, weight for the others
-const GOAL_METRIC = { HYPERTROPHY: 'muscleMass', RECOMPOSITION: 'bodyFat' }
-
 // Clients whose measurement moved the way their goal needs, first progress log that has it against the latest
 export function trainerOutcomes(trainer, members, progressLogs) {
     const results = members.filter(m => m.trainerId === trainer.id).flatMap(m => {
-        const goal = mapGoalToEnum(m.goal)
-        const metric = GOAL_METRIC[goal] || 'weight'
-        const logs = (progressLogs.find(p => p.memberId === m.id)?.logs || []).filter(l => l[metric] != null)
-        return logs.length < 2 ? [] : [analyzeTrends(logs[logs.length - 1], logs[0], goal).metrics[metric].sentiment === 'POSITIVE']
+        const { sentiment } = goalTrend(progressLogs.find(p => p.memberId === m.id)?.logs || [], m.goal)
+        return sentiment ? [sentiment === 'POSITIVE'] : []
     })
     const improved = results.filter(Boolean).length
     return { id: trainer.id, name: trainer.name, measured: results.length, improved, share: pct(improved, results.length) }

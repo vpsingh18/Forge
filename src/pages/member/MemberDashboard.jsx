@@ -8,7 +8,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
 import { addDaysISO, getInitials, formatDate, daysUntil, findCurrentMember, computeMemberStatus, todayISO, isTrainerRatingDue, timeToMinutes, formatTime12, sessionDisplay, getTimeframeRange } from '../../utils/helpers'
-import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
+import { goalTrend } from '../../utils/trendEngine'
 import { localPoints, weeklyProgress } from '../../utils/goals'
 import ProgressRing from '../../components/ProgressRing'
 import WeeklyGoalSelect from '../../components/WeeklyGoalSelect'
@@ -111,13 +111,13 @@ export default function MemberDashboard() {
     const kcalThisWeek = sumKcal(myWorkoutLogs.filter(l => l.logDate >= weekStart && l.logDate <= today))
     const kcalLastWeek = sumKcal(myWorkoutLogs.filter(l => l.logDate >= lastWeekStart && l.logDate < weekStart))
 
-    // Goal progress: weight change from the first to the latest progress log, judged against the member's goal
+    // Goal progress: change in the measurement that shows the member's goal, from the first to the latest progress log
     const myLogs = state.progressLogs.find(e => e.memberId === memberData?.id)?.logs ?? []
-    const firstLog = myLogs[0]
-    const latestLog = myLogs[myLogs.length - 1]
-    const hasGoalTrend = myLogs.length >= 2 && firstLog.weight != null && latestLog.weight != null
-    const weightChange = hasGoalTrend ? Number(latestLog.weight) - Number(firstLog.weight) : 0
-    const goalSentiment = hasGoalTrend ? analyzeTrends(latestLog, firstLog, mapGoalToEnum(memberData?.goal)).metrics.weight.sentiment : null
+    const { metric: goalMetric, first: firstLog, latest: latestLog, sentiment: goalSentiment } = goalTrend(myLogs, memberData?.goal)
+    const goalChange = goalSentiment ? Number(latestLog[goalMetric]) - Number(firstLog[goalMetric]) : 0
+    const goalUnit = goalMetric === 'bodyFat' ? '%' : 'KG'
+    const goalNow = goalMetric === 'weight' ? memberWeight : latestLog?.[goalMetric]
+    const goalNowLabel = { weight: 'Now', muscleMass: 'Muscle now', bodyFat: 'Body fat now' }[goalMetric]
 
     // Next PT session: first one in the PT Sessions page's "Upcoming" tab (same rule, sessionDisplay)
     const nextSession = (state.sessions || [])
@@ -198,11 +198,11 @@ export default function MemberDashboard() {
                 />
                 <StatCard
                     label="Goal Progress"
-                    value={hasGoalTrend ? `${weightChange > 0 ? '+' : ''}${weightChange.toFixed(1)}KG` : '—'}
-                    trend={!hasGoalTrend ? 'No trend yet' : goalSentiment === 'POSITIVE' ? 'On track' : goalSentiment === 'NEGATIVE' ? 'Off track' : 'Steady'}
+                    value={goalSentiment ? `${goalChange > 0 ? '+' : ''}${goalChange.toFixed(1)}${goalUnit}` : '—'}
+                    trend={!goalSentiment ? 'No trend yet' : goalSentiment === 'POSITIVE' ? 'On track' : goalSentiment === 'NEGATIVE' ? 'Off track' : 'Steady'}
                     trendDirection="none"
                     trendVariant={goalSentiment === 'POSITIVE' ? 'success' : goalSentiment === 'NEGATIVE' ? 'danger' : 'info'}
-                    sub={`Now ${memberWeight ? `${memberWeight}KG` : '—'} · ${hasGoalTrend ? `since ${formatDate(firstLog.date)}` : 'log progress to track'}`}
+                    sub={`${goalNowLabel} ${goalNow ? `${goalNow}${goalUnit}` : '—'} · ${goalSentiment ? `since ${formatDate(firstLog.date)}` : 'log progress to track'}`}
                 />
                 <StatCard
                     label="Points This Month"

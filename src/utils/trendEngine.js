@@ -176,3 +176,19 @@ export function mapGoalToEnum(goalString) {
     }
     return map[goalString] ?? 'FAT_LOSS'
 }
+
+// What shows that a goal is being reached: muscle for Strength, body fat for General Fitness, weight for the others
+const GOAL_METRIC = { HYPERTROPHY: 'muscleMass', RECOMPOSITION: 'bodyFat' }
+
+/**
+ * Progress towards a goal: its measurement in the first log that has it against the latest.
+ * `sentiment` is null until there are two readings.
+ */
+export function goalTrend(logs, goalString) {
+    const goal = mapGoalToEnum(goalString)
+    const metric = GOAL_METRIC[goal] || 'weight'
+    const readings = logs.filter(l => l[metric] != null)
+    const first = readings[0]
+    const latest = readings[readings.length - 1]
+    return { metric, first, latest, sentiment: readings.length < 2 ? null : analyzeTrends(latest, first, goal).metrics[metric].sentiment }
+}
