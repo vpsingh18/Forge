@@ -1769,10 +1769,22 @@ drop policy if exists "authenticated_read_programs" on public.programs;
 create policy "authenticated_read_programs" on public.programs
     for select using (auth.role() = 'authenticated');
 
--- Workouts: trainers manage client workouts; members read their own and tick off exercises (logging them earns points)
+-- Workouts: a trainer changes only their own clients' workouts and reads any in the gym; members read their own and tick off exercises (logging them earns points)
 drop policy if exists "trainer_assigned_workouts" on public.workouts;
-create policy "trainer_assigned_workouts" on public.workouts
-    for all using ((select public.current_user_role()) = 'trainer');
+
+drop policy if exists "trainer_own_client_workouts" on public.workouts;
+create policy "trainer_own_client_workouts" on public.workouts
+    for all using (
+        (select public.current_user_role()) = 'trainer'
+        and member_id in (
+            select id from public.members
+            where trainer_id in (select id from public.trainers where profile_id = (select auth.uid()))
+        )
+    );
+
+drop policy if exists "trainer_read_workouts" on public.workouts;
+create policy "trainer_read_workouts" on public.workouts
+    for select using ((select public.current_user_role()) = 'trainer');
 
 drop policy if exists "member_read_own_workouts" on public.workouts;
 create policy "member_read_own_workouts" on public.workouts
@@ -1806,12 +1818,25 @@ drop trigger if exists protect_workout_content on public.workouts;
 create trigger protect_workout_content before update on public.workouts
     for each row execute function public.protect_workout_content();
 
--- Diets: trainers manage PT client diets; members read their own
+-- Diets: a trainer changes only their own clients' diets (saving replaces the plan, with no old copy kept);
+-- trainers read any diet in the gym, members read their own
 drop policy if exists "trainer_assigned_diets" on public.diets;
-create policy "trainer_assigned_diets" on public.diets
+
+drop policy if exists "trainer_own_client_diets" on public.diets;
+create policy "trainer_own_client_diets" on public.diets
     for all using (
-        public.current_user_role() = 'trainer'
-        or member_id in (select id from public.members where profile_id = auth.uid())
+        (select public.current_user_role()) = 'trainer'
+        and member_id in (
+            select id from public.members
+            where trainer_id in (select id from public.trainers where profile_id = (select auth.uid()))
+        )
+    );
+
+drop policy if exists "trainer_member_read_diets" on public.diets;
+create policy "trainer_member_read_diets" on public.diets
+    for select using (
+        (select public.current_user_role()) = 'trainer'
+        or member_id in (select id from public.members where profile_id = (select auth.uid()))
     );
 
 -- Sessions: the trainer has full access to their sessions; the member can read and update (cancel) theirs only.

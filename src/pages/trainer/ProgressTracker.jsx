@@ -6,6 +6,7 @@ import { generateUuid, findCurrentTrainer, getStatusTag, computeMemberStatus, to
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, Avatar, EmptyState, DataTable, FormField, FormGrid, FormActions, DateInput } from '../../components/ui'
 import Modal from '../../components/Modal'
+import { useSaveStatus } from '../../hooks/useSaveStatus'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 
 const PREVIEW_METRICS = [
@@ -85,7 +86,7 @@ export default function ProgressTracker() {
     const [logClient, setLogClient] = useState(null)
     const [historyClient, setHistoryClient] = useState(null)
     const [logForm, setLogForm] = useState({})
-    const [logSaved, setLogSaved] = useState(false)
+    const logSave = useSaveStatus(800)
     const [logErrors, setLogErrors] = useState({})
 
     function getClientLogs(id) {
@@ -104,20 +105,20 @@ export default function ProgressTracker() {
             boneMass: '',
             bodyWater: '',
         })
-        setLogSaved(false)
+        logSave.reset()
         setLogErrors({})
         setLogClient(client)
     }
 
-    function closeLog() { setLogClient(null); setLogForm({}); setLogSaved(false); setLogErrors({}) }
+    function closeLog() { setLogClient(null); setLogForm({}); logSave.reset(); setLogErrors({}) }
 
     function handleLogSave() {
-        if (logSaved) return
+        if (logSave.saving || logSave.saved) return
         const errors = validateLog(logForm, todayISO())
         setLogErrors(errors)
         if (Object.keys(errors).length) return
         const num = k => logForm[k] !== '' && logForm[k] != null ? parseFloat(logForm[k]) : null
-        dispatch({
+        logSave.track(dispatch({
             type: 'ADD_PROGRESS_LOG',
             payload: {
                 memberId: logClient.id,
@@ -129,9 +130,7 @@ export default function ProgressTracker() {
                     bodyWater: num('bodyWater'), age: logClient.age ?? null,
                 }
             }
-        })
-        setLogSaved(true)
-        setTimeout(closeLog, 800)
+        }), null, closeLog)
     }
 
     return (
@@ -275,13 +274,13 @@ export default function ProgressTracker() {
                     <FormActions>
                         <button className="btn btn-secondary btn-sm" onClick={closeLog}>Cancel</button>
                         <button
-                            className={`btn btn-sm ${logSaved ? 'btn-secondary' : 'btn-primary'}`}
+                            className={`btn btn-sm ${logSave.saved ? 'btn-secondary' : 'btn-primary'}`}
                             onClick={handleLogSave}
-                            disabled={logSaved}
+                            disabled={logSave.saving || logSave.saved}
                             style={{ minWidth: 148 }}
                         >
                             <Save size={13} />
-                            {logSaved ? '✓ Saved!' : 'Save Progress'}
+                            {logSave.saving ? 'Saving…' : logSave.saved ? '✓ Saved!' : 'Save Progress'}
                         </button>
                     </FormActions>
                 </div>

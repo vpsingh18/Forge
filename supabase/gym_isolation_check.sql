@@ -283,6 +283,8 @@ begin
         from generate_series(1, 12) i join public.members m on m.email = 'iso-rank-' || i || '@forge.test' cross join lateral generate_series(1, i) k;
     update public.members set hide_from_leaderboard = true where email = 'iso-rank-12@forge.test';
     insert into public.workouts (member_id, name, exercises, gym_id) values (mA, 'W', '[{"id":"e1","name":"Squat","sets":3,"completed":false}]', gA) returning id into wA;
+    insert into public.workouts (member_id, name, exercises, gym_id) values (mShA, 'Other', '[]', gA);
+    insert into public.diets (member_id, trainer_id, target_calories, gym_id) values (mA, tA, 2000, gA), (mShA, null, 2100, gA);
     insert into public.challenges (title, metric, target, reward_points, target_silver, silver_points, start_date, end_date, gym_id)
         values ('Tiers', 'workouts', 1, 70, 5, 80, ist::date - 3, ist::date + 3, gA) returning id into cA;
     insert into public.challenges (title, metric, target, reward_points, personal_increase, start_date, end_date, gym_id)
@@ -307,6 +309,12 @@ begin
     delete from public.workouts where id = wA;
     get diagnostics n = row_count;
     r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' member cannot delete a workout');
+    update public.diets set target_calories = 9999;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 and (select count(*) from public.diets) = 1 then 'PASS' else 'FAIL' end) || ' member reads only their own diet and cannot change it');
+    delete from public.diets;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' member cannot delete a diet');
     select month_points into n from public.get_my_points();
     ok := false;
     begin insert into public.workout_logs (member_id, workout_id, log_date) values (mA, wA, ist::date - 5); exception when others then ok := true; end;
@@ -399,6 +407,31 @@ begin
     update public.workouts set name = 'T2' where member_id = mA and name = 'T';
     get diagnostics n = row_count;
     r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can create and change a workout (control)');
+    -- Member A is trainer A's client, Shared A is not
+    ok := false;
+    begin insert into public.workouts (member_id, name, exercises) values (mShA, 'T', '[]'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot give a workout to someone else''s client');
+    update public.workouts set archived_at = now() where member_id = mShA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 and (select count(*) from public.workouts where member_id = mShA) = 1 then 'PASS' else 'FAIL' end) || ' trainer can read but not change another member''s workout');
+    delete from public.workouts where member_id = mShA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' trainer cannot delete another member''s workout');
+    ok := false;
+    begin update public.workouts set member_id = mShA where member_id = mA and name = 'T2'; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot move a workout to another member');
+    -- saved the way the app does it
+    insert into public.diets (member_id, trainer_id, target_calories) values (mA, tA, 2200) on conflict (member_id) do update set target_calories = excluded.target_calories;
+    r := r || ((case when (select target_calories from public.diets where member_id = mA) = 2200 then 'PASS' else 'FAIL' end) || ' trainer can save their own client''s diet (control)');
+    ok := false;
+    begin insert into public.diets (member_id, trainer_id, target_calories) values (mShA, tA, 2200) on conflict (member_id) do update set target_calories = excluded.target_calories; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot save a diet for someone else''s client');
+    update public.diets set target_calories = 9999 where member_id = mShA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 and (select target_calories from public.diets where member_id = mShA) = 2100 then 'PASS' else 'FAIL' end) || ' trainer can read but not change another member''s diet');
+    ok := false;
+    begin update public.diets set member_id = mShB where member_id = mA; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot move a diet to another member');
     insert into public.weekly_goals (member_id, week_start, goal) values (mA, wk + 7, 4) on conflict (member_id, week_start) do update set goal = 4;
     r := r || ((case when (select goal from public.weekly_goals where member_id = mA) = 4 then 'PASS' else 'FAIL' end) || ' trainer can adjust a client''s weekly goal');
     ok := false;

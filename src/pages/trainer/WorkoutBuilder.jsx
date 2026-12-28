@@ -8,6 +8,7 @@ import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
 import { useUndoableDelete } from '../../hooks/useUndoableDelete'
+import { useSaveStatus } from '../../hooks/useSaveStatus'
 import './WorkoutBuilder.css'
 
 const EXERCISE_LIBRARY = [
@@ -137,7 +138,9 @@ export default function WorkoutBuilder() {
     const [programName, setProgramName] = useState('My Program')
     const [days, setDays] = useState([])
     const [activeDayId, setActiveDayId] = useState(null)
-    const [saved, setSaved] = useState(false)
+    const { saving, saved, track } = useSaveStatus(1500)
+    const draft = useRef(null)
+    useEffect(() => { draft.current = { days, programName } }, [days, programName])
 
     const [categoryFilter, setCategoryFilter] = useState('All')
     const [muscleFilter, setMuscleFilter] = useState('All')
@@ -274,8 +277,8 @@ export default function WorkoutBuilder() {
     }
 
     const handleSave = () => {
-        if (!programName.trim() || days.length === 0) return
-        dispatch({
+        if (saving || saved || !programName.trim() || days.length === 0) return
+        track(dispatch({
             type: 'ADD_PROGRAM',
             payload: {
                 id: generateUuid(),
@@ -284,14 +287,13 @@ export default function WorkoutBuilder() {
                 createdBy: user?.id ?? null,
                 days,
             }
-        })
-        setSaved(true)
-        setTimeout(() => {
-            setSaved(false)
+        }), null, () => {
+            // changes made since pressing Save aren't in the saved program: keep them on screen
+            if (draft.current.days !== days || draft.current.programName !== programName) return
             setDays([])
             setActiveDayId(null)
             setProgramName('My Program')
-        }, 1500)
+        })
     }
 
     const totalExercises = days.reduce((acc, d) => acc + d.exercises.length, 0)
@@ -382,10 +384,11 @@ export default function WorkoutBuilder() {
                             <button
                                 className={`btn btn-sm ${saved ? 'btn-secondary' : 'btn-primary'}`}
                                 onClick={handleSave}
+                                disabled={saving || saved}
                                 style={{ minWidth: 180 }}
                             >
                                 <Save size={15} />
-                                {saved ? '✓ Saved!' : `Save Program (${days.length} days)`}
+                                {saving ? 'Saving…' : saved ? '✓ Saved!' : `Save Program (${days.length} days)`}
                             </button>
                         )}
                     </div>

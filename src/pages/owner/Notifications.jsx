@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { daysUntil, generateUuid, EXPIRING_WINDOW_DAYS } from '../../utils/helpers'
+import { useSaveStatus } from '../../hooks/useSaveStatus'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, Select } from '../../components/ui'
 import { Bell, Send, Users, CheckCircle2, Clock } from 'lucide-react'
@@ -33,7 +34,7 @@ export default function Notifications() {
     const [channel, setChannel] = useState('Push Notification')
     const [title, setTitle] = useState('')
     const [message, setMessage] = useState('')
-    const [sentToast, setSentToast] = useState(false)
+    const { saving, saved, track } = useSaveStatus()
 
     const recipientCount = useMemo(() => {
         if (audience === 'all') return state.members.length
@@ -56,9 +57,9 @@ export default function Notifications() {
 
     const handleSend = (e) => {
         e.preventDefault()
-        if (!title.trim() || !message.trim()) return
+        if (saving || !title.trim() || !message.trim()) return
 
-        dispatch({
+        track(dispatch({
             type: 'ADD_NOTIFICATION',
             payload: {
                 id: generateUuid(),
@@ -74,12 +75,11 @@ export default function Notifications() {
                     minute: '2-digit',
                 }),
             }
+        }), () => {
+            // text typed while it was sending stays
+            setTitle(current => (current === title ? '' : current))
+            setMessage(current => (current === message ? '' : current))
         })
-
-        setTitle('')
-        setMessage('')
-        setSentToast(true)
-        setTimeout(() => setSentToast(false), 2500)
     }
 
     const audienceLabel = {
@@ -96,7 +96,7 @@ export default function Notifications() {
                 accentTitle="Notifications"
                 subtitle="Broadcast announcements, renewal nudges, and challenge alerts"
                 actions={
-                    sentToast ? (
+                    saved ? (
                         <span className="tag tag-success" style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                             <CheckCircle2 size={14} /> Broadcast sent to {recipientCount} recipients
                         </span>
@@ -174,7 +174,7 @@ export default function Notifications() {
                             />
                         </FormField>
 
-                        <button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim() || !message.trim()}>
+                        <button type="submit" className="btn btn-primary btn-sm" disabled={saving || !title.trim() || !message.trim()}>
                             <Send size={16} /> Send Broadcast
                         </button>
                     </div>

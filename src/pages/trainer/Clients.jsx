@@ -10,6 +10,7 @@ import Badge from '../../components/Badge'
 import Modal from '../../components/Modal'
 import WeeklyGoalSelect from '../../components/WeeklyGoalSelect'
 import ProgramHistory from '../../components/ProgramHistory'
+import { useSaveStatus } from '../../hooks/useSaveStatus'
 import '../owner/Members.css'
 
 export default function Clients() {
@@ -36,12 +37,12 @@ export default function Clients() {
 
     const [editingClient, setEditingClient] = useState(null)
     const [form, setForm] = useState({})
-    const [saved, setSaved] = useState(false)
+    const editSave = useSaveStatus(500)
 
     const [programClient, setProgramClient] = useState(null)
     const [selectedProgId, setSelectedProgId] = useState(null)
     const [expandedProgId, setExpandedProgId] = useState(null)
-    const [assignSaved, setAssignSaved] = useState(false)
+    const assignSave = useSaveStatus(800)
     const [historyClient, setHistoryClient] = useState(null)
     const clientSessions = historyClient
         ? sortSessionsNewestFirst((state.sessions || []).filter(s => s.memberId === historyClient.id))
@@ -60,13 +61,13 @@ export default function Clients() {
             boneMass: client.boneMass ?? '',
             bodyWater: client.bodyWater ?? '',
         })
-        setSaved(false)
+        editSave.reset()
     }
 
     function closeEdit() {
         setEditingClient(null)
         setForm({})
-        setSaved(false)
+        editSave.reset()
     }
 
     function handleChange(e) {
@@ -75,7 +76,7 @@ export default function Clients() {
 
     function handleSave() {
         const num = (key) => form[key] !== '' ? parseFloat(form[key]) : undefined
-        dispatch({
+        editSave.track(dispatch({
             type: 'UPDATE_MEMBER',
             payload: {
                 id: editingClient.id,
@@ -89,30 +90,28 @@ export default function Clients() {
                 boneMass: num('boneMass'),
                 bodyWater: num('bodyWater'),
             }
-        })
-        setSaved(true)
-        setTimeout(closeEdit, 500)
+        }), null, closeEdit)
     }
 
     function openProgramModal(client) {
         setProgramClient(client)
         setSelectedProgId(client.assignedProgramId ?? null)
         setExpandedProgId(null)
-        setAssignSaved(false)
+        assignSave.reset()
     }
 
     function closeProgramModal() {
         setProgramClient(null)
         setSelectedProgId(null)
         setExpandedProgId(null)
-        setAssignSaved(false)
+        assignSave.reset()
     }
 
     function handleAssignProgram() {
         if (!selectedProgId) return
         const program = state.programs.find(p => p.id === selectedProgId)
         if (!program) return
-        dispatch({
+        assignSave.track(dispatch({
             type: 'ASSIGN_PROGRAM_TO_MEMBER',
             payload: {
                 memberId: programClient.id,
@@ -121,9 +120,7 @@ export default function Clients() {
                 workouts: programToMemberWorkouts(program, programClient.id, trainerData?.id || null),
                 archivedAt: new Date().toISOString(),
             }
-        })
-        setAssignSaved(true)
-        setTimeout(closeProgramModal, 800)
+        }), null, closeProgramModal)
     }
 
     const fields = [
@@ -302,9 +299,9 @@ export default function Clients() {
 
                     <FormActions>
                         <button className="btn btn-secondary btn-sm" onClick={closeEdit}>Cancel</button>
-                        <button className={`btn btn-sm ${saved ? 'btn-secondary' : 'btn-primary'}`} onClick={handleSave} style={{ minWidth: 140 }}>
+                        <button className={`btn btn-sm ${editSave.saved ? 'btn-secondary' : 'btn-primary'}`} onClick={handleSave} disabled={editSave.saving || editSave.saved} style={{ minWidth: 140 }}>
                             <Save size={14} />
-                            {saved ? '✓ Saved!' : 'Save Changes'}
+                            {editSave.saving ? 'Saving…' : editSave.saved ? '✓ Saved!' : 'Save Changes'}
                         </button>
                     </FormActions>
                 </div>
@@ -436,13 +433,13 @@ export default function Clients() {
                     <FormActions style={{ flexShrink: 0 }}>
                         <button className="btn btn-secondary btn-sm" onClick={closeProgramModal}>Cancel</button>
                         <button
-                            className={`btn btn-sm ${assignSaved ? 'btn-secondary' : 'btn-primary'}`}
+                            className={`btn btn-sm ${assignSave.saved ? 'btn-secondary' : 'btn-primary'}`}
                             onClick={handleAssignProgram}
-                            disabled={!selectedProgId}
+                            disabled={!selectedProgId || assignSave.saving || assignSave.saved}
                             style={{ minWidth: 168, opacity: selectedProgId ? 1 : 0.5 }}
                         >
                             <Calendar size={14} />
-                            {assignSaved ? '✓ Program Assigned!' : 'Assign to Member'}
+                            {assignSave.saving ? 'Assigning…' : assignSave.saved ? '✓ Program Assigned!' : 'Assign to Member'}
                         </button>
                     </FormActions>
                 </div>
