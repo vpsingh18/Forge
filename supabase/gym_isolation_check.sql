@@ -423,6 +423,16 @@ begin
     update public.workouts set name = 'T2' where member_id = mA and name = 'T';
     get diagnostics n = row_count;
     r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can create and change a workout (control)');
+    -- one check-in per member per day (Member A has one the day before this week, at 07:00)
+    insert into public.client_attendance (member_id, member_name, date, time) values (mA, 'Member A', ist::date, '08:00');
+    delete from public.client_attendance where member_id = mA and date = ist::date and time = '08:00';
+    get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can check a member in (control)');
+    ok := false;
+    begin insert into public.client_attendance (member_id, member_name, date, time) values (mA, 'Member A', wk - 1, '09:00'); exception when unique_violation then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' a second check-in on the same day is refused');
+    insert into public.client_attendance (member_id, member_name, date, time) values (mA, 'Member A', wk - 1, '09:00') on conflict (member_id, date) do nothing;
+    r := r || ((case when (select array_agg(time) from public.client_attendance where member_id = mA and date = wk - 1) = array['07:00'] then 'PASS' else 'FAIL' end) || ' checking in twice from the app keeps the first time');
     -- Member A is trainer A's client, Shared A is not
     ok := false;
     begin insert into public.workouts (member_id, name, exercises) values (mShA, 'T', '[]'); exception when insufficient_privilege then ok := true; end;

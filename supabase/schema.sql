@@ -568,7 +568,9 @@ create table if not exists public.client_attendance (
     created_at timestamptz not null default now()
 );
 
-create index if not exists idx_client_att_member on public.client_attendance(member_id, date);
+-- One check-in per member per day, even when two devices save at once
+create unique index if not exists client_attendance_one_per_day on public.client_attendance(member_id, date);
+drop index if exists public.idx_client_att_member; -- same columns, replaced by the one above
 
 create table if not exists public.trainer_attendance (
     id uuid primary key default gen_random_uuid(),

@@ -1212,14 +1212,14 @@ export const db = {
 
     async addClientAttendance(record) {
         if (!isSupabaseConfigured || !supabase || !isUuid(record.memberId)) return
-        const { error } = await supabase.from('client_attendance').insert({
+        const { error } = await supabase.from('client_attendance').upsert({
             ...(isUuid(record.id) ? { id: record.id } : {}),
             member_id: record.memberId,
             member_name: record.memberName,
             date: record.date,
             time: record.time,
             marked_by: isUuid(record.markedBy) ? record.markedBy : null,
-        })
+        }, { onConflict: 'member_id,date', ignoreDuplicates: true }) // already in today, from another device: keep the first
         if (error) throw error
     },
 
