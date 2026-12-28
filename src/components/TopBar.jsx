@@ -4,11 +4,12 @@ import {
     LayoutDashboard, TrendingUp, Key, ChartBar, Dumbbell,
     CalendarDays, Database, Settings, UtensilsCrossed,
     Camera, MessageSquare, Activity, CalendarCheck, Trophy,
-    UserCircle, ArrowRight, FileText, Building2, CreditCard
+    UserCircle, ArrowRight, FileText, Building2, CreditCard, Sun, Moon
 } from 'lucide-react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
+import { useTheme } from '../hooks/useTheme'
 import { getInitials, findCurrentMember, findCurrentTrainer, daysUntil, formatDate, formatTime12, todayISO, sessionDisplay, EXPIRING_WINDOW_DAYS } from '../utils/helpers'
 import { weeklyProgress } from '../utils/goals'
 import './TopBar.css'
@@ -85,6 +86,7 @@ export default function TopBar() {
     const navigate = useNavigate()
     const location = useLocation()
     const { state, dispatch } = useApp()
+    const { theme, setThemePref } = useTheme()
 
     const [profileOpenPath, setProfileOpenPath] = useState(null)
     const [notifOpenPath, setNotifOpenPath] = useState(null)
@@ -582,6 +584,15 @@ export default function TopBar() {
                         <><Users size={14} className="stat-icon" /> {memberCount} Members</>
                     )}
                 </div>
+
+                <button
+                    type="button"
+                    className="topbar-icon-btn"
+                    aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                    onClick={e => setThemePref(theme === 'dark' ? 'light' : 'dark', e.currentTarget)}
+                >
+                    {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+                </button>
 
                 {/* Mobile Search Toggle */}
                 <button

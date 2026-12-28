@@ -5,7 +5,7 @@ import ErrorBoundary from '../components/ErrorBoundary'
 import TopBar from '../components/TopBar'
 import { useAuth } from '../context/AuthContext'
 import { useApp } from '../context/AppContext'
-import { getUserThemePref } from '../utils/helpers'
+import { useTheme } from '../hooks/useTheme'
 import './DashboardLayout.css'
 
 export default function DashboardLayout({ children }) {
@@ -13,13 +13,11 @@ export default function DashboardLayout({ children }) {
     const { pathname } = useLocation()
     const { state, saveError, clearSaveError } = useApp()
     const themeClass = `theme-${user?.role || 'owner'}`
-    // trainers/members may override the gym theme for themselves; owners use the gym-wide theme they set
-    const userTheme = user && user.role !== 'owner' ? getUserThemePref(user.id) : ''
-    const activeTheme = userTheme || state.settings?.theme || 'dark'
+    const { theme } = useTheme()
 
     useEffect(() => {
-        document.documentElement.setAttribute('data-theme', activeTheme)
-    }, [activeTheme])
+        document.documentElement.setAttribute('data-theme', theme)
+    }, [theme])
 
     return (
         <div className={`dashboard-layout ${themeClass}`}>

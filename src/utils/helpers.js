@@ -632,7 +632,7 @@ console.assert((() => {
     return s.due === 3 && s.renewed === 1 && s.rate === 33 && s.upsells === 1
 })(), 'computeRenewalStats')
 
-/* ── Per-user theme preference (trainer/member), stored in this browser only. '' = follow gym theme. ── */
+/* ── Per-user theme preference, stored in this browser only. '' = follow gym theme. ── */
 const themePrefKey = (userId) => `forge-theme-${userId}`
 
 export function getUserThemePref(userId) {

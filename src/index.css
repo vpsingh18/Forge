@@ -869,3 +869,23 @@ select.input.input-sm {
     padding: 0 var(--space-3);
   }
 }
+
+/* Theme ink wipe (hooks/useTheme.js animates the shape): the dark layer is always the one on top */
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root[data-theme="light"]::view-transition-old(root) {
+  z-index: 1;
+}
+
+/* otherwise cards and buttons fade to the new colours inside the ink */
+:root:active-view-transition * {
+  transition: none !important;
+}
