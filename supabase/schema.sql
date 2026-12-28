@@ -426,6 +426,41 @@ begin
 end;
 $$;
 
+-- A removed person added again, at any gym and in any role, starts fresh: their old login still holds the email, so it
+-- moves to a placeholder address (as in the create-member-account Edge Function) and they can sign up again.
+create or replace function public.free_removed_email()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_old uuid;
+    v_retired text;
+begin
+    if public.current_user_role() is distinct from 'owner' then
+        return new;
+    end if;
+    select id into v_old from public.profiles where lower(email) = lower(trim(new.email)) and deleted_at is not null;
+    if found then
+        v_retired := 'forgefitnessapp.team+retired-' || v_old || '@gmail.com';
+        update auth.users set email = v_retired, updated_at = now() where id = v_old;
+        update auth.identities set identity_data = jsonb_set(identity_data, '{email}', to_jsonb(v_retired)), updated_at = now()
+        where user_id = v_old and provider = 'email';
+        update public.profiles set email = v_retired where id = v_old;
+    end if;
+    return new;
+end;
+$$;
+revoke execute on function public.free_removed_email() from public, anon, authenticated;
+
+drop trigger if exists free_removed_email on public.trainers;
+create trigger free_removed_email after insert on public.trainers
+    for each row execute function public.free_removed_email();
+drop trigger if exists free_removed_email on public.members;
+create trigger free_removed_email after insert on public.members
+    for each row execute function public.free_removed_email();
+
 -- Which of these emails already belong to someone in Forge (any gym, any role): an active
 -- profile, a member/trainer record, or a login with no profile. Deleted accounts count as free.
 -- Owners and the Forge admin only, and it returns just the matching emails so other gyms' details stay hidden.

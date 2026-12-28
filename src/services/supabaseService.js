@@ -18,9 +18,11 @@ export function generateTemporaryPassword() {
     const symbols = '!@#$%'
     const pick = (pool) => pool[Math.floor(Math.random() * pool.length)]
     const all = upper + lower + digits + symbols
-    const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)]
-    for (let i = 0; i < 6; i++) chars.push(pick(all))
-    return chars.sort(() => Math.random() - 0.5).join('')
+    // Drawn again until every kind of character is in it; crypto, because Math.random can be predicted
+    let password
+    do password = Array.from(crypto.getRandomValues(new Uint32Array(10)), n => all[n % all.length]).join('')
+    while (![upper, lower, digits, symbols].every(pool => [...password].some(c => pool.includes(c))))
+    return password
 }
 
 export async function provisionMemberAccount({ email, name, gymName = 'Forge Fitness Hub' }) {
@@ -1013,9 +1015,7 @@ export const db = {
     async addTrainer(trainer) {
         unmarkAccountDeletedLocally(trainer?.email)
         if (!isSupabaseConfigured || !supabase) return
-        if (trainer?.email) {
-            await supabase.rpc('restore_user_access', { p_email: trainer.email }).then(() => {}, () => {})
-        }
+        // No restore_user_access here: the database retires a removed person's old login, so they sign up again
         const { error } = await supabase.from('trainers').upsert(toDbTrainer(trainer), { onConflict: 'gym_id,email' })
         if (error) throw error
     },

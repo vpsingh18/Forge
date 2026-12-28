@@ -577,6 +577,24 @@ begin
     reset role;
     perform set_config('request.jwt.claims', '', true);
 
+    -- a removed person added again starts fresh: Shared A (a member of gym A) becomes a trainer at gym B
+    insert into auth.identities (provider_id, user_id, identity_data, provider) values (uProv::text, uProv, jsonb_build_object('sub', uProv, 'email', 'iso-shared@forge.test'), 'email');
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    perform public.revoke_deleted_user(uProv, null);
+    perform set_config('request.jwt.claims', json_build_object('sub', uB, 'role', 'authenticated')::text, true);
+    insert into public.trainers (name, email) values ('Back again', 'ISO-shared@forge.test'), ('In use', 'iso-member-a@forge.test');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+    r := r || ((case when (select count(*) from auth.users where email = 'iso-shared@forge.test') = 0
+                      and (select email from auth.identities where user_id = uProv) like 'forgefitnessapp.team+retired-%'
+                      and (select email like 'forgefitnessapp.team+retired-%' and deleted_at is not null from public.profiles where id = uProv) then 'PASS' else 'FAIL' end) || ' adding a removed person again frees their email; the old account stays removed');
+    v := gen_random_uuid();
+    insert into auth.users (id, email, raw_user_meta_data, raw_app_meta_data) values (v, 'iso-shared@forge.test', '{"role":"trainer"}', '{}');
+    r := r || ((case when (select profile_id from public.trainers where name = 'Back again' and gym_id = gB) = v
+                      and (select gym_id = gB and role = 'trainer' and deleted_at is null from public.profiles where id = v) then 'PASS' else 'FAIL' end) || ' they can sign up again and join the gym that added them');
+    r := r || ((case when (select email from auth.users where id = uMemA) = 'iso-member-a@forge.test' then 'PASS' else 'FAIL' end) || ' an active person''s login is never touched');
+
     -- ---------------------------------------------------------------- read-only (inactive) gym A
     update public.gyms set subscription_status = 'inactive' where id = gA;
 
