@@ -14,7 +14,9 @@ export default function CaloriesBurnt() {
         .map(w => ({ ...w, exercises: withTickedDurations(w.exercises || []) }))
     const weight = calorieWeight(memberData)
 
-    const totalCalories = workouts.reduce((sum, w) => sum + calculateTotalCalories(w.exercises, weight.kg), 0)
+    // Only ticked exercises have burnt anything; ticks clear every Monday, so this is the week so far
+    const burnt = workout => calculateTotalCalories(workout.exercises.filter(ex => ex.completed), weight.kg)
+    const totalCalories = workouts.reduce((sum, w) => sum + burnt(w), 0)
 
     return (
         <PageContainer>
@@ -30,15 +32,15 @@ export default function CaloriesBurnt() {
                     {totalCalories}
                 </div>
                 <div style={{ fontSize: 'var(--text-lg)', color: 'var(--text-secondary)', marginTop: 'var(--space-2)' }}>
-                    Total kcal across all plans
+                    kcal from exercises finished this week
                 </div>
             </Card>
 
             {workouts.length === 0 ? (
-                <EmptyState title="No workouts logged yet" description="Assigned workouts will appear here with estimated calorie expenditure." />
+                <EmptyState title="No workouts logged yet" description="Assigned workouts will appear here. Tick off exercises in your Workout Log to see the calories you burn." />
             ) : (
                 workouts.map(workout => {
-                    const planTotal = calculateTotalCalories(workout.exercises, weight.kg)
+                    const planTotal = burnt(workout)
                     return (
                         <Card
                             key={workout.id}
@@ -47,13 +49,13 @@ export default function CaloriesBurnt() {
                             headerActions={
                                 <div style={{ textAlign: 'right' }}>
                                     <div className="font-mono" style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, color: 'var(--accent)' }}>{planTotal}</div>
-                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>kcal total</div>
+                                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>kcal burnt</div>
                                 </div>
                             }
                         >
                             <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
                                 {workout.exercises.map(ex => {
-                                    const cals = calculateCalories(ex.name, weight.kg, ex.duration || 10)
+                                    const cals = ex.completed ? calculateCalories(ex.name, weight.kg, ex.duration || 10) : 0
                                     const pct = planTotal > 0 ? Math.round((cals / planTotal) * 100) : 0
                                     return (
                                         <div key={ex.id} style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)' }}>
@@ -61,8 +63,8 @@ export default function CaloriesBurnt() {
                                             <div style={{ flex: 1, height: 8, background: 'var(--border)', borderRadius: 'var(--radius-full)', overflow: 'hidden' }}>
                                                 <div style={{ height: '100%', width: `${pct}%`, background: 'var(--gradient-accent)', borderRadius: 'var(--radius-full)' }} />
                                             </div>
-                                            <div className="font-mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--accent)', fontWeight: 700, width: 70, textAlign: 'right', flexShrink: 0 }}>
-                                                {cals} kcal
+                                            <div className="font-mono" style={{ fontSize: ex.completed ? 'var(--text-sm)' : 'var(--text-xs)', color: ex.completed ? 'var(--accent)' : 'var(--text-muted)', fontWeight: 700, width: 88, whiteSpace: 'nowrap', textAlign: 'right', flexShrink: 0 }}>
+                                                {ex.completed ? `${cals} kcal` : 'Not done yet'}
                                             </div>
                                         </div>
                                     )
