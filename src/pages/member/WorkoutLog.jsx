@@ -1,10 +1,12 @@
 import { useSearchParams } from 'react-router-dom'
+import { Check } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { calculateCalories, calculateTotalCalories, calorieWeight, findCurrentMember, generateUuid, withTickedDurations } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState } from '../../components/ui'
 import ProgramHistory from '../../components/ProgramHistory'
+import './WorkoutLog.css'
 
 export default function WorkoutLog() {
     const { state, dispatch } = useApp()
@@ -93,6 +95,7 @@ export default function WorkoutLog() {
                     {filteredWorkouts.map(workout => {
                         const done = workout.exercises.filter(e => e.completed).length
                         const total = workout.exercises.length
+                        const currentId = workout.exercises.find(e => !e.completed)?.id
                         return (
                             <Card
                                 key={workout.id}
@@ -104,31 +107,31 @@ export default function WorkoutLog() {
                                     </span>
                                 }
                             >
-                                <div style={{ height: 4, background: 'var(--border)', borderRadius: 'var(--radius-full)', marginBottom: 'var(--space-5)', overflow: 'hidden' }}>
-                                    <div style={{ height: '100%', width: `${total > 0 ? (done / total) * 100 : 0}%`, background: 'var(--gradient-accent)', borderRadius: 'var(--radius-full)', transition: 'width 0.5s ease' }} />
-                                </div>
-
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-3)' }}>
-                                    {withTickedDurations(workout.exercises).map(ex => {
+                                <ol className="workout-steps">
+                                    {withTickedDurations(workout.exercises).map((ex, i) => {
                                         const cals = calculateCalories(ex.name, weight.kg, ex.duration || 10)
+                                        const status = ex.completed ? 'is-done' : ex.id === currentId ? 'is-current' : ''
                                         return (
-                                            <div
-                                                key={ex.id}
-                                                onClick={() => toggle(workout.id, ex.id)}
-                                                style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-4)', padding: 'var(--space-4)', background: ex.completed ? 'var(--success-bg)' : 'var(--bg-input)', border: `1px solid ${ex.completed ? 'var(--success)' : 'var(--border)'}`, borderRadius: 'var(--radius-lg)', cursor: 'pointer', transition: 'all var(--transition-base)' }}
-                                            >
-                                                <div style={{ width: 24, height: 24, borderRadius: 'var(--radius-sm)', border: `2px solid ${ex.completed ? 'var(--success)' : 'var(--border-light)'}`, background: ex.completed ? 'var(--success)' : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, transition: 'all var(--transition-fast)' }}>
-                                                    {ex.completed && <span style={{ color: 'white', fontSize: 12, fontWeight: 700 }}>✓</span>}
-                                                </div>
-                                                <div style={{ flex: 1 }}>
-                                                    <p style={{ fontWeight: 600, textDecoration: ex.completed ? 'line-through' : 'none', opacity: ex.completed ? 0.6 : 1 }}>{ex.name}</p>
-                                                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{ex.sets} sets × {ex.reps} reps · {ex.rest} rest · {ex.weight}</p>
-                                                </div>
-                                                <span className="font-mono" style={{ fontSize: 'var(--text-sm)', color: 'var(--accent)', fontWeight: 600 }}>~{cals} kcal</span>
-                                            </div>
+                                            <li key={ex.id} className={`workout-step ${status}`}>
+                                                <button
+                                                    type="button"
+                                                    className="workout-step-btn"
+                                                    aria-pressed={Boolean(ex.completed)}
+                                                    onClick={() => toggle(workout.id, ex.id)}
+                                                >
+                                                    <span className="workout-step-circle" aria-hidden="true">
+                                                        {ex.completed ? <Check size={16} strokeWidth={3} /> : i + 1}
+                                                    </span>
+                                                    <span className="workout-step-text">
+                                                        <span className="workout-step-name">{ex.name}</span>
+                                                        <span className="workout-step-meta">{ex.sets} sets × {ex.reps} reps · {ex.rest} rest · {ex.weight}</span>
+                                                    </span>
+                                                    <span className="workout-step-kcal font-mono">~{cals} kcal</span>
+                                                </button>
+                                            </li>
                                         )
                                     })}
-                                </div>
+                                </ol>
                             </Card>
                         )
                     })}
