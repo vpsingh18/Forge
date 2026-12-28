@@ -534,6 +534,11 @@ async function fetchPages(buildQuery, maxPages = 10) {
     return { data, error: null }
 }
 
+// For lists the app keeps oldest first: loads the newest rows first, so the page limit only ever drops old ones
+const fetchNewestPages = buildQuery => fetchPages(buildQuery).then(r => ({ ...r, data: r.data?.reverse() }))
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
 // Throws if any table can't be read: a failed request must never look like a gym without rows.
 // Leaderboards, rating averages and own points are extras, so without them the rest still loads.
 export async function fetchAllData() {
@@ -570,16 +575,17 @@ export async function fetchAllData() {
     ] = await Promise.all([
         fetchPages(() => supabase.from('members').select('*').order('created_at', { ascending: true })),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
-        supabase.from('workouts').select('*').order('created_at', { ascending: true }),
+        // Current workouts before archived ones, so old programs never push out a current one
+        fetchNewestPages(() => supabase.from('workouts').select('*').order('archived_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false })),
         supabase.from('diets').select('*'),
         supabase.from('programs').select('*').order('created_at', { ascending: true }),
-        supabase.from('progress_logs').select('*').order('date', { ascending: true }).order('created_at', { ascending: true }),
+        fetchNewestPages(() => supabase.from('progress_logs').select('*').order('date', { ascending: false }).order('created_at', { ascending: false })),
         supabase.from('progress_photos').select('*').order('created_at', { ascending: true }),
-        fetchPages(() => supabase.from('sessions').select('*').order('date', { ascending: false })).then(r => ({ ...r, data: r.data?.reverse() })),
+        fetchNewestPages(() => supabase.from('sessions').select('*').order('date', { ascending: false })),
         supabase.from('trainer_attendance').select('*').order('date', { ascending: false }),
         fetchPages(() => supabase.from('client_attendance').select('*').order('date', { ascending: false })),
         supabase.from('notifications').select('*').order('sent_at', { ascending: false }),
-        supabase.from('messages').select('*').order('sent_at', { ascending: true }),
+        fetchNewestPages(() => supabase.from('messages').select('*').order('sent_at', { ascending: false })),
         supabase.from('gym_settings').select('*').limit(1),
         supabase.rpc('get_leaderboards').then(r => ({ data: r.data }), () => ({ data: null })),
         fetchPages(() => supabase.from('payments').select('*').order('paid_at', { ascending: false })),
@@ -661,13 +667,16 @@ export async function fetchAllData() {
     }))
     const myPoints = myPointsRes?.data?.[0]
 
+    // A program's workouts are saved together with the same time, so put them in weekday order
+    const workouts = (workoutsRes.data || []).sort((a, b) => WEEKDAYS.indexOf(a.day) - WEEKDAYS.indexOf(b.day))
+
     return {
         members,
         trainers,
         // Archived workouts (replaced by a newer program) are history and keep their ticks; everything else is current
-        workouts: (workoutsRes.data || []).filter(w => !w.archived_at).map(fromDbWorkout)
+        workouts: workouts.filter(w => !w.archived_at).map(fromDbWorkout)
             .map(w => ({ ...w, exercises: clearOldTicks(w.exercises) })),
-        workoutHistory: (workoutsRes.data || []).filter(w => w.archived_at).map(fromDbWorkout),
+        workoutHistory: workouts.filter(w => w.archived_at).map(fromDbWorkout),
         diets: (dietsRes.data || []).map(fromDbDiet),
         programs: (programsRes.data || []).map(p => ({
             ...p,
