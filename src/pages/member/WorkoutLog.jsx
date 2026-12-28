@@ -117,7 +117,6 @@ export default function WorkoutLog() {
                                             ex.completed && 'is-done',
                                             i < currentIndex && 'is-linked',
                                             i === currentIndex && 'is-current',
-                                            i === currentIndex && i > 0 && 'is-reached',
                                         ].filter(Boolean).join(' ')
                                         return (
                                             <li key={ex.id} className={`workout-step ${status}`}>

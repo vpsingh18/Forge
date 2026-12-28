@@ -81,8 +81,7 @@
     transition: all var(--transition-base);
 }
 
-.workout-step.is-done .workout-step-circle,
-.workout-step.is-reached .workout-step-circle {
+.workout-step.is-done .workout-step-circle {
     border-color: var(--accent);
     background: var(--accent);
     color: var(--bg-card);
