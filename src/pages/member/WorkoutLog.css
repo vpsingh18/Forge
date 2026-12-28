@@ -7,7 +7,7 @@
 
 .workout-step {
     position: relative;
-    padding-bottom: 48px;
+    padding-bottom: var(--space-6);
 }
 
 .workout-step:last-child {
@@ -36,44 +36,6 @@
 
 .workout-step.is-linked:not(:last-child)::after {
     transform: scaleY(1);
-}
-
-/* the line fills at the slider's pace */
-.workout-step.is-sliding:not(:last-child)::after {
-    transition: transform 0.45s cubic-bezier(0.55, 0, 0.75, 0.8);
-}
-
-/* spans the line, so the slider's start and end follow its length */
-.workout-slide {
-    position: absolute;
-    top: 40px;
-    bottom: -8px;
-    left: 24px;
-    z-index: 1;
-    pointer-events: none;
-}
-
-.workout-slider {
-    position: absolute;
-    left: -15px;
-    width: 30px;
-    height: 40px;
-    fill: none;
-    stroke: var(--text-primary);
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-    animation: workout-slide 0.45s cubic-bezier(0.55, 0, 0.75, 0.8) forwards;
-}
-
-.workout-slider circle {
-    fill: var(--text-primary);
-    stroke: none;
-}
-
-@keyframes workout-slide {
-    from { top: 0; }
-    to { top: calc(100% - 40px); }
 }
 
 .workout-step-btn {

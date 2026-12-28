@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
@@ -9,26 +8,12 @@ import { PageHeader, Card, EmptyState } from '../../components/ui'
 import ProgramHistory from '../../components/ProgramHistory'
 import './WorkoutLog.css'
 
-// Slides down the line like a firefighter on a pole; the line runs at x=12
-function PoleSlider({ onDone }) {
-    return (
-        <span className="workout-slide" aria-hidden="true">
-            <svg className="workout-slider" viewBox="0 0 24 32" onAnimationEnd={onDone}>
-                <circle cx="17.5" cy="7" r="3.2" />
-                <path d="M17.5 10.5L18.5 18.5M17.5 12L12 7M17.5 12.5L12 13M18.5 18.5L12 19.5L11 27M18.5 18.5L14.5 22.5L13 29" />
-            </svg>
-        </span>
-    )
-}
-
 export default function WorkoutLog() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
     const [searchParams, setSearchParams] = useSearchParams()
     const search = searchParams.get('q') || ''
     const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
-
-    const [slidingFrom, setSlidingFrom] = useState(null) // id of the exercise just ticked, while the figure slides to the next
 
     const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
@@ -48,9 +33,6 @@ export default function WorkoutLog() {
         const target = workout?.exercises.find(e => e.id === exerciseId)
         const wasDone = workout ? workout.exercises.every(e => e.completed) : false
         const completedAt = new Date().toISOString()
-        const hasNext = workout?.exercises.at(-1)?.id !== exerciseId
-        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        setSlidingFrom(target && !target.completed && hasNext && !reducedMotion ? exerciseId : null)
         dispatch({ type: 'TOGGLE_WORKOUT_EXERCISE', payload: { workoutId, exerciseId, completedAt } })
 
         if (workout && target && !target.completed && !wasDone && memberData) {
@@ -131,14 +113,11 @@ export default function WorkoutLog() {
                                 <ol className="workout-steps">
                                     {withTickedDurations(workout.exercises).map((ex, i) => {
                                         const cals = calculateCalories(ex.name, weight.kg, ex.duration || 10)
-                                        const sliding = ex.id === slidingFrom
-                                        const arriving = i > 0 && workout.exercises[i - 1].id === slidingFrom
                                         const status = [
                                             ex.completed && 'is-done',
                                             i < currentIndex && 'is-linked',
                                             i === currentIndex && 'is-current',
-                                            i === currentIndex && i > 0 && !arriving && 'is-reached',
-                                            sliding && 'is-sliding',
+                                            i === currentIndex && i > 0 && 'is-reached',
                                         ].filter(Boolean).join(' ')
                                         return (
                                             <li key={ex.id} className={`workout-step ${status}`}>
@@ -158,7 +137,6 @@ export default function WorkoutLog() {
                                                     </span>
                                                     <span className="workout-step-kcal font-mono">~{cals} kcal</span>
                                                 </button>
-                                                {sliding && <PoleSlider onDone={() => setSlidingFrom(null)} />}
                                             </li>
                                         )
                                     })}
