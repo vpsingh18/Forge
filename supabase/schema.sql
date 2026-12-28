@@ -2006,6 +2006,12 @@ drop policy if exists "trainer_member_client_attendance" on public.client_attend
 create policy "trainer_member_client_attendance" on public.client_attendance
     for all using (public.current_user_role() = 'trainer');
 
+-- Only for members of the same gym: with one check-in per day, a row from another gym would block the real one
+drop policy if exists "client_attendance_own_gym_member" on public.client_attendance;
+create policy "client_attendance_own_gym_member" on public.client_attendance as restrictive
+    for all using (true)
+    with check (exists (select 1 from public.members m where m.id = member_id and m.gym_id = client_attendance.gym_id));
+
 -- Check-ins earn points, so members only read theirs; a trainer or the owner records them
 drop policy if exists "member_read_client_attendance" on public.client_attendance;
 create policy "member_read_client_attendance" on public.client_attendance
