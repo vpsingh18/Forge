@@ -93,6 +93,17 @@ Deno.serve(async (req) => {
             profileId = prof?.id || null
         }
 
+        // A removed person's old login still holds their email: move it to a placeholder address, as
+        // create-member-account does, so the email is really free (their history stays with the old login, unseen)
+        const { data: deletedProfile } = await adminClient
+            .from('profiles').select('id').eq('email', cleanEmail).not('deleted_at', 'is', null).maybeSingle()
+        if (deletedProfile) {
+            const retiredEmail = `forgefitnessapp.team+retired-${deletedProfile.id}@gmail.com`
+            const { error: retireErr } = await adminClient.auth.admin.updateUserById(deletedProfile.id, { email: retiredEmail, email_confirm: true })
+            const { error: profileErr } = retireErr ? { error: retireErr } : await adminClient.from('profiles').update({ email: retiredEmail }).eq('id', deletedProfile.id)
+            if (profileErr) return json({ error: `Could not free this email from a removed account: ${profileErr.message}` }, 500)
+        }
+
         // 1) login email, plus the copy of it kept in the login's metadata (user_metadata.email)
         let oldMeta: Record<string, unknown> = {}
         if (profileId) {
