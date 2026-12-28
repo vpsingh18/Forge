@@ -2116,10 +2116,17 @@ create policy "consents_select" on public.consents
             and profile_id in (select p.id from public.profiles p where p.gym_id = (select public.current_user_gym_id())))
     );
 
--- Messages: sender or receiver can read/insert
+-- Messages: sender and receiver can read; people send only as themselves, at the server's time.
+-- No update or delete policy: a sent message can't be changed or removed from the app
 drop policy if exists "messages_own" on public.messages;
-create policy "messages_own" on public.messages
-    for all using (sender_id = auth.uid() or receiver_id = auth.uid());
+
+drop policy if exists "messages_read_own" on public.messages;
+create policy "messages_read_own" on public.messages
+    for select using (sender_id = (select auth.uid()) or receiver_id = (select auth.uid()));
+
+drop policy if exists "messages_send_as_self" on public.messages;
+create policy "messages_send_as_self" on public.messages
+    for insert with check (sender_id = (select auth.uid()) and sent_at = now());
 
 -- Notifications & Gym Settings: authenticated users can read; alerts for the owner name leads, so only the owner sees them,
 -- and a reminder for one member is seen by that member and the owner

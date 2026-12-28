@@ -284,6 +284,7 @@ begin
     update public.members set hide_from_leaderboard = true where email = 'iso-rank-12@forge.test';
     insert into public.workouts (member_id, name, exercises, gym_id) values (mA, 'W', '[{"id":"e1","name":"Squat","sets":3,"completed":false}]', gA) returning id into wA;
     insert into public.workouts (member_id, name, exercises, gym_id) values (mShA, 'Other', '[]', gA);
+    insert into public.messages (sender_id, receiver_id, content, gym_id) values (uTA, uMemA, 'Hi', gA), (uA, uTA, 'Not for members', gA);
     insert into public.diets (member_id, trainer_id, target_calories, gym_id) values (mA, tA, 2000, gA), (mShA, null, 2100, gA);
     insert into public.challenges (title, metric, target, reward_points, target_silver, silver_points, start_date, end_date, gym_id)
         values ('Tiers', 'workouts', 1, 70, 5, 80, ist::date - 3, ist::date + 3, gA) returning id into cA;
@@ -315,6 +316,21 @@ begin
     delete from public.diets;
     get diagnostics n = row_count;
     r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' member cannot delete a diet');
+    -- messages: Trainer A wrote to Member A before this
+    ok := false;
+    begin insert into public.messages (sender_id, receiver_id, content) values (uTA, uMemA, 'fake'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot send a message as their trainer');
+    ok := false;
+    begin insert into public.messages (sender_id, receiver_id, content, sent_at) values (uMemA, uTA, 'old', now() - interval '7 days'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot backdate a message');
+    insert into public.messages (sender_id, receiver_id, content) values (uMemA, uTA, 'Hello');
+    r := r || ((case when (select array_agg(content order by content) from public.messages) = array['Hello', 'Hi'] then 'PASS' else 'FAIL' end) || ' member can send, and reads only their own messages (control)');
+    update public.messages set content = 'edited';
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' nobody can edit a message, sent or received');
+    delete from public.messages;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' nobody can delete a message');
     select month_points into n from public.get_my_points();
     ok := false;
     begin insert into public.workout_logs (member_id, workout_id, log_date) values (mA, wA, ist::date - 5); exception when others then ok := true; end;
