@@ -395,16 +395,17 @@ export default function Members() {
             if (!canProceedStep1 || !canSavePlan) return
             setProvisioning(true)
             const id = generateUuid()
-            dispatch({
+            const saved = await dispatch({
                 type: 'ADD_MEMBER',
                 payload: { ...payload, id, createdAt: new Date().toISOString() },
                 payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid, paymentMethod, payload.discount) : undefined,
-            }).then(saved => {
-                // Only once the member is stored: the lead refers to it
-                if (saved && convertLeadId) dispatch({
-                    type: 'UPDATE_LEAD',
-                    payload: { id: convertLeadId, status: 'converted', convertedMemberId: id, convertedAt: new Date().toISOString(), nextFollowUp: '' },
-                })
+            })
+            // Not stored: no login for someone who isn't on the list. The form stays open to try again
+            if (!saved) { setProvisioning(false); return }
+            // Only once the member is stored: the lead refers to it
+            if (convertLeadId) dispatch({
+                type: 'UPDATE_LEAD',
+                payload: { id: convertLeadId, status: 'converted', convertedMemberId: id, convertedAt: new Date().toISOString(), nextFollowUp: '' },
             })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({

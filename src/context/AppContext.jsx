@@ -502,8 +502,8 @@ const UNDO_LISTS = {
 
 // [list, id] of every record to put back after a failed save
 function unsavedRecords({ type, payload, payment, renewal }) {
-    // Otherwise renewing again would extend the unsaved expiry date a second time
-    if ((type === 'ADD_MEMBER' || type === 'UPDATE_MEMBER') && (payment || renewal)) {
+    // Otherwise adding the member again is refused as a duplicate, and renewing again extends the unsaved expiry date
+    if (type === 'ADD_MEMBER' || (type === 'UPDATE_MEMBER' && (payment || renewal))) {
         return [['members', payload.id], ['payments', payment?.id], ['renewals', renewal?.id]].filter(([, id]) => id)
     }
     // Not the automatic closing of past sessions (no checkIn): undoing that would start it again, endlessly
