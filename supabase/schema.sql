@@ -1509,6 +1509,38 @@ drop policy if exists "owner_all_payments" on public.payments;
 create policy "owner_all_payments" on public.payments
     for all using (public.current_user_role() = 'owner');
 
+-- A renewal, a recorded payment or a new member's first payment: the member, payment and renewal record are all saved,
+-- or none is. It runs as the caller, so the row rules still decide who may do this. Only the columns sent are written.
+create or replace function public.save_member_with_payment(p_member jsonb, p_payment jsonb default null, p_renewal jsonb default null, p_is_new boolean default false)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+    cols text; sets text; n int; t text; j jsonb;
+begin
+    select string_agg(quote_ident(k), ', '), string_agg(format('%1$I = r.%1$I', k), ', ') into cols, sets from jsonb_object_keys(p_member) k;
+    if p_is_new then
+        execute format('insert into public.members (%1$s) select %1$s from jsonb_populate_record(null::public.members, $1) r on conflict (gym_id, email) do update set %2$s',
+            cols, replace(sets, '= r.', '= excluded.')) using p_member;
+    else
+        execute format('update public.members m set %s from jsonb_populate_record(null::public.members, $1) r where m.id = r.id', sets) using p_member;
+    end if;
+    get diagnostics n = row_count;
+    if n = 0 then
+        raise exception 'Member not found' using errcode = '42501';
+    end if;
+
+    for t, j in select * from (values ('payments', p_payment), ('membership_renewals', p_renewal)) x(t, j) where x.j is not null loop
+        select string_agg(quote_ident(k), ', ') into cols from jsonb_object_keys(j) k;
+        execute format('insert into public.%1$I (%2$s) select %2$s from jsonb_populate_record(null::public.%1$I, $1)', t, cols) using j;
+    end loop;
+end;
+$$;
+revoke execute on function public.save_member_with_payment(jsonb, jsonb, jsonb, boolean) from public, anon;
+grant execute on function public.save_member_with_payment(jsonb, jsonb, jsonb, boolean) to authenticated;
+
 -- Members may read (only) payments recorded against their own member record
 drop policy if exists "member_read_own_payments" on public.payments;
 create policy "member_read_own_payments" on public.payments

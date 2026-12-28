@@ -329,7 +329,8 @@ function appReducer(state, action) {
         // A record shown before it was saved, and the save failed: put the earlier version back, or take it off
         case 'UNDO_UNSAVED': {
             const { list, id, previous } = action.payload
-            return { ...state, [list]: state[list].flatMap(r => (r.id !== id ? [r] : previous ? [previous] : [])) }
+            const records = state[list].flatMap(r => (r.id !== id ? [r] : previous ? [previous] : []))
+            return { ...state, [list]: records, ...(list === 'members' && { trainers: recomputeTrainerClients(state.trainers, records) }) }
         }
 
         case 'ADD_MESSAGE':
@@ -499,21 +500,29 @@ const UNDO_LISTS = {
     UPDATE_SESSION_ATTENDANCE: 'sessions',
 }
 
+// [list, id] of every record to put back after a failed save
+function unsavedRecords({ type, payload, payment, renewal }) {
+    // Otherwise renewing again would extend the unsaved expiry date a second time
+    if ((type === 'ADD_MEMBER' || type === 'UPDATE_MEMBER') && (payment || renewal)) {
+        return [['members', payload.id], ['payments', payment?.id], ['renewals', renewal?.id]].filter(([, id]) => id)
+    }
+    // Not the automatic closing of past sessions (no checkIn): undoing that would start it again, endlessly
+    if (type === 'UPDATE_SESSION_ATTENDANCE' && !payload.checkIn) return []
+    return UNDO_LISTS[type] ? [[UNDO_LISTS[type], payload.id]] : []
+}
+
 const SYNC_ACTIONS = new Set(['LOAD_ALL_DATA', 'RESET_DATA', 'LOAD_PHOTO_IMAGES'])
 
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
         case 'ADD_MEMBER':
-            // payment row references the member, so insert it only after the member exists
             return action.payment
-                ? db.addMember(action.payload).then(() => db.addPayment(action.payment, currentUser?.id))
+                ? db.saveMemberWithPayment(action.payload, { payment: action.payment, isNew: true, createdBy: currentUser?.id })
                 : db.addMember(action.payload)
         case 'UPDATE_MEMBER':
-            return Promise.all([
-                db.updateMember(action.payload),
-                action.payment && db.addPayment(action.payment, currentUser?.id),
-                action.renewal && db.addRenewal(action.renewal, currentUser?.id),
-            ])
+            return action.payment || action.renewal
+                ? db.saveMemberWithPayment(action.payload, { payment: action.payment, renewal: action.renewal, createdBy: currentUser?.id })
+                : db.updateMember(action.payload)
         case 'CLAIM_MEMBER':
             return db.claimMember(action.payload.id)
         case 'DELETE_MEMBER': {
@@ -775,10 +784,7 @@ export function AppProvider({ children }) {
             .catch(err => {
                 console.error(`Failed to persist ${action.type}:`, err)
                 setSaveError(true)
-                const list = UNDO_LISTS[action.type]
-                // Not the automatic closing of past sessions (no checkIn): undoing that would start it again, endlessly
-                if (list && (action.type !== 'UPDATE_SESSION_ATTENDANCE' || action.payload.checkIn)) {
-                    const { id } = action.payload
+                for (const [list, id] of unsavedRecords(action)) {
                     rawDispatch({ type: 'UNDO_UNSAVED', payload: { list, id, previous: currentState[list].find(r => r.id === id) } })
                 }
                 return false

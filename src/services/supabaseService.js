@@ -278,6 +278,74 @@ export function toDbMember(m) {
     return row
 }
 
+// Only the fields that were changed
+function memberPatch(payload) {
+    const patch = {}
+    if (payload.name !== undefined) patch.name = payload.name
+    if (payload.email !== undefined) patch.email = payload.email
+    if (payload.phone !== undefined) patch.phone = payload.phone
+    if (payload.age !== undefined) patch.age = Number(payload.age) || null
+    if (payload.dob !== undefined) patch.dob = payload.dob || null
+    if (payload.gender !== undefined) patch.gender = payload.gender || null
+    if (payload.weight !== undefined) patch.weight = Number(payload.weight)
+    if (payload.height !== undefined) patch.height = Number(payload.height) || null
+    if (payload.bmi !== undefined) patch.bmi = payload.bmi != null ? Number(payload.bmi) : null
+    if (payload.bodyFat !== undefined) patch.body_fat = payload.bodyFat != null ? Number(payload.bodyFat) : null
+    if (payload.fatFreeWeight !== undefined) patch.fat_free_weight = payload.fatFreeWeight != null ? Number(payload.fatFreeWeight) : null
+    if (payload.visceralFat !== undefined) patch.visceral_fat = payload.visceralFat != null ? Number(payload.visceralFat) : null
+    if (payload.muscleMass !== undefined) patch.muscle_mass = payload.muscleMass != null ? Number(payload.muscleMass) : null
+    if (payload.boneMass !== undefined) patch.bone_mass = payload.boneMass != null ? Number(payload.boneMass) : null
+    if (payload.bodyWater !== undefined) patch.body_water = payload.bodyWater != null ? Number(payload.bodyWater) : null
+    if (payload.goal !== undefined) patch.goal = payload.goal
+    if (payload.membershipType !== undefined) patch.membership_type = payload.membershipType
+    if (payload.planId !== undefined) patch.plan_id = payload.planId || null
+    if (payload.planPrice !== undefined) patch.plan_price = payload.planPrice
+    if (payload.discount !== undefined) patch.discount = Number(payload.discount ?? 0)
+    if (payload.assignedProgramId !== undefined) patch.assigned_program_id = isUuid(payload.assignedProgramId) ? payload.assignedProgramId : null
+    if (payload.trainerId !== undefined) patch.trainer_id = isUuid(payload.trainerId) ? payload.trainerId : null
+    if (payload.expiryDate !== undefined) {
+        patch.expiry_date = payload.expiryDate
+        patch.status = computeMemberStatus(payload.expiryDate, payload.status)
+    } else if (payload.status !== undefined) {
+        patch.status = payload.status
+    }
+    if (payload.joinDate !== undefined) patch.join_date = payload.joinDate
+    if (payload.originalJoinDate !== undefined) patch.original_join_date = payload.originalJoinDate || null
+    if (payload.amountPaid !== undefined) patch.amount_paid = Number(payload.amountPaid)
+    if (payload.hideFromLeaderboard !== undefined) patch.hide_from_leaderboard = payload.hideFromLeaderboard
+    if (payload.totalWorkouts !== undefined) patch.total_workouts = Number(payload.totalWorkouts)
+    if (payload.badges !== undefined) patch.badges = payload.badges
+    return patch
+}
+
+function toDbPayment(payment, createdBy) {
+    return {
+        ...(isUuid(payment.id) ? { id: payment.id } : {}),
+        member_id: payment.memberId,
+        member_name: payment.memberName || null,
+        amount: Number(payment.amount),
+        method: payment.method || null,
+        discount: Number(payment.discount) || 0,
+        paid_at: payment.paidAt,
+        created_by: isUuid(createdBy) ? createdBy : null,
+    }
+}
+
+function toDbRenewal(renewal, createdBy) {
+    return {
+        ...(isUuid(renewal.id) ? { id: renewal.id } : {}),
+        member_id: renewal.memberId,
+        previous_expiry: renewal.previousExpiry,
+        new_expiry: renewal.newExpiry || null,
+        previous_plan_id: renewal.previousPlanId || null,
+        new_plan_id: renewal.newPlanId || null,
+        kind: renewal.kind,
+        plan_change: renewal.planChange,
+        renewed_at: renewal.renewedAt,
+        created_by: isUuid(createdBy) ? createdBy : null,
+    }
+}
+
 export function fromDbTrainer(row) {
     return {
         id: row.id,
@@ -871,42 +939,7 @@ export const db = {
 
     async updateMember(payload) {
         if (!isSupabaseConfigured || !supabase || !isUuid(payload.id)) return
-        const patch = {}
-        if (payload.name !== undefined) patch.name = payload.name
-        if (payload.email !== undefined) patch.email = payload.email
-        if (payload.phone !== undefined) patch.phone = payload.phone
-        if (payload.age !== undefined) patch.age = Number(payload.age) || null
-        if (payload.dob !== undefined) patch.dob = payload.dob || null
-        if (payload.gender !== undefined) patch.gender = payload.gender || null
-        if (payload.weight !== undefined) patch.weight = Number(payload.weight)
-        if (payload.height !== undefined) patch.height = Number(payload.height) || null
-        if (payload.bmi !== undefined) patch.bmi = payload.bmi != null ? Number(payload.bmi) : null
-        if (payload.bodyFat !== undefined) patch.body_fat = payload.bodyFat != null ? Number(payload.bodyFat) : null
-        if (payload.fatFreeWeight !== undefined) patch.fat_free_weight = payload.fatFreeWeight != null ? Number(payload.fatFreeWeight) : null
-        if (payload.visceralFat !== undefined) patch.visceral_fat = payload.visceralFat != null ? Number(payload.visceralFat) : null
-        if (payload.muscleMass !== undefined) patch.muscle_mass = payload.muscleMass != null ? Number(payload.muscleMass) : null
-        if (payload.boneMass !== undefined) patch.bone_mass = payload.boneMass != null ? Number(payload.boneMass) : null
-        if (payload.bodyWater !== undefined) patch.body_water = payload.bodyWater != null ? Number(payload.bodyWater) : null
-        if (payload.goal !== undefined) patch.goal = payload.goal
-        if (payload.membershipType !== undefined) patch.membership_type = payload.membershipType
-        if (payload.planId !== undefined) patch.plan_id = payload.planId || null
-        if (payload.planPrice !== undefined) patch.plan_price = payload.planPrice
-        if (payload.discount !== undefined) patch.discount = Number(payload.discount ?? 0)
-        if (payload.assignedProgramId !== undefined) patch.assigned_program_id = isUuid(payload.assignedProgramId) ? payload.assignedProgramId : null
-        if (payload.trainerId !== undefined) patch.trainer_id = isUuid(payload.trainerId) ? payload.trainerId : null
-        if (payload.expiryDate !== undefined) {
-            patch.expiry_date = payload.expiryDate
-            patch.status = computeMemberStatus(payload.expiryDate, payload.status)
-        } else if (payload.status !== undefined) {
-            patch.status = payload.status
-        }
-        if (payload.joinDate !== undefined) patch.join_date = payload.joinDate
-        if (payload.originalJoinDate !== undefined) patch.original_join_date = payload.originalJoinDate || null
-        if (payload.amountPaid !== undefined) patch.amount_paid = Number(payload.amountPaid)
-        if (payload.hideFromLeaderboard !== undefined) patch.hide_from_leaderboard = payload.hideFromLeaderboard
-        if (payload.totalWorkouts !== undefined) patch.total_workouts = Number(payload.totalWorkouts)
-        if (payload.badges !== undefined) patch.badges = payload.badges
-
+        const patch = memberPatch(payload)
         if (Object.keys(patch).length === 0) return
         const { error } = await supabase.from('members').update(patch).eq('id', payload.id)
         if (error) throw error
@@ -1185,17 +1218,15 @@ export const db = {
         if (error) throw error
     },
 
-    async addPayment(payment, createdBy) {
-        if (!isSupabaseConfigured || !supabase || !isUuid(payment.memberId)) return
-        const { error } = await supabase.from('payments').insert({
-            ...(isUuid(payment.id) ? { id: payment.id } : {}),
-            member_id: payment.memberId,
-            member_name: payment.memberName || null,
-            amount: Number(payment.amount),
-            method: payment.method || null,
-            discount: Number(payment.discount) || 0,
-            paid_at: payment.paidAt,
-            created_by: isUuid(createdBy) ? createdBy : null,
+    // A renewal, a recorded payment or a new member's first payment: all saved together, or nothing is
+    async saveMemberWithPayment(member, { payment, renewal, isNew = false, createdBy }) {
+        if (isNew) unmarkAccountDeletedLocally(member?.email)
+        if (!isSupabaseConfigured || !supabase || !isUuid(member.id)) return
+        const { error } = await supabase.rpc('save_member_with_payment', {
+            p_member: isNew ? toDbMember(member) : { id: member.id, ...memberPatch(member) },
+            p_payment: payment && toDbPayment(payment, createdBy),
+            p_renewal: renewal && toDbRenewal(renewal, createdBy),
+            p_is_new: isNew,
         })
         if (error) throw error
     },
@@ -1311,23 +1342,6 @@ export const db = {
         if (error?.code === '23505') return false
         if (error) throw error
         return true
-    },
-
-    async addRenewal(renewal, createdBy) {
-        if (!isSupabaseConfigured || !supabase || !isUuid(renewal.memberId)) return
-        const { error } = await supabase.from('membership_renewals').insert({
-            ...(isUuid(renewal.id) ? { id: renewal.id } : {}),
-            member_id: renewal.memberId,
-            previous_expiry: renewal.previousExpiry,
-            new_expiry: renewal.newExpiry || null,
-            previous_plan_id: renewal.previousPlanId || null,
-            new_plan_id: renewal.newPlanId || null,
-            kind: renewal.kind,
-            plan_change: renewal.planChange,
-            renewed_at: renewal.renewedAt,
-            created_by: isUuid(createdBy) ? createdBy : null,
-        })
-        if (error) throw error
     },
 
     async upsertTrainerAttendance(record) {

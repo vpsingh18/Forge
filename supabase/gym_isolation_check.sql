@@ -436,6 +436,9 @@ begin
     ok := false;
     begin update public.workouts set member_id = mShA where member_id = mA and name = 'T2'; exception when insufficient_privilege then ok := true; end;
     r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot move a workout to another member');
+    ok := false;
+    begin perform public.save_member_with_payment(jsonb_build_object('id', mA, 'expiry_date', '2030-01-31'), jsonb_build_object('member_id', mA, 'amount', 500)); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot renew a member or record a payment');
     -- saved the way the app does it
     insert into public.diets (member_id, trainer_id, target_calories) values (mA, tA, 2200) on conflict (member_id) do update set target_calories = excluded.target_calories;
     r := r || ((case when (select target_calories from public.diets where member_id = mA) = 2200 then 'PASS' else 'FAIL' end) || ' trainer can save their own client''s diet (control)');
@@ -468,6 +471,24 @@ begin
     r := r || ((case when not exists (select 1 from public.members where email = 'iso-rank-3@forge.test') then 'PASS' else 'FAIL' end) || ' owner can delete a member who referred converted leads (control)');
     update public.leads set status = 'contacted' where id = lA;
     r := r || ((case when (select converted_at is null from public.leads where id = lA) then 'PASS' else 'FAIL' end) || ' undoing a conversion clears its time');
+    -- renewal, payment and renewal record: all or nothing
+    perform public.save_member_with_payment(jsonb_build_object('id', mShA, 'expiry_date', '2030-01-31', 'amount_paid', 500, 'badges', jsonb_build_array('champion')),
+        jsonb_build_object('member_id', mShA, 'member_name', 'Shared A', 'amount', 500, 'method', 'UPI', 'discount', 0, 'paid_at', now(), 'created_by', uA),
+        jsonb_build_object('member_id', mShA, 'previous_expiry', '2029-12-31', 'new_expiry', '2030-01-31', 'kind', 'renewal', 'plan_change', 'none', 'renewed_at', now()));
+    r := r || ((case when (select expiry_date = '2030-01-31' and amount_paid = 500 and badges = array['champion'] and name = 'Shared A' and gym_id = gA from public.members where id = mShA)
+                      and (select count(*) from public.payments where member_id = mShA and amount = 500 and method = 'UPI' and gym_id = gA) = 1
+                      and (select count(*) from public.membership_renewals where member_id = mShA and gym_id = gA) = 1 then 'PASS' else 'FAIL' end) || ' owner saves a renewal, its payment and its record together (control)');
+    ok := false;
+    begin perform public.save_member_with_payment(jsonb_build_object('id', mShA, 'expiry_date', '2031-01-31'), jsonb_build_object('member_id', mShA, 'amount', -1),
+        jsonb_build_object('member_id', mShA, 'previous_expiry', '2030-01-31', 'kind', 'renewal')); exception when check_violation then ok := true; end;
+    r := r || ((case when ok and (select expiry_date from public.members where id = mShA) = '2030-01-31' and (select count(*) from public.membership_renewals where member_id = mShA) = 1 then 'PASS' else 'FAIL' end) || ' payment refused: the member is not renewed either');
+    v := gen_random_uuid();
+    perform public.save_member_with_payment(jsonb_build_object('id', v, 'name', 'New', 'email', 'iso-new@forge.test', 'amount_paid', 700), jsonb_build_object('member_id', v, 'amount', 700), null, true);
+    r := r || ((case when (select gym_id = gA and amount_paid = 700 and goal is not null from public.members where id = v) and (select count(*) from public.payments where member_id = v) = 1 then 'PASS' else 'FAIL' end) || ' owner adds a member with a first payment together');
+    delete from public.members where id = v;
+    ok := false;
+    begin perform public.save_member_with_payment(jsonb_build_object('id', mB, 'expiry_date', '2030-01-31'), jsonb_build_object('member_id', mB, 'amount', 500)); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' owner A cannot renew a gym B member');
     insert into public.renewal_reminders (member_id) values (mA);
     ok := false;
     begin update public.gyms set member_limit = 9999; if not found then raise exception 'x'; end if; exception when others then ok := true; end;
