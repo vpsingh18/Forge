@@ -40,7 +40,7 @@
 
 /* the line fills at the slider's pace */
 .workout-step.is-sliding:not(:last-child)::after {
-    transition: transform 0.8s cubic-bezier(0.55, 0, 0.75, 0.8);
+    transition: transform 0.45s cubic-bezier(0.55, 0, 0.75, 0.8);
 }
 
 /* spans the line, so the slider's start and end follow its length */
@@ -63,7 +63,7 @@
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
-    animation: workout-slide 0.8s cubic-bezier(0.55, 0, 0.75, 0.8) forwards;
+    animation: workout-slide 0.45s cubic-bezier(0.55, 0, 0.75, 0.8) forwards;
 }
 
 .workout-slider circle {
