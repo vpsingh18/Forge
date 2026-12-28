@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 import Sidebar from '../components/Sidebar'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -46,7 +46,9 @@ export default function DashboardLayout({ children }) {
                         </div>
                     )}
                     {/* keyed by path so moving to another page clears a crashed page */}
-                    <ErrorBoundary key={pathname}>{children}</ErrorBoundary>
+                    <ErrorBoundary key={pathname}>
+                        <Suspense fallback={<p role="status" className="text-muted">Loading...</p>}>{children}</Suspense>
+                    </ErrorBoundary>
                 </main>
             </div>
         </div>
