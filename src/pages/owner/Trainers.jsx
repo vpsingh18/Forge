@@ -15,7 +15,7 @@ const EMPTY_TRAINER = {
     experience: '', rating: 0, clientCount: 0, activeClients: [],
     certifications: [], status: 'active',
     joinDate: todayISO(),
-    sessionsThisMonth: 0, avatar: null
+    avatar: null
 }
 
 const SPECIALIZATIONS = [
@@ -35,6 +35,8 @@ export default function Trainers() {
     const [deleteConfirm, setDeleteConfirm] = useState(null)
     const [ratingsTrainer, setRatingsTrainer] = useState(null)
     const trainerRatingsList = ratingsTrainer ? (state.trainerRatings || []).filter(r => r.trainerId === ratingsTrainer.id) : []
+    const thisMonth = todayISO().slice(0, 7)
+    const sessionsThisMonth = id => state.sessions.filter(s => s.trainerId === id && s.status === 'Completed' && s.date.startsWith(thisMonth)).length
     const [editing, setEditing] = useState(null)
     const [form, setForm] = useState(EMPTY_TRAINER)
     const [certInput, setCertInput] = useState('')
@@ -198,7 +200,7 @@ export default function Trainers() {
                                 {[
                                     { icon: Star, label: 'Rating', value: trainer.rating != null ? `${trainer.rating} (${trainer.ratingCount})` : '—', mono: true },
                                     { icon: Users, label: 'Members', value: trainer.clientCount, mono: true },
-                                    { icon: Dumbbell, label: 'Sessions/Month', value: trainer.sessionsThisMonth, mono: true },
+                                    { icon: Dumbbell, label: 'Sessions This Month', value: sessionsThisMonth(trainer.id), mono: true },
                                     { icon: Award, label: 'Experience', value: `${trainer.experience} yrs`, mono: false }
                                 ].map((stat) => {
                                     const StatIcon = stat.icon

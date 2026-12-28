@@ -223,7 +223,6 @@ export function mapTrainerRow(raw, index, existingTrainers = []) {
             experience,
             certifications,
             joinDate: fileJoin || (existing ? existing.joinDate : todayISO()),
-            sessionsThisMonth: pickNumber(raw, ['sessionsThisMonth', 'sessions'], existing?.sessionsThisMonth ?? 0),
         }
     }
 }

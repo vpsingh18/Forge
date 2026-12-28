@@ -364,7 +364,6 @@ export function fromDbTrainer(row) {
         certifications: row.certifications || [],
         status: row.status || 'active',
         joinDate: row.join_date || '',
-        sessionsThisMonth: row.sessions_this_month ?? 0,
         avatar: null,
     }
 }
@@ -379,7 +378,6 @@ export function toDbTrainer(t) {
         certifications: t.certifications || [],
         status: t.status || 'active',
         join_date: t.joinDate || todayISO(),
-        sessions_this_month: Number(t.sessionsThisMonth ?? 0),
     }
     if (isUuid(t.id)) row.id = t.id
     return row
@@ -1029,7 +1027,6 @@ export const db = {
         if (payload.experience !== undefined) patch.experience = Number(payload.experience)
         if (payload.certifications !== undefined) patch.certifications = payload.certifications
         if (payload.status !== undefined) patch.status = payload.status
-        if (payload.sessionsThisMonth !== undefined) patch.sessions_this_month = Number(payload.sessionsThisMonth)
         const { error } = await supabase.from('trainers').update(patch).eq('id', payload.id)
         if (error) throw error
     },
