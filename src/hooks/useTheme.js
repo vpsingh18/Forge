@@ -24,8 +24,8 @@ function inkShape(x, y, reach, t) {
     return `polygon(${points.join(',')})`
 }
 
-// Dark floods out of the origin element; going light, it drains back into it
-function inkWipe(origin, toDark, update) {
+// The new theme floods out of the origin element
+function inkWipe(origin, update) {
     if (!origin || !document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
         update()
         return
@@ -43,8 +43,7 @@ function inkWipe(origin, toDark, update) {
                 duration: 700,
                 easing: 'ease-in-out',
                 fill: 'both',
-                direction: toDark ? 'normal' : 'reverse',
-                pseudoElement: `::view-transition-${toDark ? 'new' : 'old'}(root)`,
+                pseudoElement: '::view-transition-new(root)',
             }
         )
         // left in place, its end state would also clip the next wipe
@@ -68,7 +67,7 @@ export function useTheme() {
             listeners.forEach(listener => listener())
         }
         if (next === theme) update()
-        else inkWipe(origin, next === 'dark', update)
+        else inkWipe(origin, update)
     }
 
     return { theme, themePref, setThemePref }
