@@ -737,7 +737,7 @@ export function AppProvider({ children }) {
 
         const pollInterval = setInterval(() => {
             if (document.visibilityState === 'visible') refreshData({ silent: true })
-        }, 30000)
+        }, 5 * 60 * 1000) // only a safety net: live updates bring in changes, and each reload is 27+ requests
 
         return () => {
             mounted = false

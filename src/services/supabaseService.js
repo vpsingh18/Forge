@@ -914,7 +914,12 @@ export function subscribeToRealtimeChanges(onChange) {
         )
     }
 
-    channel.subscribe()
+    // Changes made while the connection was down are never sent, so reload once it is back
+    let dropped = false
+    channel.subscribe(status => {
+        if (status !== 'SUBSCRIBED') dropped = true
+        else if (dropped) { dropped = false; onChange() }
+    })
 
     return () => {
         supabase.removeChannel(channel)
