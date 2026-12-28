@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { Plus, Pencil, Trash2, Trophy, Users, CheckCircle2 } from 'lucide-react'
-import { formatDate, generateUuid, CHALLENGE_METRICS } from '../../utils/helpers'
+import { addDaysISO, formatDate, generateUuid, CHALLENGE_METRICS } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, EmptyState, FormField, FormGrid, FormActions, Select, DateInput } from '../../components/ui'
 import Modal from '../../components/Modal'
-import { addDaysISO } from '../../utils/reports'
 
 const EMPTY_CHALLENGE = {
     title: '',

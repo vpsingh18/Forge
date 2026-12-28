@@ -7,7 +7,7 @@ import { useNavigate } from 'react-router-dom'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import StatCard from '../../components/StatCard'
-import { getInitials, formatDate, daysUntil, findCurrentMember, computeMemberStatus, todayISO, isTrainerRatingDue, timeToMinutes, formatTime12, sessionDisplay, getTimeframeRange } from '../../utils/helpers'
+import { addDaysISO, getInitials, formatDate, daysUntil, findCurrentMember, computeMemberStatus, todayISO, isTrainerRatingDue, timeToMinutes, formatTime12, sessionDisplay, getTimeframeRange } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import { localPoints, weeklyProgress } from '../../utils/goals'
 import ProgressRing from '../../components/ProgressRing'
@@ -105,9 +105,7 @@ export default function MemberDashboard() {
     const daysAway = lastSeen ? Math.max(0, -daysUntil(lastSeen)) : 0
 
     // kcal from completed workouts (saved per workout log): this week (Mon–today) vs all of last week
-    const lastWeekStartDate = new Date(`${weekStart}T00:00:00`)
-    lastWeekStartDate.setDate(lastWeekStartDate.getDate() - 7)
-    const lastWeekStart = lastWeekStartDate.toLocaleDateString('en-CA')
+    const lastWeekStart = addDaysISO(weekStart, -7)
     const myWorkoutLogs = (state.workoutLogs || []).filter(l => l.memberId === memberData?.id && l.logDate)
     const sumKcal = logs => logs.reduce((sum, l) => sum + (Number(l.kcal) || 0), 0)
     const kcalThisWeek = sumKcal(myWorkoutLogs.filter(l => l.logDate >= weekStart && l.logDate <= today))

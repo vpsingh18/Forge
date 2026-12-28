@@ -208,6 +208,13 @@ export const HEATMAP_HOURS = ['6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p',
 
 export const toISODate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
+// YYYY-MM-DD some days after (or, if negative, before) a date
+export function addDaysISO(iso, days) {
+    const d = parseLocalDate(iso)
+    d.setDate(d.getDate() + days)
+    return toISODate(d)
+}
+
 // [start, end] YYYY-MM-DD of a preset timeframe; This Week / This Month run up to today
 export function getTimeframeRange(timeframe, now = new Date()) {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -283,22 +290,6 @@ export function formatDate(dateString) {
         month: 'short',
         year: 'numeric'
     })
-}
-
-/**
- * Get relative time (e.g., "2 days ago")
- */
-export function timeAgo(dateString) {
-    const now = new Date()
-    const date = new Date(dateString)
-    const diffMs = now - date
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-
-    if (diffDays === 0) return 'Today'
-    if (diffDays === 1) return 'Yesterday'
-    if (diffDays < 7) return `${diffDays} days ago`
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`
-    return `${Math.floor(diffDays / 30)} months ago`
 }
 
 /**
@@ -578,14 +569,8 @@ export function getMemberPendingAmount(member, payments, settings) {
  * A renewal belongs to the month its previous expiry fell in; plan change compares total list prices. */
 export const RENEWAL_GRACE_DAYS = 15
 
-const shiftISO = (iso, days) => {
-    const d = parseLocalDate(iso)
-    d.setDate(d.getDate() + days)
-    return toISODate(d)
-}
-
 export function classifyRenewal(previousExpiry, renewedOn, previousPrice, newPrice) {
-    const kind = renewedOn <= shiftISO(previousExpiry, RENEWAL_GRACE_DAYS) ? 'renewal' : 'rejoin'
+    const kind = renewedOn <= addDaysISO(previousExpiry, RENEWAL_GRACE_DAYS) ? 'renewal' : 'rejoin'
     const before = Number(previousPrice), after = Number(newPrice)
     const planChange = previousPrice == null || newPrice == null || before === after ? 'none' : after > before ? 'upsell' : 'downgrade'
     return { kind, planChange }
@@ -595,7 +580,7 @@ export function classifyRenewal(previousExpiry, renewedOn, previousPrice, newPri
 export function lastCompletedRenewalMonth(today = todayISO()) {
     const [y, m] = today.split('-').map(Number)
     let end = toISODate(new Date(y, m - 1, 0))
-    if (shiftISO(end, RENEWAL_GRACE_DAYS) >= today) {
+    if (addDaysISO(end, RENEWAL_GRACE_DAYS) >= today) {
         const [ey, em] = end.split('-').map(Number)
         end = toISODate(new Date(ey, em - 1, 0))
     }
@@ -787,7 +772,7 @@ export function getChallengeProgress(challenge, memberId, clientAttendance = [],
 export function personalTarget(challenge, memberId, clientAttendance, workoutLogs, today = todayISO()) {
     if (!challenge.personalIncrease) return null
     const days = Math.round((parseLocalDate(challenge.endDate) - parseLocalDate(challenge.startDate)) / 86400000) + 1
-    const recent = getChallengeProgress({ metric: challenge.metric, startDate: shiftISO(today, -28), endDate: shiftISO(today, -1) }, memberId, clientAttendance, workoutLogs)
+    const recent = getChallengeProgress({ metric: challenge.metric, startDate: addDaysISO(today, -28), endDate: addDaysISO(today, -1) }, memberId, clientAttendance, workoutLogs)
     const target = Math.ceil(recent * days * (100 + challenge.personalIncrease) / 2800)
     return Math.max(challenge.target, challenge.metric === 'checkins' ? Math.min(target, days) : target)
 }

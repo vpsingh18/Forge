@@ -48,7 +48,7 @@ Token and credit efficiency are standing requirements. Use the least expensive w
 - Identify the relevant feature and inspect only its entry point, directly related components/hooks/context/services/styles, and the minimum neighbouring code needed to understand its conventions.
 - Use targeted searches with specific terms. Do not read the entire repository or dump large files without a concrete reason.
 - Do not repeatedly inspect files or rediscover facts already established in the current session.
-- Do not scan `roadmap/`, legacy mock data, the pitch deck, or unrelated modules unless the task concerns them.
+- Do not scan `roadmap/`, the pitch deck, or unrelated modules unless the task concerns them.
 - Do not run broad dependency, architecture, or security audits unless requested or clearly necessary.
 
 ### Output and tool discipline
@@ -202,7 +202,7 @@ If an integration is missing or disconnected, do not repeatedly retry it or pret
 - Check `src/utils/helpers.js` before adding duplicate formatting, date, membership status, member/trainer lookup, program conversion, or gym-settings logic.
 - `src/utils/csvParser.js` handles CSV/JSON import and row mapping with aliases. Preserve compatibility with the owner DataMigration flow.
 - `src/utils/trendEngine.js` compares body-composition trends with member goals; reuse it when relevant rather than creating a second implementation.
-- In `src/data/`, only `analytics`, `workouts` (MET values), and `plans` (legacy plans) are still imported. Other files are legacy mock data. Do not build new functionality on legacy mock data without verifying its use.
+- `src/data/` holds `analytics` (empty defaults), `workouts` (MET values), `plans` (legacy plans), `legal` and `forgePrices`. There is no mock data; do not add any.
 
 ## 6. UI and code conventions
 

@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount, changeAccountEmail } from '../../services/supabaseService'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
-import { ageFromDob, isMinor, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, parseLocalDate, rankBySearch, downloadCsv } from '../../utils/helpers'
+import { addDaysISO, ageFromDob, isMinor, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, rankBySearch, downloadCsv } from '../../utils/helpers'
 import { MEMBER_GOALS } from '../../utils/leads'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet, Download, ShieldCheck } from 'lucide-react'
 import Modal from '../../components/Modal'
@@ -25,12 +25,6 @@ function freshMember() {
 }
 
 const GENDERS = ['Male', 'Female', 'Others', 'Prefer not to Say']
-
-function addDays(dateStr, days) {
-    const d = parseLocalDate(dateStr)
-    d.setDate(d.getDate() + days)
-    return toISODate(d)
-}
 
 /* ── Percent of plan price → discount amount string, rounded to 2 decimals ── */
 function pctToAmount(price, pct) {
@@ -184,10 +178,10 @@ export default function Members() {
         // Expiring: start the day after current expiry for continuity
         // Expired: start from today
         const renewStart = effectiveStatus === 'expiring' && member.expiryDate
-            ? addDays(member.expiryDate, 1)
+            ? addDaysISO(member.expiryDate, 1)
             : today
         const prevPlan = resolveMemberPlan(member, state.settings) || availablePlans[0]
-        const expiry = prevPlan ? addDays(renewStart, prevPlan.duration) : ''
+        const expiry = prevPlan ? addDaysISO(renewStart, prevPlan.duration) : ''
 
         setMode('renew')
         setStep(2)
@@ -280,7 +274,7 @@ export default function Members() {
     }
 
     const selectPlan = (plan) => {
-        const expiry = form.joinDate ? addDays(form.joinDate, plan.duration) : ''
+        const expiry = form.joinDate ? addDaysISO(form.joinDate, plan.duration) : ''
         const discount = discountMode === 'percent' ? pctToAmount(priceOf(plan), discountPct) : form.discount
         const disc = Number(discount) || 0
         setForm(prev => ({
@@ -321,7 +315,7 @@ export default function Members() {
 
     const handleJoinDateChange = (date) => {
         const selectedPlanObj = availablePlans.find(p => String(p.id) === String(form.planId))
-        const nextExpiry = selectedPlanObj ? addDays(date, selectedPlanObj.duration) : form.expiryDate
+        const nextExpiry = selectedPlanObj ? addDaysISO(date, selectedPlanObj.duration) : form.expiryDate
         setForm(prev => ({
             ...prev,
             joinDate: date,

@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes, formatTime12, rememberSelfCancelled } from '../../utils/helpers'
+import { addDaysISO, generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes, formatTime12, rememberSelfCancelled } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import { memberActivity, trainerReport, usesCheckIns } from '../../utils/reports'
 import SessionBookingModal from './SessionBookingModal'
@@ -15,13 +15,6 @@ import './TrainerDashboard.css'
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-}
-
-// Local YYYY-MM-DD for n days before today
-function isoDaysAgo(n) {
-    const d = new Date()
-    d.setDate(d.getDate() - n)
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export default function TrainerDashboard() {
@@ -149,15 +142,15 @@ export default function TrainerDashboard() {
         // Real gym check-ins: days visited in the last 30 days; no check-ins ever -> "—"
         const visitDates = new Set((state.clientAttendance || []).filter(r => r.memberId === m.id).map(r => r.date))
         const hasVisits = visitDates.size > 0
-        const daysVisited = [...visitDates].filter(d => d >= isoDaysAgo(29) && d <= today).length
+        const daysVisited = [...visitDates].filter(d => d >= addDaysISO(today, -29) && d <= today).length
         const attendanceRate = hasVisits ? Math.round(daysVisited / 30 * 100) : null
         // At Risk = no visit for 10+ days, as in the owner's reports
-        const status = !hasVisits ? '—' : [...visitDates].some(d => d >= isoDaysAgo(9) && d <= today) ? 'Active' : 'At Risk'
+        const status = !hasVisits ? '—' : [...visitDates].some(d => d >= addDaysISO(today, -9) && d <= today) ? 'Active' : 'At Risk'
         const statusColor = status === 'At Risk' ? 'var(--danger)' : status === 'Active' ? 'var(--success)' : 'var(--text-muted)'
         const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#EF4444', '#F59E0B']
         // Needs attention: missing a workout or diet plan, or no progress log in the last 14 days
         const noPlan = !state.workouts.some(x => x.memberId === m.id) || !state.diets.some(x => x.memberId === m.id)
-        const noRecentLog = !logs.some(l => l.date && l.date >= isoDaysAgo(13))
+        const noRecentLog = !logs.some(l => l.date && l.date >= addDaysISO(today, -13))
         return {
             id: m.id || idx,
             name: m.name,

@@ -1,14 +1,8 @@
-import { computeMemberStatus, computeRenewalStats, daysUntil, getMemberPendingAmount, lastCompletedRenewalMonth, parseLocalDate, RENEWAL_GRACE_DAYS, resolveMemberPlan, todayISO, toISODate } from './helpers'
+import { addDaysISO, computeMemberStatus, computeRenewalStats, daysUntil, getMemberPendingAmount, lastCompletedRenewalMonth, parseLocalDate, RENEWAL_GRACE_DAYS, resolveMemberPlan, todayISO, toISODate } from './helpers'
 import { analyzeTrends, mapGoalToEnum } from './trendEngine'
 
 // Definitions shared by every report: an active member has an unexpired membership; churn is not renewing
 // within the 15-day grace period, counted in the month the renewal was due (computeRenewalStats).
-
-export function addDaysISO(iso, days) {
-    const d = parseLocalDate(iso)
-    d.setDate(d.getDate() + days)
-    return toISODate(d)
-}
 
 const isActive = m => computeMemberStatus(m.expiryDate, m.status) !== 'expired'
 const localDay = iso => (iso ? toISODate(new Date(iso)) : '')
