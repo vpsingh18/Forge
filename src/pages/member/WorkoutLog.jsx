@@ -9,16 +9,13 @@ import { PageHeader, Card, EmptyState } from '../../components/ui'
 import ProgramHistory from '../../components/ProgramHistory'
 import './WorkoutLog.css'
 
-// Two poses swapped while moving, so the figure climbs down hand over hand; the rope runs at x=12
-function RopeClimber({ onDone }) {
+// Slides down the line like a firefighter on a pole; the line runs at x=12
+function PoleSlider({ onDone }) {
     return (
-        <span className="workout-climb" aria-hidden="true">
-            {/* the poses animate too, so only the climb itself may end it */}
-            <svg className="workout-climber" viewBox="0 0 24 32" onAnimationEnd={e => e.target === e.currentTarget && onDone()}>
-                <circle cx="17" cy="8" r="3.2" />
-                <path d="M17 11.5V19" />
-                <path className="workout-climber-a" d="M17 13L12 6M17 13L12 15M17 19L12 21L14 27M17 19L19 24L13 29" />
-                <path className="workout-climber-b" d="M17 13L12 10M17 13L13 18L12 17M17 19L12 24L14 30M17 19L20 22L13 25" />
+        <span className="workout-slide" aria-hidden="true">
+            <svg className="workout-slider" viewBox="0 0 24 32" onAnimationEnd={onDone}>
+                <circle cx="17.5" cy="7" r="3.2" />
+                <path d="M17.5 10.5L18.5 18.5M17.5 12L12 7M17.5 12.5L12 13M18.5 18.5L12 19.5L11 27M18.5 18.5L14.5 22.5L13 29" />
             </svg>
         </span>
     )
@@ -31,7 +28,7 @@ export default function WorkoutLog() {
     const search = searchParams.get('q') || ''
     const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
 
-    const [climbingFrom, setClimbingFrom] = useState(null) // id of the exercise just ticked, while the figure climbs to the next
+    const [slidingFrom, setSlidingFrom] = useState(null) // id of the exercise just ticked, while the figure slides to the next
 
     const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
@@ -53,7 +50,7 @@ export default function WorkoutLog() {
         const completedAt = new Date().toISOString()
         const hasNext = workout?.exercises.at(-1)?.id !== exerciseId
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-        setClimbingFrom(target && !target.completed && hasNext && !reducedMotion ? exerciseId : null)
+        setSlidingFrom(target && !target.completed && hasNext && !reducedMotion ? exerciseId : null)
         dispatch({ type: 'TOGGLE_WORKOUT_EXERCISE', payload: { workoutId, exerciseId, completedAt } })
 
         if (workout && target && !target.completed && !wasDone && memberData) {
@@ -134,14 +131,14 @@ export default function WorkoutLog() {
                                 <ol className="workout-steps">
                                     {withTickedDurations(workout.exercises).map((ex, i) => {
                                         const cals = calculateCalories(ex.name, weight.kg, ex.duration || 10)
-                                        const climbing = ex.id === climbingFrom
-                                        const arriving = i > 0 && workout.exercises[i - 1].id === climbingFrom
+                                        const sliding = ex.id === slidingFrom
+                                        const arriving = i > 0 && workout.exercises[i - 1].id === slidingFrom
                                         const status = [
                                             ex.completed && 'is-done',
                                             i < currentIndex && 'is-linked',
                                             i === currentIndex && 'is-current',
                                             i === currentIndex && i > 0 && !arriving && 'is-reached',
-                                            climbing && 'is-climbing',
+                                            sliding && 'is-sliding',
                                         ].filter(Boolean).join(' ')
                                         return (
                                             <li key={ex.id} className={`workout-step ${status}`}>
@@ -161,7 +158,7 @@ export default function WorkoutLog() {
                                                     </span>
                                                     <span className="workout-step-kcal font-mono">~{cals} kcal</span>
                                                 </button>
-                                                {climbing && <RopeClimber onDone={() => setClimbingFrom(null)} />}
+                                                {sliding && <PoleSlider onDone={() => setSlidingFrom(null)} />}
                                             </li>
                                         )
                                     })}

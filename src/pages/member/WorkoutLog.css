@@ -38,13 +38,13 @@
     transform: scaleY(1);
 }
 
-/* the line fills at the climber's pace */
-.workout-step.is-climbing:not(:last-child)::after {
-    transition: transform 1.4s linear;
+/* the line fills at the slider's pace */
+.workout-step.is-sliding:not(:last-child)::after {
+    transition: transform 0.8s cubic-bezier(0.55, 0, 0.75, 0.8);
 }
 
-/* spans the line, so the climber's start and end follow its length */
-.workout-climb {
+/* spans the line, so the slider's start and end follow its length */
+.workout-slide {
     position: absolute;
     top: 40px;
     bottom: -8px;
@@ -53,7 +53,7 @@
     pointer-events: none;
 }
 
-.workout-climber {
+.workout-slider {
     position: absolute;
     left: -15px;
     width: 30px;
@@ -63,31 +63,17 @@
     stroke-width: 2;
     stroke-linecap: round;
     stroke-linejoin: round;
-    animation: workout-climb 1.4s linear forwards;
+    animation: workout-slide 0.8s cubic-bezier(0.55, 0, 0.75, 0.8) forwards;
 }
 
-.workout-climber circle {
+.workout-slider circle {
     fill: var(--text-primary);
     stroke: none;
 }
 
-.workout-climber-a,
-.workout-climber-b {
-    animation: workout-pose 0.35s step-end infinite;
-}
-
-.workout-climber-b {
-    animation-delay: -0.175s;
-}
-
-@keyframes workout-climb {
+@keyframes workout-slide {
     from { top: 0; }
     to { top: calc(100% - 40px); }
-}
-
-@keyframes workout-pose {
-    0% { opacity: 1; }
-    50% { opacity: 0; }
 }
 
 .workout-step-btn {
