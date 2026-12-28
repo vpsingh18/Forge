@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Check } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
@@ -8,12 +9,29 @@ import { PageHeader, Card, EmptyState } from '../../components/ui'
 import ProgramHistory from '../../components/ProgramHistory'
 import './WorkoutLog.css'
 
+// Two poses swapped while moving, so the figure climbs down hand over hand; the rope runs at x=12
+function RopeClimber({ onDone }) {
+    return (
+        <span className="workout-climb" aria-hidden="true">
+            {/* the poses animate too, so only the climb itself may end it */}
+            <svg className="workout-climber" viewBox="0 0 24 32" onAnimationEnd={e => e.target === e.currentTarget && onDone()}>
+                <circle cx="17" cy="8" r="3.2" />
+                <path d="M17 11.5V19" />
+                <path className="workout-climber-a" d="M17 13L12 6M17 13L12 15M17 19L12 21L14 27M17 19L19 24L13 29" />
+                <path className="workout-climber-b" d="M17 13L12 10M17 13L13 18L12 17M17 19L12 24L14 30M17 19L20 22L13 25" />
+            </svg>
+        </span>
+    )
+}
+
 export default function WorkoutLog() {
     const { state, dispatch } = useApp()
     const { user } = useAuth()
     const [searchParams, setSearchParams] = useSearchParams()
     const search = searchParams.get('q') || ''
     const setSearch = (val) => setSearchParams(val ? { q: val } : {}, { replace: true })
+
+    const [climbingFrom, setClimbingFrom] = useState(null) // id of the exercise just ticked, while the figure climbs to the next
 
     const memberData = findCurrentMember(state.members, user)
     const workouts = state.workouts.filter(w => w.memberId === memberData?.id)
@@ -33,6 +51,9 @@ export default function WorkoutLog() {
         const target = workout?.exercises.find(e => e.id === exerciseId)
         const wasDone = workout ? workout.exercises.every(e => e.completed) : false
         const completedAt = new Date().toISOString()
+        const hasNext = workout?.exercises.at(-1)?.id !== exerciseId
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+        setClimbingFrom(target && !target.completed && hasNext && !reducedMotion ? exerciseId : null)
         dispatch({ type: 'TOGGLE_WORKOUT_EXERCISE', payload: { workoutId, exerciseId, completedAt } })
 
         if (workout && target && !target.completed && !wasDone && memberData) {
@@ -95,7 +116,10 @@ export default function WorkoutLog() {
                     {filteredWorkouts.map(workout => {
                         const done = workout.exercises.filter(e => e.completed).length
                         const total = workout.exercises.length
-                        const currentId = workout.exercises.find(e => !e.completed)?.id
+                        // Done in order: only the next exercise can be ticked, and only the last ticked one undone
+                        const firstOpen = workout.exercises.findIndex(e => !e.completed)
+                        const currentIndex = firstOpen === -1 ? total : firstOpen
+                        const lastDoneIndex = workout.exercises.findLastIndex(e => e.completed)
                         return (
                             <Card
                                 key={workout.id}
@@ -110,13 +134,22 @@ export default function WorkoutLog() {
                                 <ol className="workout-steps">
                                     {withTickedDurations(workout.exercises).map((ex, i) => {
                                         const cals = calculateCalories(ex.name, weight.kg, ex.duration || 10)
-                                        const status = ex.completed ? 'is-done' : ex.id === currentId ? 'is-current' : ''
+                                        const climbing = ex.id === climbingFrom
+                                        const arriving = i > 0 && workout.exercises[i - 1].id === climbingFrom
+                                        const status = [
+                                            ex.completed && 'is-done',
+                                            i < currentIndex && 'is-linked',
+                                            i === currentIndex && 'is-current',
+                                            i === currentIndex && i > 0 && !arriving && 'is-reached',
+                                            climbing && 'is-climbing',
+                                        ].filter(Boolean).join(' ')
                                         return (
                                             <li key={ex.id} className={`workout-step ${status}`}>
                                                 <button
                                                     type="button"
                                                     className="workout-step-btn"
                                                     aria-pressed={Boolean(ex.completed)}
+                                                    disabled={i !== currentIndex && i !== lastDoneIndex}
                                                     onClick={() => toggle(workout.id, ex.id)}
                                                 >
                                                     <span className="workout-step-circle" aria-hidden="true">
@@ -128,6 +161,7 @@ export default function WorkoutLog() {
                                                     </span>
                                                     <span className="workout-step-kcal font-mono">~{cals} kcal</span>
                                                 </button>
+                                                {climbing && <RopeClimber onDone={() => setClimbingFrom(null)} />}
                                             </li>
                                         )
                                     })}

@@ -1,4 +1,4 @@
-/* Exercises as connected steps: the line below a step fills once that step is done */
+/* Exercises as connected steps, done in order: the line below a step fills once it and all before it are done */
 .workout-steps {
     list-style: none;
     margin: 0;
@@ -7,7 +7,7 @@
 
 .workout-step {
     position: relative;
-    padding-bottom: var(--space-6);
+    padding-bottom: 48px;
 }
 
 .workout-step:last-child {
@@ -34,8 +34,60 @@
     transition: transform var(--transition-slow);
 }
 
-.workout-step.is-done:not(:last-child)::after {
+.workout-step.is-linked:not(:last-child)::after {
     transform: scaleY(1);
+}
+
+/* the line fills at the climber's pace */
+.workout-step.is-climbing:not(:last-child)::after {
+    transition: transform 1.4s linear;
+}
+
+/* spans the line, so the climber's start and end follow its length */
+.workout-climb {
+    position: absolute;
+    top: 40px;
+    bottom: -8px;
+    left: 24px;
+    z-index: 1;
+    pointer-events: none;
+}
+
+.workout-climber {
+    position: absolute;
+    left: -15px;
+    width: 30px;
+    height: 40px;
+    fill: none;
+    stroke: var(--text-primary);
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    animation: workout-climb 1.4s linear forwards;
+}
+
+.workout-climber circle {
+    fill: var(--text-primary);
+    stroke: none;
+}
+
+.workout-climber-a,
+.workout-climber-b {
+    animation: workout-pose 0.35s step-end infinite;
+}
+
+.workout-climber-b {
+    animation-delay: -0.175s;
+}
+
+@keyframes workout-climb {
+    from { top: 0; }
+    to { top: calc(100% - 40px); }
+}
+
+@keyframes workout-pose {
+    0% { opacity: 1; }
+    50% { opacity: 0; }
 }
 
 .workout-step-btn {
@@ -54,7 +106,11 @@
     transition: background var(--transition-fast);
 }
 
-.workout-step-btn:hover {
+.workout-step-btn:disabled {
+    cursor: default;
+}
+
+.workout-step-btn:hover:not(:disabled) {
     background: var(--bg-card-hover);
 }
 
@@ -78,7 +134,7 @@
 }
 
 .workout-step.is-done .workout-step-circle,
-.workout-step.is-current .workout-step-circle {
+.workout-step.is-reached .workout-step-circle {
     border-color: var(--accent);
     background: var(--accent);
     color: var(--bg-card);
