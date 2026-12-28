@@ -457,11 +457,8 @@ export function fromDbGymSettings(row) {
 
 export async function linkOwnRoleRecord() {
     if (!isSupabaseConfigured || !supabase) return
-    try {
-        await supabase.rpc('link_own_role_record')
-    } catch {
-        // Ignore if RPC has not been created yet on older schema
-    }
+    const { error } = await supabase.rpc('link_own_role_record')
+    if (error) throw error
 }
 
 export async function checkOwnRoleRecordExists(role, authUserId) {

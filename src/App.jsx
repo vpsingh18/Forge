@@ -68,7 +68,7 @@ function AuthLoadingScreen({ onRetry, retrying }) {
       <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '0.12em' }}>FORGE<span style={{ color: 'var(--accent, #F59E0B)' }}>.</span></div>
       {onRetry ? (
         <>
-          <div role="alert" style={{ fontSize: 12, color: 'var(--text-muted, #888)', textAlign: 'center', padding: '0 16px' }}>Couldn&apos;t load your gym&apos;s data. Check your connection.</div>
+          <div role="alert" style={{ fontSize: 12, color: 'var(--text-muted, #888)', textAlign: 'center', padding: '0 16px' }}>Couldn&apos;t load your data. Check your connection.</div>
           <button type="button" className="btn btn-primary" onClick={onRetry} disabled={retrying}>{retrying ? 'Trying again...' : 'Try again'}</button>
         </>
       ) : (
@@ -78,10 +78,16 @@ function AuthLoadingScreen({ onRetry, retrying }) {
   )
 }
 
+// While the saved session loads, or when it couldn't be: a network problem must not look like being signed out
+function SessionScreen() {
+  const { isLoading, retrySession } = useAuth()
+  return <AuthLoadingScreen onRetry={isLoading ? undefined : retrySession} />
+}
+
 function ProtectedRoute({ children, allowedRole }) {
-  const { user, isLoading } = useAuth()
+  const { user, isLoading, sessionFailed } = useAuth()
   const { isDataLoading, isSyncing, loadFailed, refreshData } = useApp()
-  if (isLoading) return <AuthLoadingScreen />
+  if (isLoading || sessionFailed) return <SessionScreen />
   if (!user) return <Navigate to="/login" replace />
   if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
   if (user.blockedBy) return <AgeGate />
@@ -94,15 +100,15 @@ function ProtectedRoute({ children, allowedRole }) {
 
 // Forge's own admin has no gym, so ProtectedRoute's wait for gym data would never end
 function AdminRoute({ children }) {
-  const { user, isLoading } = useAuth()
-  if (isLoading) return <AuthLoadingScreen />
+  const { user, isLoading, sessionFailed } = useAuth()
+  if (isLoading || sessionFailed) return <SessionScreen />
   if (user?.role !== 'admin' || user.mustResetPassword) return <RoleRedirect />
   return <DashboardLayout>{children}</DashboardLayout>
 }
 
 function RoleRedirect() {
-  const { user, isLoading } = useAuth()
-  if (isLoading) return <AuthLoadingScreen />
+  const { user, isLoading, sessionFailed } = useAuth()
+  if (isLoading || sessionFailed) return <SessionScreen />
   if (!user) return <Navigate to="/login" replace />
   if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
   return <Navigate to={`/${user.role}`} replace />

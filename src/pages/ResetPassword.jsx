@@ -4,7 +4,7 @@ import { useAuth } from '../context/AuthContext'
 import './Login.css'
 
 export default function ResetPassword() {
-    const { user, isLoading, completePasswordReset, logout } = useAuth()
+    const { user, isLoading, sessionFailed, completePasswordReset, logout } = useAuth()
     const navigate = useNavigate()
 
     const [newPassword, setNewPassword] = useState('')
@@ -14,7 +14,7 @@ export default function ResetPassword() {
     const [saving, setSaving] = useState(false)
 
     if (isLoading) return null
-    if (!user) return <Navigate to="/login" replace />
+    if (!user) return <Navigate to={sessionFailed ? '/' : '/login'} replace />
     if (!user.mustResetPassword) return <Navigate to={`/${user.role}`} replace />
 
     const handleReset = async (e) => {
