@@ -580,7 +580,8 @@ export async function fetchAllData() {
         supabase.from('diets').select('*'),
         supabase.from('programs').select('*').order('created_at', { ascending: true }),
         fetchNewestPages(() => supabase.from('progress_logs').select('*').order('date', { ascending: false }).order('created_at', { ascending: false })),
-        supabase.from('progress_photos').select('*').order('created_at', { ascending: true }),
+        // Details only: the images are large, so the photo pages load them (usePhotoImages)
+        fetchNewestPages(() => supabase.from('progress_photos').select('id, member_id, caption, taken_at, created_at').order('created_at', { ascending: false })),
         fetchNewestPages(() => supabase.from('sessions').select('*').order('date', { ascending: false })),
         supabase.from('trainer_attendance').select('*').order('date', { ascending: false }),
         fetchPages(() => supabase.from('client_attendance').select('*').order('date', { ascending: false })),
@@ -646,7 +647,6 @@ export async function fetchAllData() {
         progressPhotos[row.member_id].push({
             id: row.id,
             memberId: row.member_id,
-            url: row.photo_url,
             caption: row.caption || '',
             date: row.taken_at || (row.created_at ? toISODate(new Date(row.created_at)) : ''),
         })
@@ -716,6 +716,14 @@ export async function fetchAllData() {
         // Owner and trainers get every lead of the gym, members none (RLS)
         leads: (leadsRes.data || []).map(fromDbLead),
     }
+}
+
+// { [photoId]: image url } for the given photos the signed-in user may see (RLS)
+export async function fetchPhotoImages(ids) {
+    if (!isSupabaseConfigured || !supabase) return {}
+    const { data, error } = await supabase.from('progress_photos').select('id, photo_url').in('id', ids)
+    if (error) throw error
+    return Object.fromEntries(data.map(r => [r.id, r.photo_url]))
 }
 
 export function fromDbLead(row) {

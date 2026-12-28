@@ -17,6 +17,7 @@ const initialState = {
     programs: [],
     progressLogs: [],
     progressPhotos: {},
+    photoImages: {}, // photo id -> image, loaded only on the photo pages (usePhotoImages)
     sessions: [],
     trainerAttendance: [],
     clientAttendance: [],
@@ -229,8 +230,12 @@ function appReducer(state, action) {
                     ...state.progressPhotos,
                     [memberId]: [...current, photo],
                 },
+                photoImages: { ...state.photoImages, [photo.id]: photo.url },
             }
         }
+
+        case 'LOAD_PHOTO_IMAGES':
+            return { ...state, photoImages: { ...state.photoImages, ...action.payload } }
 
         case 'DELETE_PROGRESS_PHOTO': {
             const { memberId, photoId } = action.payload
@@ -478,7 +483,7 @@ function isLatestProgressLog(logs, log) {
 }
 
 // Reducer-only actions that load server data; everything else is a user change that gets persisted
-const SYNC_ACTIONS = new Set(['LOAD_ALL_DATA', 'RESET_DATA'])
+const SYNC_ACTIONS = new Set(['LOAD_ALL_DATA', 'RESET_DATA', 'LOAD_PHOTO_IMAGES'])
 
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
