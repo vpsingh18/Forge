@@ -18,7 +18,6 @@ export default function Settings() {
 
     const active = draft ?? {
         gymName: current.gymName || user?.gymName || DEFAULT_GYM_SETTINGS.gymName,
-        currency: current.currency || DEFAULT_GYM_SETTINGS.currency,
         logoUrl: current.logoUrl || '',
         theme: current.theme || 'dark',
         gstRegistered: Boolean(current.gstRegistered),
@@ -30,12 +29,11 @@ export default function Settings() {
             membershipType: t.membershipType || (/\bpt\b|personal/i.test(t.name || '') ? 'pt' : 'regular'),
         })),
     }
-    const { gymName, currency, logoUrl, theme, gstRegistered, gstRate, pricesIncludeGst, tiers } = active
+    const { gymName, logoUrl, theme, gstRegistered, gstRate, pricesIncludeGst, tiers } = active
     const gstError = gstRegistered && !(Number(gstRate) > 0 && Number(gstRate) < 100) ? 'Enter your GST rate' : ''
 
     const updateDraft = (patch) => setDraft(prev => ({ ...(prev ?? active), ...patch }))
     const setGymName = (v) => updateDraft({ gymName: v })
-    const setCurrency = (v) => updateDraft({ currency: v })
     const setLogoUrl = (v) => updateDraft({ logoUrl: v })
     const setTheme = (v) => updateDraft({ theme: v })
     const setTiers = (updater) => {
@@ -61,7 +59,7 @@ export default function Settings() {
     const handleSave = (e) => {
         e.preventDefault()
         if (gstError) return
-        const payload = { gymName, currency, logoUrl, theme, gstRegistered, gstRate, pricesIncludeGst, tiers }
+        const payload = { gymName, logoUrl, theme, gstRegistered, gstRate, pricesIncludeGst, tiers }
         const saved = dispatch({ type: 'SAVE_SETTINGS', payload })
         updateUserProfile({ gymName })
         document.documentElement.setAttribute('data-theme', theme)
@@ -106,19 +104,9 @@ export default function Settings() {
             <form onSubmit={handleSave} style={{ display: 'contents' }}>
                 <Card title={sectionTitle('General Details')}>
                     <div className="ui-form">
-                        <FormGrid cols={2}>
-                            <FormField label="Gym Name" htmlFor="settings-gym-name">
-                                <input id="settings-gym-name" className="input" value={gymName} onChange={e => setGymName(e.target.value)} />
-                            </FormField>
-                            <FormField label="Currency">
-                                <Select value={currency} onChange={e => setCurrency(e.target.value)}>
-                                    <option>INR (₹)</option>
-                                    <option>USD ($)</option>
-                                    <option>EUR (€)</option>
-                                    <option>GBP (£)</option>
-                                </Select>
-                            </FormField>
-                        </FormGrid>
+                        <FormField label="Gym Name" htmlFor="settings-gym-name">
+                            <input id="settings-gym-name" className="input" value={gymName} onChange={e => setGymName(e.target.value)} />
+                        </FormField>
                         <FormField label="Gym Logo URL" htmlFor="settings-logo">
                             <input
                                 id="settings-logo"

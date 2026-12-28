@@ -6,7 +6,8 @@ import StatCard from '../../components/StatCard'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, Avatar, Select, FormField } from '../../components/ui'
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer } from 'recharts'
-import { formatCurrency, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, isMinor, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS, monthlyRevenue } from '../../utils/helpers'
+import { formatCurrency, formatShortRupees, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, resolveMemberPlan, getMemberPendingAmount, EXPIRING_WINDOW_DAYS, isMinor, retentionPct, buildPaymentHistory, downloadRevenueCsv, toISODate, lastCompletedRenewalMonth, computeRenewalStats, RENEWAL_GRACE_DAYS, monthlyRevenue } from '../../utils/helpers'
+import { useSaveStatus } from '../../hooks/useSaveStatus'
 import { dueFollowUps } from '../../utils/leads'
 import { joinedOn, memberActivity, todayVsUsual, usesCheckIns } from '../../utils/reports'
 import './OwnerDashboard.css'
@@ -21,7 +22,7 @@ export default function OwnerDashboard() {
 
     const [quickAudience, setQuickAudience] = useState('all')
     const [quickMessage, setQuickMessage] = useState('')
-    const [quickSent, setQuickSent] = useState(false)
+    const quickSend = useSaveStatus()
 
     // ── Computed KPIs from state ──
     const totalMembers = state.members.length
@@ -105,12 +106,12 @@ export default function OwnerDashboard() {
     const currentMonthLabel = new Date().toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })
 
     const handleQuickSend = () => {
-        if (!quickMessage.trim()) return
+        if (quickSend.saving || !quickMessage.trim()) return
         const recipientCount =
             quickAudience === 'all' ? totalMembers :
             quickAudience === 'active' ? activeMembers :
             quickAudience === 'expiring' ? expiringMembers : ptMembers
-        dispatch({
+        quickSend.track(dispatch({
             type: 'ADD_NOTIFICATION',
             payload: {
                 id: generateUuid(),
@@ -121,10 +122,7 @@ export default function OwnerDashboard() {
                 recipientCount,
                 sentAt: new Date().toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
             }
-        })
-        setQuickMessage('')
-        setQuickSent(true)
-        setTimeout(() => setQuickSent(false), 2500)
+        }), () => setQuickMessage(current => (current === quickMessage ? '' : current)))
     }
 
     return (
@@ -153,7 +151,7 @@ export default function OwnerDashboard() {
                 />
                 <StatCard
                     label="Monthly Revenue"
-                    value={`₹${(monthRevenue / 100000).toFixed(2)}L`}
+                    value={formatShortRupees(monthRevenue)}
                     trend={revenueTrendPct == null ? 'No revenue last month' : `${Math.abs(revenueTrendPct)}% vs last month`}
                     trendDirection={revenueTrendPct > 0 ? 'up' : revenueTrendPct < 0 ? 'down' : 'none'}
                     trendVariant={revenueTrendPct == null || revenueTrendPct === 0 ? 'info' : undefined}
@@ -162,7 +160,7 @@ export default function OwnerDashboard() {
                 <StatCard
                     label="Renewals Due"
                     value={expiringMembers}
-                    trend={`₹${Math.round(expiringRevenue / 1000)}K at risk`}
+                    trend={`${formatShortRupees(expiringRevenue)} at risk`}
                     trendDirection="none"
                     trendVariant="danger"
                     sub={expiredMembers > 0 ? `${expiredMembers} in grace period` : `Next ${EXPIRING_WINDOW_DAYS} days`}
@@ -247,7 +245,7 @@ export default function OwnerDashboard() {
 
             {/* BOTTOM ROW: Quick Send + Renewals Due */}
             <div className={renewalsList.length > 0 ? 'dash-row' : undefined}>
-                <Card title="Quick Send Message" headerActions={quickSent && <span className="tag tag-success">✓ Sent to members</span>}>
+                <Card title="Quick Send Message" headerActions={quickSend.saved && <span className="tag tag-success">✓ Sent to members</span>}>
                     <div className="od-quick-send-grid">
                         <FormField label="Audience">
                             <Select value={quickAudience} onChange={e => setQuickAudience(e.target.value)}>
@@ -260,7 +258,7 @@ export default function OwnerDashboard() {
                         <FormField label="Message" htmlFor="od-quick-message">
                             <input id="od-quick-message" className="input" placeholder="Hey! Your membership is expiring soon..." value={quickMessage} onChange={e => setQuickMessage(e.target.value)} />
                         </FormField>
-                        <button className="btn btn-primary" onClick={handleQuickSend} disabled={!quickMessage.trim()}>Send Push</button>
+                        <button className="btn btn-primary" onClick={handleQuickSend} disabled={quickSend.saving || !quickMessage.trim()}>{quickSend.saving ? 'Sending…' : 'Send Push'}</button>
                     </div>
                 </Card>
 

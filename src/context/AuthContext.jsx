@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useEffect } from 'react'
+import { createContext, useCallback, useContext, useState, useEffect } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { linkOwnRoleRecord, checkOwnRoleRecordExists, fetchPendingConsents, fetchMemberAccess, recordConsents, db } from '../services/supabaseService'
 import { isUuid } from '../utils/helpers'
@@ -40,51 +40,43 @@ const DEMO_USERS = {
     }
 }
 
+const LOAD_ERROR = 'Couldn’t load your account. Check your connection, then sign in again.'
+
 async function fetchProfileUser(authUser) {
     if (!authUser) return null
     const meta = authUser.user_metadata || {}
 
-    let profile = null
-    const primary = await supabase
+    // Every login has a profile (handle_new_user), so none means it couldn't be read. Never guess the role from sign-up
+    // details then: it would turn an owner into a member, or report the account as removed.
+    const { data: profile, error } = await supabase
         .from('profiles')
         .select('id, role, name, email, gym_name, avatar_url, deleted_at, role_record_created, gym_id')
         .eq('id', authUser.id)
         .maybeSingle()
-
-    if (!primary.error) {
-        profile = primary.data
-    } else {
-        // Fallback for databases where schema.sql migration has not been applied yet
-        const fallback = await supabase
-            .from('profiles')
-            .select('id, role, name, email, gym_name, avatar_url')
-            .eq('id', authUser.id)
-            .maybeSingle()
-        profile = fallback.data
-    }
+    if (error || !profile) throw error || new Error('No profile found')
 
     // The database decides (trial, paid subscription, grace period, exemption); it refuses all writes
     // for a read-only gym, so the app blocks them up front too.
     let gymReadOnly = false
-    if (profile?.gym_id) {
+    if (profile.gym_id) {
         const { data: gymActive, error: gymErr } = await supabase.rpc('current_gym_is_active')
         gymReadOnly = !gymErr && gymActive === false
     }
 
-    const role = profile?.role || meta.role || 'member'
+    const role = profile.role
     const pendingConsents = await fetchPendingConsents(role, authUser.id)
 
     return {
         id: authUser.id,
-        email: profile?.email || authUser.email,
-        name: profile?.name || meta.name || authUser.email?.split('@')[0] || 'User',
+        email: profile.email || authUser.email,
+        name: profile.name || meta.name || authUser.email?.split('@')[0] || 'User',
         role,
-        gymName: profile?.gym_name || meta.gym_name || 'Forge Fitness Hub',
-        avatar: profile?.avatar_url || null,
+        gymName: profile.gym_name || meta.gym_name || 'Forge Fitness Hub',
+        avatar: profile.avatar_url || null,
         phone: meta.phone || '',
         mustResetPassword: recoveryPending || Boolean(meta.must_reset_password),
-        deletedAt: profile?.deleted_at || null,
-        roleRecordCreated: profile?.role_record_created,
+        deletedAt: profile.deleted_at || null,
+        roleRecordCreated: profile.role_record_created,
         gymReadOnly,
         pendingConsents,
     }
@@ -98,6 +90,7 @@ function isFirstTimeAuthSession(authUser) {
     return Math.abs(lastSignInMs - createdMs) < 60_000
 }
 
+// Throws if the account couldn't be loaded, which says nothing about whether it still exists
 async function resolveActiveSessionUser(authUser, { allowLink = false } = {}) {
     if (!authUser) return { user: null, error: null }
 
@@ -142,6 +135,30 @@ async function resolveActiveSessionUser(authUser, { allowLink = false } = {}) {
 export function AuthProvider({ children }) {
     const [user, setUser] = useState(null)
     const [isLoading, setIsLoading] = useState(isSupabaseConfigured)
+    const [loadError, setLoadError] = useState(null)
+
+    // The session saved on this device, at start and when the user tries again
+    const loadSession = useCallback(async () => {
+        try {
+            const { data: { session }, error } = await supabase.auth.getSession()
+            // An expired session that couldn't be renewed because of the network is still valid
+            if (error?.name === 'AuthRetryableFetchError') throw error
+            const { user: activeUser } = await resolveActiveSessionUser(session?.user)
+            setUser(activeUser)
+            setLoadError(null)
+        } catch (err) {
+            console.error('Failed to load the account:', err)
+            setLoadError(err)
+        }
+        setIsLoading(false)
+    }, [])
+
+    const retrySession = () => {
+        // After a failed renewal Supabase refuses to try again for a minute, unless the page is reloaded
+        if (loadError?.name === 'AuthRetryableFetchError' && navigator.onLine) return window.location.reload()
+        setIsLoading(true)
+        loadSession()
+    }
 
     useEffect(() => {
         if (!isSupabaseConfigured || !supabase) {
@@ -149,25 +166,30 @@ export function AuthProvider({ children }) {
         }
 
         let mounted = true
-        supabase.auth.getSession().then(async ({ data: { session } }) => {
-            if (!mounted) return
-            if (session?.user) {
-                const { user: activeUser } = await resolveActiveSessionUser(session.user)
-                if (mounted) setUser(activeUser)
-            }
-            if (mounted) setIsLoading(false)
-        })
+        loadSession()
 
         const { data: { subscription } } = supabase.auth.onAuthStateChange(async (event, session) => {
-            if (!mounted) return
+            // loadSession reads the first session itself; here it would arrive empty when the network fails
+            if (!mounted || event === 'INITIAL_SESSION') return
             if (event === 'USER_UPDATED' || event === 'SIGNED_OUT') recoveryPending = false
             if (session?.user) {
-                const { user: activeUser } = await resolveActiveSessionUser(session.user, {
-                    allowLink: event === 'USER_UPDATED',
-                })
-                if (mounted) setUser(activeUser)
+                try {
+                    const { user: activeUser } = await resolveActiveSessionUser(session.user, {
+                        allowLink: event === 'USER_UPDATED',
+                    })
+                    if (!mounted) return
+                    setUser(activeUser)
+                    setLoadError(null)
+                } catch (err) {
+                    console.error('Failed to reload the account:', err)
+                    if (!mounted) return
+                    // Whoever is signed in stays signed in; it is read again at the next session event
+                    setUser(prev => (prev?.id === session.user.id ? prev : null))
+                    setLoadError(err)
+                }
             } else {
                 setUser(null)
+                setLoadError(null)
             }
             if (mounted) setIsLoading(false)
         })
@@ -176,7 +198,7 @@ export function AuthProvider({ children }) {
             mounted = false
             subscription.unsubscribe()
         }
-    }, [])
+    }, [loadSession])
 
     // Local demo login fallback when Supabase is not configured
     const login = (role, customUser = null) => {
@@ -200,9 +222,13 @@ export function AuthProvider({ children }) {
             password,
         })
         if (error) return { user: null, error: error.message }
-        const { user: activeUser, error: accessErr } = await resolveActiveSessionUser(data.user)
-        setUser(activeUser)
-        return { user: activeUser, error: accessErr }
+        try {
+            const { user: activeUser, error: accessErr } = await resolveActiveSessionUser(data.user)
+            setUser(activeUser)
+            return { user: activeUser, error: accessErr }
+        } catch {
+            return { user: null, error: LOAD_ERROR }
+        }
     }
 
     const signUp = async ({ email, password, name, role = 'member' }) => {
@@ -224,9 +250,13 @@ export function AuthProvider({ children }) {
             return { user: null, needsEmailConfirmation: true, error: null }
         }
 
-        const { user: activeUser, error: accessErr } = await resolveActiveSessionUser(data.user, { allowLink: true })
-        setUser(activeUser)
-        return { user: activeUser, needsEmailConfirmation: false, error: accessErr }
+        try {
+            const { user: activeUser, error: accessErr } = await resolveActiveSessionUser(data.user, { allowLink: true })
+            setUser(activeUser)
+            return { user: activeUser, needsEmailConfirmation: false, error: accessErr }
+        } catch {
+            return { user: null, needsEmailConfirmation: false, error: LOAD_ERROR }
+        }
     }
 
     const logout = async () => {
@@ -234,11 +264,11 @@ export function AuthProvider({ children }) {
             await supabase.auth.signOut()
         }
         setUser(null)
+        setLoadError(null)
     }
 
+    // Resolves true once saved, false if it failed (the name shown then stays as it was)
     const updateUserProfile = async (patch) => {
-        if (!patch) return
-        setUser(prev => (prev ? { ...prev, ...patch } : prev))
         if (isSupabaseConfigured && supabase && isUuid(user?.id)) {
             const dbPatch = {}
             if (patch.name !== undefined) dbPatch.name = patch.name
@@ -246,17 +276,25 @@ export function AuthProvider({ children }) {
             if (patch.avatar !== undefined) dbPatch.avatar_url = patch.avatar
             if (Object.keys(dbPatch).length > 0) {
                 const { error } = await supabase.from('profiles').update(dbPatch).eq('id', user.id)
-                if (error) console.error('Supabase updateProfile error:', error.message)
+                if (error) {
+                    console.error('Supabase updateProfile error:', error.message)
+                    return false
+                }
             }
             // phone has no profiles column; kept in the user's own auth metadata
             if (patch.phone !== undefined) {
                 const { error } = await supabase.auth.updateUser({ data: { phone: patch.phone } })
-                if (error) console.error('Supabase update phone error:', error.message)
+                if (error) {
+                    console.error('Supabase update phone error:', error.message)
+                    return false
+                }
             }
         }
+        setUser(prev => (prev ? { ...prev, ...patch } : prev))
+        return true
     }
 
-    // Reads the account again, e.g. after the gym recorded a parent's consent
+    // Reads the account again, e.g. after the gym recorded a parent's consent. Throws if it couldn't be loaded.
     const refreshUser = async () => {
         const { data: { session } } = await supabase.auth.getSession()
         if (!session?.user) return
@@ -289,7 +327,8 @@ export function AuthProvider({ children }) {
             })
             if (error) return { error: error.message }
 
-            const { user: activeUser, error: accessErr } = await resolveActiveSessionUser(data?.user)
+            // The new password is saved by now, so failing to reload the account must not look like a failed reset
+            const { user: activeUser, error: accessErr } = await resolveActiveSessionUser(data?.user).catch(() => ({ user: null, error: null }))
             if (accessErr) return { error: accessErr }
             const updatedUser = activeUser || { ...user, mustResetPassword: false }
             setUser({ ...updatedUser, mustResetPassword: false })
@@ -313,7 +352,7 @@ export function AuthProvider({ children }) {
     }
 
     return (
-        <AuthContext.Provider value={{ user, isLoading, login, signIn, signUp, logout, updateUserProfile, completePasswordReset, acceptConsents, refreshUser, isSupabaseConfigured }}>
+        <AuthContext.Provider value={{ user, isLoading, sessionFailed: Boolean(loadError) && !user, retrySession, login, signIn, signUp, logout, updateUserProfile, completePasswordReset, acceptConsents, refreshUser, isSupabaseConfigured }}>
             {children}
         </AuthContext.Provider>
     )

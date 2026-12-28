@@ -27,7 +27,8 @@ alter table public.profiles add column if not exists deleted_at timestamptz;
 alter table public.profiles drop constraint if exists profiles_role_check;
 alter table public.profiles add constraint profiles_role_check check (role in ('owner', 'trainer', 'member', 'admin'));
 
--- Helper function to read current user's role cleanly in RLS policies
+-- Helper function to read current user's role cleanly in RLS policies. A removed account has no role and no gym
+-- (current_user_gym_id below), so its old login can only read its own profile and consents.
 create or replace function public.current_user_role()
 returns text
 language sql
@@ -35,7 +36,7 @@ stable
 security definer
 set search_path = public
 as $$
-    select role from public.profiles where id = auth.uid();
+    select role from public.profiles where id = auth.uid() and deleted_at is null;
 $$;
 
 -- -----------------------------------------------------------------------------
@@ -62,7 +63,7 @@ stable
 security definer
 set search_path = public
 as $$
-    select gym_id from public.profiles where id = auth.uid();
+    select gym_id from public.profiles where id = auth.uid() and deleted_at is null;
 $$;
 
 -- Subscription state; set server-side only (manually or by billing). 'inactive' makes the gym read-only.
@@ -425,6 +426,41 @@ begin
 end;
 $$;
 
+-- A removed person added again, at any gym and in any role, starts fresh: their old login still holds the email, so it
+-- moves to a placeholder address (as in the create-member-account Edge Function) and they can sign up again.
+create or replace function public.free_removed_email()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+    v_old uuid;
+    v_retired text;
+begin
+    if public.current_user_role() is distinct from 'owner' then
+        return new;
+    end if;
+    select id into v_old from public.profiles where lower(email) = lower(trim(new.email)) and deleted_at is not null;
+    if found then
+        v_retired := 'forgefitnessapp.team+retired-' || v_old || '@gmail.com';
+        update auth.users set email = v_retired, updated_at = now() where id = v_old;
+        update auth.identities set identity_data = jsonb_set(identity_data, '{email}', to_jsonb(v_retired)), updated_at = now()
+        where user_id = v_old and provider = 'email';
+        update public.profiles set email = v_retired where id = v_old;
+    end if;
+    return new;
+end;
+$$;
+revoke execute on function public.free_removed_email() from public, anon, authenticated;
+
+drop trigger if exists free_removed_email on public.trainers;
+create trigger free_removed_email after insert on public.trainers
+    for each row execute function public.free_removed_email();
+drop trigger if exists free_removed_email on public.members;
+create trigger free_removed_email after insert on public.members
+    for each row execute function public.free_removed_email();
+
 -- Which of these emails already belong to someone in Forge (any gym, any role): an active
 -- profile, a member/trainer record, or a login with no profile. Deleted accounts count as free.
 -- Owners and the Forge admin only, and it returns just the matching emails so other gyms' details stay hidden.
@@ -567,7 +603,9 @@ create table if not exists public.client_attendance (
     created_at timestamptz not null default now()
 );
 
-create index if not exists idx_client_att_member on public.client_attendance(member_id, date);
+-- One check-in per member per day, even when two devices save at once
+create unique index if not exists client_attendance_one_per_day on public.client_attendance(member_id, date);
+drop index if exists public.idx_client_att_member; -- same columns, replaced by the one above
 
 create table if not exists public.trainer_attendance (
     id uuid primary key default gen_random_uuid(),
@@ -1229,6 +1267,17 @@ alter table public.members add column if not exists photos_allowed boolean;
 alter table public.members add column if not exists original_join_date date; -- when they first joined the gym, if before Forge
 alter table public.members add column if not exists imported boolean not null default false; -- imported members are not newcomers
 
+-- The plan's price when the member joined or renewed, so a later price change never alters what they owe. Null: today's price.
+alter table public.members add column if not exists plan_price numeric(10,2) check (plan_price >= 0);
+update public.members m
+set plan_price = (t->>'price')::numeric
+from public.gym_settings s cross join lateral jsonb_array_elements(s.tiers) t
+where s.gym_id = m.gym_id and t->>'id' = m.plan_id and m.plan_price is null and t->>'price' ~ '^\d+(\.\d+)?$';
+
+-- A reminder for one member: only they and the owner can read it (notifications_read_all). Null: a broadcast.
+alter table public.notifications add column if not exists member_id uuid references public.members(id) on delete cascade;
+create index if not exists idx_notifications_member on public.notifications(member_id);
+
 -- A challenge someone earned points from is archived, not deleted (policy challenges_keep_earned)
 alter table public.challenges add column if not exists archived_at timestamptz;
 
@@ -1497,6 +1546,38 @@ drop policy if exists "owner_all_payments" on public.payments;
 create policy "owner_all_payments" on public.payments
     for all using (public.current_user_role() = 'owner');
 
+-- A renewal, a recorded payment or a new member's first payment: the member, payment and renewal record are all saved,
+-- or none is. It runs as the caller, so the row rules still decide who may do this. Only the columns sent are written.
+create or replace function public.save_member_with_payment(p_member jsonb, p_payment jsonb default null, p_renewal jsonb default null, p_is_new boolean default false)
+returns void
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+    cols text; sets text; n int; t text; j jsonb;
+begin
+    select string_agg(quote_ident(k), ', '), string_agg(format('%1$I = r.%1$I', k), ', ') into cols, sets from jsonb_object_keys(p_member) k;
+    if p_is_new then
+        execute format('insert into public.members (%1$s) select %1$s from jsonb_populate_record(null::public.members, $1) r on conflict (gym_id, email) do update set %2$s',
+            cols, replace(sets, '= r.', '= excluded.')) using p_member;
+    else
+        execute format('update public.members m set %s from jsonb_populate_record(null::public.members, $1) r where m.id = r.id', sets) using p_member;
+    end if;
+    get diagnostics n = row_count;
+    if n = 0 then
+        raise exception 'Member not found' using errcode = '42501';
+    end if;
+
+    for t, j in select * from (values ('payments', p_payment), ('membership_renewals', p_renewal)) x(t, j) where x.j is not null loop
+        select string_agg(quote_ident(k), ', ') into cols from jsonb_object_keys(j) k;
+        execute format('insert into public.%1$I (%2$s) select %2$s from jsonb_populate_record(null::public.%1$I, $1)', t, cols) using j;
+    end loop;
+end;
+$$;
+revoke execute on function public.save_member_with_payment(jsonb, jsonb, jsonb, boolean) from public, anon;
+grant execute on function public.save_member_with_payment(jsonb, jsonb, jsonb, boolean) to authenticated;
+
 -- Members may read (only) payments recorded against their own member record
 drop policy if exists "member_read_own_payments" on public.payments;
 create policy "member_read_own_payments" on public.payments
@@ -1623,6 +1704,7 @@ begin
         -- Self-created member rows always start with no plan and nothing paid
         new.membership_type := 'regular';
         new.plan_id := null;
+        new.plan_price := null;
         new.discount := 0;
         new.status := 'active';
         new.join_date := (now() at time zone 'Asia/Kolkata')::date;
@@ -1677,6 +1759,7 @@ begin
 
     if new.membership_type is distinct from old.membership_type
         or new.plan_id is distinct from old.plan_id
+        or new.plan_price is distinct from old.plan_price
         or new.discount is distinct from old.discount
         or new.status is distinct from old.status
         or new.join_date is distinct from old.join_date
@@ -1755,10 +1838,22 @@ drop policy if exists "authenticated_read_programs" on public.programs;
 create policy "authenticated_read_programs" on public.programs
     for select using (auth.role() = 'authenticated');
 
--- Workouts: trainers manage client workouts; members read their own and tick off exercises (logging them earns points)
+-- Workouts: a trainer changes only their own clients' workouts and reads any in the gym; members read their own and tick off exercises (logging them earns points)
 drop policy if exists "trainer_assigned_workouts" on public.workouts;
-create policy "trainer_assigned_workouts" on public.workouts
-    for all using ((select public.current_user_role()) = 'trainer');
+
+drop policy if exists "trainer_own_client_workouts" on public.workouts;
+create policy "trainer_own_client_workouts" on public.workouts
+    for all using (
+        (select public.current_user_role()) = 'trainer'
+        and member_id in (
+            select id from public.members
+            where trainer_id in (select id from public.trainers where profile_id = (select auth.uid()))
+        )
+    );
+
+drop policy if exists "trainer_read_workouts" on public.workouts;
+create policy "trainer_read_workouts" on public.workouts
+    for select using ((select public.current_user_role()) = 'trainer');
 
 drop policy if exists "member_read_own_workouts" on public.workouts;
 create policy "member_read_own_workouts" on public.workouts
@@ -1792,12 +1887,25 @@ drop trigger if exists protect_workout_content on public.workouts;
 create trigger protect_workout_content before update on public.workouts
     for each row execute function public.protect_workout_content();
 
--- Diets: trainers manage PT client diets; members read their own
+-- Diets: a trainer changes only their own clients' diets (saving replaces the plan, with no old copy kept);
+-- trainers read any diet in the gym, members read their own
 drop policy if exists "trainer_assigned_diets" on public.diets;
-create policy "trainer_assigned_diets" on public.diets
+
+drop policy if exists "trainer_own_client_diets" on public.diets;
+create policy "trainer_own_client_diets" on public.diets
     for all using (
-        public.current_user_role() = 'trainer'
-        or member_id in (select id from public.members where profile_id = auth.uid())
+        (select public.current_user_role()) = 'trainer'
+        and member_id in (
+            select id from public.members
+            where trainer_id in (select id from public.trainers where profile_id = (select auth.uid()))
+        )
+    );
+
+drop policy if exists "trainer_member_read_diets" on public.diets;
+create policy "trainer_member_read_diets" on public.diets
+    for select using (
+        (select public.current_user_role()) = 'trainer'
+        or member_id in (select id from public.members where profile_id = (select auth.uid()))
     );
 
 -- Sessions: the trainer has full access to their sessions; the member can read and update (cancel) theirs only.
@@ -1932,6 +2040,12 @@ create policy "member_read_parental_consent" on public.parental_consents
 drop policy if exists "trainer_member_client_attendance" on public.client_attendance;
 create policy "trainer_member_client_attendance" on public.client_attendance
     for all using (public.current_user_role() = 'trainer');
+
+-- Only for members of the same gym: with one check-in per day, a row from another gym would block the real one
+drop policy if exists "client_attendance_own_gym_member" on public.client_attendance;
+create policy "client_attendance_own_gym_member" on public.client_attendance as restrictive
+    for all using (true)
+    with check (exists (select 1 from public.members m where m.id = member_id and m.gym_id = client_attendance.gym_id));
 
 -- Check-ins earn points, so members only read theirs; a trainer or the owner records them
 drop policy if exists "member_read_client_attendance" on public.client_attendance;
@@ -2077,15 +2191,25 @@ create policy "consents_select" on public.consents
             and profile_id in (select p.id from public.profiles p where p.gym_id = (select public.current_user_gym_id())))
     );
 
--- Messages: sender or receiver can read/insert
+-- Messages: sender and receiver can read; people send only as themselves, at the server's time.
+-- No update or delete policy: a sent message can't be changed or removed from the app
 drop policy if exists "messages_own" on public.messages;
-create policy "messages_own" on public.messages
-    for all using (sender_id = auth.uid() or receiver_id = auth.uid());
 
--- Notifications & Gym Settings: authenticated users can read; alerts for the owner name leads, so only the owner sees them
+drop policy if exists "messages_read_own" on public.messages;
+create policy "messages_read_own" on public.messages
+    for select using (sender_id = (select auth.uid()) or receiver_id = (select auth.uid()));
+
+drop policy if exists "messages_send_as_self" on public.messages;
+create policy "messages_send_as_self" on public.messages
+    for insert with check (sender_id = (select auth.uid()) and sent_at = now());
+
+-- Notifications & Gym Settings: authenticated users can read; alerts for the owner name leads, so only the owner sees them,
+-- and a reminder for one member is seen by that member and the owner
 drop policy if exists "notifications_read_all" on public.notifications;
 create policy "notifications_read_all" on public.notifications
-    for select using (auth.role() = 'authenticated' and (audience <> 'owner' or (select public.current_user_role()) = 'owner'));
+    for select using (auth.role() = 'authenticated' and ((select public.current_user_role()) = 'owner'
+        or (audience <> 'owner' and (member_id is null
+            or member_id in (select id from public.members where profile_id = (select auth.uid()))))));
 
 drop policy if exists "authenticated_read_settings" on public.gym_settings;
 create policy "authenticated_read_settings" on public.gym_settings

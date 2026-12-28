@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { supabase, isSupabaseConfigured } from '../lib/supabase'
 import { DEFAULT_GYM_SETTINGS, isMinor, isUuid, computeMemberStatus, todayISO, toISODate } from '../utils/helpers'
+import { clearOldTicks } from '../utils/goals'
 import { LEGAL_VERSION, REQUIRED_CONSENTS } from '../data/legal'
 import {
     getLocalMemberAccounts,
@@ -15,11 +16,12 @@ export function generateTemporaryPassword() {
     const lower = 'abcdefghijkmnopqrstuvwxyz'
     const digits = '23456789'
     const symbols = '!@#$%'
-    const pick = (pool) => pool[Math.floor(Math.random() * pool.length)]
     const all = upper + lower + digits + symbols
-    const chars = [pick(upper), pick(lower), pick(digits), pick(symbols)]
-    for (let i = 0; i < 6; i++) chars.push(pick(all))
-    return chars.sort(() => Math.random() - 0.5).join('')
+    // Drawn again until every kind of character is in it; crypto, because Math.random can be predicted
+    let password
+    do password = Array.from(crypto.getRandomValues(new Uint32Array(10)), n => all[n % all.length]).join('')
+    while (![upper, lower, digits, symbols].every(pool => [...password].some(c => pool.includes(c))))
+    return password
 }
 
 export async function provisionMemberAccount({ email, name, gymName = 'Forge Fitness Hub' }) {
@@ -217,6 +219,7 @@ export function fromDbMember(row) {
         goal: row.goal || 'General Fitness',
         membershipType: row.membership_type || 'regular',
         planId: row.plan_id || '',
+        planPrice: row.plan_price != null ? Number(row.plan_price) : null, // agreed when joining or renewing
         discount: Number(row.discount ?? 0),
         assignedProgramId: row.assigned_program_id || null,
         status: computeMemberStatus(row.expiry_date, row.status || 'active'),
@@ -257,6 +260,7 @@ export function toDbMember(m) {
         goal: m.goal || 'General Fitness',
         membership_type: m.membershipType || 'regular',
         plan_id: m.planId || null,
+        plan_price: m.planPrice ?? null,
         discount: Number(m.discount ?? 0),
         assigned_program_id: isUuid(m.assignedProgramId) ? m.assignedProgramId : null,
         trainer_id: isUuid(m.trainerId) ? m.trainerId : null,
@@ -273,6 +277,74 @@ export function toDbMember(m) {
     }
     if (isUuid(m.id)) row.id = m.id
     return row
+}
+
+// Only the fields that were changed
+function memberPatch(payload) {
+    const patch = {}
+    if (payload.name !== undefined) patch.name = payload.name
+    if (payload.email !== undefined) patch.email = payload.email
+    if (payload.phone !== undefined) patch.phone = payload.phone
+    if (payload.age !== undefined) patch.age = Number(payload.age) || null
+    if (payload.dob !== undefined) patch.dob = payload.dob || null
+    if (payload.gender !== undefined) patch.gender = payload.gender || null
+    if (payload.weight !== undefined) patch.weight = Number(payload.weight)
+    if (payload.height !== undefined) patch.height = Number(payload.height) || null
+    if (payload.bmi !== undefined) patch.bmi = payload.bmi != null ? Number(payload.bmi) : null
+    if (payload.bodyFat !== undefined) patch.body_fat = payload.bodyFat != null ? Number(payload.bodyFat) : null
+    if (payload.fatFreeWeight !== undefined) patch.fat_free_weight = payload.fatFreeWeight != null ? Number(payload.fatFreeWeight) : null
+    if (payload.visceralFat !== undefined) patch.visceral_fat = payload.visceralFat != null ? Number(payload.visceralFat) : null
+    if (payload.muscleMass !== undefined) patch.muscle_mass = payload.muscleMass != null ? Number(payload.muscleMass) : null
+    if (payload.boneMass !== undefined) patch.bone_mass = payload.boneMass != null ? Number(payload.boneMass) : null
+    if (payload.bodyWater !== undefined) patch.body_water = payload.bodyWater != null ? Number(payload.bodyWater) : null
+    if (payload.goal !== undefined) patch.goal = payload.goal
+    if (payload.membershipType !== undefined) patch.membership_type = payload.membershipType
+    if (payload.planId !== undefined) patch.plan_id = payload.planId || null
+    if (payload.planPrice !== undefined) patch.plan_price = payload.planPrice
+    if (payload.discount !== undefined) patch.discount = Number(payload.discount ?? 0)
+    if (payload.assignedProgramId !== undefined) patch.assigned_program_id = isUuid(payload.assignedProgramId) ? payload.assignedProgramId : null
+    if (payload.trainerId !== undefined) patch.trainer_id = isUuid(payload.trainerId) ? payload.trainerId : null
+    if (payload.expiryDate !== undefined) {
+        patch.expiry_date = payload.expiryDate
+        patch.status = computeMemberStatus(payload.expiryDate, payload.status)
+    } else if (payload.status !== undefined) {
+        patch.status = payload.status
+    }
+    if (payload.joinDate !== undefined) patch.join_date = payload.joinDate
+    if (payload.originalJoinDate !== undefined) patch.original_join_date = payload.originalJoinDate || null
+    if (payload.amountPaid !== undefined) patch.amount_paid = Number(payload.amountPaid)
+    if (payload.hideFromLeaderboard !== undefined) patch.hide_from_leaderboard = payload.hideFromLeaderboard
+    if (payload.totalWorkouts !== undefined) patch.total_workouts = Number(payload.totalWorkouts)
+    if (payload.badges !== undefined) patch.badges = payload.badges
+    return patch
+}
+
+function toDbPayment(payment, createdBy) {
+    return {
+        ...(isUuid(payment.id) ? { id: payment.id } : {}),
+        member_id: payment.memberId,
+        member_name: payment.memberName || null,
+        amount: Number(payment.amount),
+        method: payment.method || null,
+        discount: Number(payment.discount) || 0,
+        paid_at: payment.paidAt,
+        created_by: isUuid(createdBy) ? createdBy : null,
+    }
+}
+
+function toDbRenewal(renewal, createdBy) {
+    return {
+        ...(isUuid(renewal.id) ? { id: renewal.id } : {}),
+        member_id: renewal.memberId,
+        previous_expiry: renewal.previousExpiry,
+        new_expiry: renewal.newExpiry || null,
+        previous_plan_id: renewal.previousPlanId || null,
+        new_plan_id: renewal.newPlanId || null,
+        kind: renewal.kind,
+        plan_change: renewal.planChange,
+        renewed_at: renewal.renewedAt,
+        created_by: isUuid(createdBy) ? createdBy : null,
+    }
 }
 
 export function fromDbTrainer(row) {
@@ -292,7 +364,6 @@ export function fromDbTrainer(row) {
         certifications: row.certifications || [],
         status: row.status || 'active',
         joinDate: row.join_date || '',
-        sessionsThisMonth: row.sessions_this_month ?? 0,
         avatar: null,
     }
 }
@@ -307,7 +378,6 @@ export function toDbTrainer(t) {
         certifications: t.certifications || [],
         status: t.status || 'active',
         join_date: t.joinDate || todayISO(),
-        sessions_this_month: Number(t.sessionsThisMonth ?? 0),
     }
     if (isUuid(t.id)) row.id = t.id
     return row
@@ -390,6 +460,7 @@ export function fromDbNotification(row) {
         audience: row.audience,
         channel: row.channel,
         recipientCount: row.recipient_count,
+        memberId: row.member_id || null,
         sentAt: row.sent_at
             ? new Date(row.sent_at).toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
             : '',
@@ -453,11 +524,8 @@ export function fromDbGymSettings(row) {
 
 export async function linkOwnRoleRecord() {
     if (!isSupabaseConfigured || !supabase) return
-    try {
-        await supabase.rpc('link_own_role_record')
-    } catch {
-        // Ignore if RPC has not been created yet on older schema
-    }
+    const { error } = await supabase.rpc('link_own_role_record')
+    if (error) throw error
 }
 
 export async function checkOwnRoleRecordExists(role, authUserId) {
@@ -530,6 +598,13 @@ async function fetchPages(buildQuery, maxPages = 10) {
     return { data, error: null }
 }
 
+// For lists the app keeps oldest first: loads the newest rows first, so the page limit only ever drops old ones
+const fetchNewestPages = buildQuery => fetchPages(buildQuery).then(r => ({ ...r, data: r.data?.reverse() }))
+
+const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+
+// Throws if any table can't be read: a failed request must never look like a gym without rows.
+// Leaderboards, rating averages and own points are extras, so without them the rest still loads.
 export async function fetchAllData() {
     if (!isSupabaseConfigured || !supabase) return null
 
@@ -564,20 +639,22 @@ export async function fetchAllData() {
     ] = await Promise.all([
         fetchPages(() => supabase.from('members').select('*').order('created_at', { ascending: true })),
         supabase.from('trainers').select('*').order('created_at', { ascending: true }),
-        supabase.from('workouts').select('*').order('created_at', { ascending: true }),
+        // Current workouts before archived ones, so old programs never push out a current one
+        fetchNewestPages(() => supabase.from('workouts').select('*').order('archived_at', { ascending: false, nullsFirst: true }).order('created_at', { ascending: false })),
         supabase.from('diets').select('*'),
         supabase.from('programs').select('*').order('created_at', { ascending: true }),
-        supabase.from('progress_logs').select('*').order('date', { ascending: true }).order('created_at', { ascending: true }),
-        supabase.from('progress_photos').select('*').order('created_at', { ascending: true }),
-        fetchPages(() => supabase.from('sessions').select('*').order('date', { ascending: false })).then(r => ({ ...r, data: r.data?.reverse() })),
+        fetchNewestPages(() => supabase.from('progress_logs').select('*').order('date', { ascending: false }).order('created_at', { ascending: false })),
+        // Details only: the images are large, so the photo pages load them (usePhotoImages)
+        fetchNewestPages(() => supabase.from('progress_photos').select('id, member_id, caption, taken_at, created_at').order('created_at', { ascending: false })),
+        fetchNewestPages(() => supabase.from('sessions').select('*').order('date', { ascending: false })),
         supabase.from('trainer_attendance').select('*').order('date', { ascending: false }),
         fetchPages(() => supabase.from('client_attendance').select('*').order('date', { ascending: false })),
         supabase.from('notifications').select('*').order('sent_at', { ascending: false }),
-        supabase.from('messages').select('*').order('sent_at', { ascending: true }),
+        fetchNewestPages(() => supabase.from('messages').select('*').order('sent_at', { ascending: false })),
         supabase.from('gym_settings').select('*').limit(1),
-        supabase.rpc('get_leaderboards').then(r => r, () => ({ data: null })),
+        supabase.rpc('get_leaderboards').then(r => ({ data: r.data }), () => ({ data: null })),
         fetchPages(() => supabase.from('payments').select('*').order('paid_at', { ascending: false })),
-        supabase.rpc('get_trainer_ratings').then(r => r, () => ({ data: null })),
+        supabase.rpc('get_trainer_ratings').then(r => ({ data: r.data }), () => ({ data: null })),
         supabase.from('trainer_ratings').select('*').order('updated_at', { ascending: false }),
         fetchPages(() => supabase.from('membership_renewals').select('*').order('renewed_at', { ascending: false })),
         supabase.from('challenges').select('*').order('start_date', { ascending: false }),
@@ -585,11 +662,15 @@ export async function fetchAllData() {
         fetchPages(() => supabase.from('workout_logs').select('*').order('completed_at', { ascending: false })),
         supabase.from('gyms').select('name, member_limit').limit(1),
         supabase.from('leads').select('*').order('created_at', { ascending: false }),
-        supabase.rpc('get_my_points').then(r => r, () => ({ data: null })),
+        supabase.rpc('get_my_points').then(r => ({ data: r.data }), () => ({ data: null })),
         supabase.from('weekly_goals').select('member_id, week_start, goal'),
         fetchPages(() => supabase.from('renewal_reminders').select('*').order('sent_at', { ascending: false })),
         supabase.from('parental_consents').select('member_id, parent_name, parent_phone, photos_allowed, confirmed_at'),
-    ])
+    ]).then(results => {
+        const failed = results.find(r => r.error)
+        if (failed) throw failed.error
+        return results
+    })
 
     const members = (membersRes.data || []).map(fromDbMember)
     const ratingAvgs = new Map((ratingAvgRes.data || []).map(r => [r.trainer_id, r]))
@@ -630,7 +711,6 @@ export async function fetchAllData() {
         progressPhotos[row.member_id].push({
             id: row.id,
             memberId: row.member_id,
-            url: row.photo_url,
             caption: row.caption || '',
             date: row.taken_at || (row.created_at ? toISODate(new Date(row.created_at)) : ''),
         })
@@ -651,12 +731,16 @@ export async function fetchAllData() {
     }))
     const myPoints = myPointsRes?.data?.[0]
 
+    // A program's workouts are saved together with the same time, so put them in weekday order
+    const workouts = (workoutsRes.data || []).sort((a, b) => WEEKDAYS.indexOf(a.day) - WEEKDAYS.indexOf(b.day))
+
     return {
         members,
         trainers,
-        // Archived workouts (replaced by a newer program) are history; everything else is current
-        workouts: (workoutsRes.data || []).filter(w => !w.archived_at).map(fromDbWorkout),
-        workoutHistory: (workoutsRes.data || []).filter(w => w.archived_at).map(fromDbWorkout),
+        // Archived workouts (replaced by a newer program) are history and keep their ticks; everything else is current
+        workouts: workouts.filter(w => !w.archived_at).map(fromDbWorkout)
+            .map(w => ({ ...w, exercises: clearOldTicks(w.exercises) })),
+        workoutHistory: workouts.filter(w => w.archived_at).map(fromDbWorkout),
         diets: (dietsRes.data || []).map(fromDbDiet),
         programs: (programsRes.data || []).map(p => ({
             ...p,
@@ -696,6 +780,14 @@ export async function fetchAllData() {
         // Owner and trainers get every lead of the gym, members none (RLS)
         leads: (leadsRes.data || []).map(fromDbLead),
     }
+}
+
+// { [photoId]: image url } for the given photos the signed-in user may see (RLS)
+export async function fetchPhotoImages(ids) {
+    if (!isSupabaseConfigured || !supabase) return {}
+    const { data, error } = await supabase.from('progress_photos').select('id, photo_url').in('id', ids)
+    if (error) throw error
+    return Object.fromEntries(data.map(r => [r.id, r.photo_url]))
 }
 
 export function fromDbLead(row) {
@@ -821,7 +913,12 @@ export function subscribeToRealtimeChanges(onChange) {
         )
     }
 
-    channel.subscribe()
+    // Changes made while the connection was down are never sent, so reload once it is back
+    let dropped = false
+    channel.subscribe(status => {
+        if (status !== 'SUBSCRIBED') dropped = true
+        else if (dropped) { dropped = false; onChange() }
+    })
 
     return () => {
         supabase.removeChannel(channel)
@@ -846,41 +943,7 @@ export const db = {
 
     async updateMember(payload) {
         if (!isSupabaseConfigured || !supabase || !isUuid(payload.id)) return
-        const patch = {}
-        if (payload.name !== undefined) patch.name = payload.name
-        if (payload.email !== undefined) patch.email = payload.email
-        if (payload.phone !== undefined) patch.phone = payload.phone
-        if (payload.age !== undefined) patch.age = Number(payload.age) || null
-        if (payload.dob !== undefined) patch.dob = payload.dob || null
-        if (payload.gender !== undefined) patch.gender = payload.gender || null
-        if (payload.weight !== undefined) patch.weight = Number(payload.weight)
-        if (payload.height !== undefined) patch.height = Number(payload.height) || null
-        if (payload.bmi !== undefined) patch.bmi = payload.bmi != null ? Number(payload.bmi) : null
-        if (payload.bodyFat !== undefined) patch.body_fat = payload.bodyFat != null ? Number(payload.bodyFat) : null
-        if (payload.fatFreeWeight !== undefined) patch.fat_free_weight = payload.fatFreeWeight != null ? Number(payload.fatFreeWeight) : null
-        if (payload.visceralFat !== undefined) patch.visceral_fat = payload.visceralFat != null ? Number(payload.visceralFat) : null
-        if (payload.muscleMass !== undefined) patch.muscle_mass = payload.muscleMass != null ? Number(payload.muscleMass) : null
-        if (payload.boneMass !== undefined) patch.bone_mass = payload.boneMass != null ? Number(payload.boneMass) : null
-        if (payload.bodyWater !== undefined) patch.body_water = payload.bodyWater != null ? Number(payload.bodyWater) : null
-        if (payload.goal !== undefined) patch.goal = payload.goal
-        if (payload.membershipType !== undefined) patch.membership_type = payload.membershipType
-        if (payload.planId !== undefined) patch.plan_id = payload.planId || null
-        if (payload.discount !== undefined) patch.discount = Number(payload.discount ?? 0)
-        if (payload.assignedProgramId !== undefined) patch.assigned_program_id = isUuid(payload.assignedProgramId) ? payload.assignedProgramId : null
-        if (payload.trainerId !== undefined) patch.trainer_id = isUuid(payload.trainerId) ? payload.trainerId : null
-        if (payload.expiryDate !== undefined) {
-            patch.expiry_date = payload.expiryDate
-            patch.status = computeMemberStatus(payload.expiryDate, payload.status)
-        } else if (payload.status !== undefined) {
-            patch.status = payload.status
-        }
-        if (payload.joinDate !== undefined) patch.join_date = payload.joinDate
-        if (payload.originalJoinDate !== undefined) patch.original_join_date = payload.originalJoinDate || null
-        if (payload.amountPaid !== undefined) patch.amount_paid = Number(payload.amountPaid)
-        if (payload.hideFromLeaderboard !== undefined) patch.hide_from_leaderboard = payload.hideFromLeaderboard
-        if (payload.totalWorkouts !== undefined) patch.total_workouts = Number(payload.totalWorkouts)
-        if (payload.badges !== undefined) patch.badges = payload.badges
-
+        const patch = memberPatch(payload)
         if (Object.keys(patch).length === 0) return
         const { error } = await supabase.from('members').update(patch).eq('id', payload.id)
         if (error) throw error
@@ -949,9 +1012,7 @@ export const db = {
     async addTrainer(trainer) {
         unmarkAccountDeletedLocally(trainer?.email)
         if (!isSupabaseConfigured || !supabase) return
-        if (trainer?.email) {
-            await supabase.rpc('restore_user_access', { p_email: trainer.email }).then(() => {}, () => {})
-        }
+        // No restore_user_access here: the database retires a removed person's old login, so they sign up again
         const { error } = await supabase.from('trainers').upsert(toDbTrainer(trainer), { onConflict: 'gym_id,email' })
         if (error) throw error
     },
@@ -966,7 +1027,6 @@ export const db = {
         if (payload.experience !== undefined) patch.experience = Number(payload.experience)
         if (payload.certifications !== undefined) patch.certifications = payload.certifications
         if (payload.status !== undefined) patch.status = payload.status
-        if (payload.sessionsThisMonth !== undefined) patch.sessions_this_month = Number(payload.sessionsThisMonth)
         const { error } = await supabase.from('trainers').update(patch).eq('id', payload.id)
         if (error) throw error
     },
@@ -1148,28 +1208,26 @@ export const db = {
 
     async addClientAttendance(record) {
         if (!isSupabaseConfigured || !supabase || !isUuid(record.memberId)) return
-        const { error } = await supabase.from('client_attendance').insert({
+        const { error } = await supabase.from('client_attendance').upsert({
             ...(isUuid(record.id) ? { id: record.id } : {}),
             member_id: record.memberId,
             member_name: record.memberName,
             date: record.date,
             time: record.time,
             marked_by: isUuid(record.markedBy) ? record.markedBy : null,
-        })
+        }, { onConflict: 'member_id,date', ignoreDuplicates: true }) // already in today, from another device: keep the first
         if (error) throw error
     },
 
-    async addPayment(payment, createdBy) {
-        if (!isSupabaseConfigured || !supabase || !isUuid(payment.memberId)) return
-        const { error } = await supabase.from('payments').insert({
-            ...(isUuid(payment.id) ? { id: payment.id } : {}),
-            member_id: payment.memberId,
-            member_name: payment.memberName || null,
-            amount: Number(payment.amount),
-            method: payment.method || null,
-            discount: Number(payment.discount) || 0,
-            paid_at: payment.paidAt,
-            created_by: isUuid(createdBy) ? createdBy : null,
+    // A renewal, a recorded payment or a new member's first payment: all saved together, or nothing is
+    async saveMemberWithPayment(member, { payment, renewal, isNew = false, createdBy }) {
+        if (isNew) unmarkAccountDeletedLocally(member?.email)
+        if (!isSupabaseConfigured || !supabase || !isUuid(member.id)) return
+        const { error } = await supabase.rpc('save_member_with_payment', {
+            p_member: isNew ? toDbMember(member) : { id: member.id, ...memberPatch(member) },
+            p_payment: payment && toDbPayment(payment, createdBy),
+            p_renewal: renewal && toDbRenewal(renewal, createdBy),
+            p_is_new: isNew,
         })
         if (error) throw error
     },
@@ -1287,23 +1345,6 @@ export const db = {
         return true
     },
 
-    async addRenewal(renewal, createdBy) {
-        if (!isSupabaseConfigured || !supabase || !isUuid(renewal.memberId)) return
-        const { error } = await supabase.from('membership_renewals').insert({
-            ...(isUuid(renewal.id) ? { id: renewal.id } : {}),
-            member_id: renewal.memberId,
-            previous_expiry: renewal.previousExpiry,
-            new_expiry: renewal.newExpiry || null,
-            previous_plan_id: renewal.previousPlanId || null,
-            new_plan_id: renewal.newPlanId || null,
-            kind: renewal.kind,
-            plan_change: renewal.planChange,
-            renewed_at: renewal.renewedAt,
-            created_by: isUuid(createdBy) ? createdBy : null,
-        })
-        if (error) throw error
-    },
-
     async upsertTrainerAttendance(record) {
         if (!isSupabaseConfigured || !supabase || !isUuid(record.trainerId)) return
         const { error } = await supabase.from('trainer_attendance').upsert({
@@ -1322,16 +1363,19 @@ export const db = {
         if (error) throw error
     },
 
-    async addNotification(notif) {
-        if (!isSupabaseConfigured || !supabase) return
-        const { error } = await supabase.from('notifications').insert({
+    // One broadcast, or a list of personal reminders. A reminder without a usable member id is dropped, never sent to everyone.
+    async addNotification(payload) {
+        const rows = [].concat(payload).filter(n => !n.memberId || isUuid(n.memberId)).map(notif => ({
             ...(isUuid(notif.id) ? { id: notif.id } : {}),
             title: notif.title,
             message: notif.message,
             audience: notif.audience || 'all',
             channel: notif.channel || 'Push Notification',
             recipient_count: Number(notif.recipientCount || 0),
-        })
+            ...(notif.memberId ? { member_id: notif.memberId } : {}),
+        }))
+        if (!isSupabaseConfigured || !supabase || rows.length === 0) return
+        const { error } = await supabase.from('notifications').insert(rows)
         if (error) throw error
     },
 

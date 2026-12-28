@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { findCurrentTrainer, todayISO } from '../../utils/helpers'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, FormField, FormActions, Select } from '../../components/ui'
+import { PageHeader, Card, EmptyState, FormField, FormActions, Select } from '../../components/ui'
 import { Plus, Trash2, Save, UtensilsCrossed, CheckCircle2, Flame, Target, Sparkles } from 'lucide-react'
 import './DietBuilder.css'
 
@@ -34,12 +34,12 @@ export default function DietBuilder() {
     const { user } = useAuth()
     const trainerData = findCurrentTrainer(state.trainers, user)
 
-    const ptClients = useMemo(() => {
-        const myPts = state.members.filter(m => m.membershipType === 'pt' && m.trainerId === trainerData?.id)
-        if (myPts.length > 0) return myPts
-        const pts = state.members.filter(m => m.membershipType === 'pt')
-        return pts.length > 0 ? pts : state.members
-    }, [state.members, trainerData?.id])
+    // Only this trainer's own clients: saving replaces the member's plan, and no copy of the old one is kept
+    const trainerId = trainerData?.id
+    const ptClients = useMemo(
+        () => trainerId ? state.members.filter(m => m.membershipType === 'pt' && m.trainerId === trainerId) : [],
+        [state.members, trainerId]
+    )
 
     const [selectedId, setSelectedId] = useState('')
     const selectedMemberId = ptClients.some(c => c.id === selectedId) ? selectedId : (ptClients[0]?.id || '')
@@ -166,13 +166,30 @@ export default function DietBuilder() {
     const selectedClient = ptClients.find(c => c.id === selectedMemberId)
     const totalFoodItems = meals.reduce((sum, m) => sum + m.items.length, 0)
 
+    const header = (
+        <PageHeader
+            title="Diet"
+            accentTitle="Builder"
+            subtitle="Create and assign personalised meal plans for PT members"
+        />
+    )
+
+    if (ptClients.length === 0) {
+        return (
+            <PageContainer>
+                {header}
+                <EmptyState
+                    icon={<UtensilsCrossed size={40} strokeWidth={1.5} />}
+                    title="No PT clients yet"
+                    description="You can build diet plans here once a personal training member is assigned to you."
+                />
+            </PageContainer>
+        )
+    }
+
     return (
         <PageContainer>
-            <PageHeader
-                title="Diet"
-                accentTitle="Builder"
-                subtitle="Create and assign personalised meal plans for PT members"
-            />
+            {header}
 
             {/* ══ Setup, Targets & Quick-Add Controls Panel ══ */}
             <section className="db-controls-panel" aria-label="Diet Builder Controls">

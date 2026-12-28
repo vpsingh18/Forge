@@ -3,7 +3,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import ChatBubble from '../../components/ChatBubble'
 import PageContainer from '../../layouts/PageContainer'
-import { PageHeader, Card, Avatar } from '../../components/ui'
+import { PageHeader, Card, Avatar, EmptyState } from '../../components/ui'
 import { generateUuid, findCurrentMember, isUuid, todayISO } from '../../utils/helpers'
 import { Send } from 'lucide-react'
 
@@ -14,7 +14,7 @@ export default function Messages() {
     const messagesEndRef = useRef(null)
 
     const memberData = findCurrentMember(state.members, user)
-    const myTrainer = (memberData?.trainerId && state.trainers.find(t => t.id === memberData.trainerId)) || state.trainers[0]
+    const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
     const memberChatId = memberData?.profileId || user?.id || memberData?.id
     const trainerChatId = myTrainer?.profileId || (!isUuid(user?.id) ? myTrainer?.id : null)
 
@@ -36,14 +36,18 @@ export default function Messages() {
 
     const handleSend = () => {
         if (!canSend) return
+        const content = text.trim()
         const msg = {
             id: generateUuid(),
             senderId: memberChatId,
             receiverId: trainerChatId,
-            content: text.trim(),
+            content,
             sentAt: todayISO()
         }
-        dispatch({ type: 'ADD_MESSAGE', payload: msg })
+        dispatch({ type: 'ADD_MESSAGE', payload: msg }).then(ok => {
+            // not sent: put it back in the box, before anything typed since
+            if (!ok) setText(current => (current ? `${content}\n${current}` : content))
+        })
         setText('')
     }
 
@@ -62,6 +66,9 @@ export default function Messages() {
                 subtitle="Chat with your trainer"
             />
 
+            {!myTrainer ? (
+                <EmptyState title="No trainer assigned yet" description="You can send messages here once your gym assigns you a trainer." />
+            ) : (<>
             <Card padding="compact" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
                 <Avatar name={myTrainer?.name || 'Trainer'} size="md" />
                 <div>
@@ -107,6 +114,7 @@ export default function Messages() {
                     </button>
                 </div>
             </Card>
+            </>)}
         </PageContainer>
     )
 }

@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { formatCurrency, formatDate, daysUntil, generateUuid, resolveMemberPlan, computeMemberStatus, EXPIRING_WINDOW_DAYS, RENEWAL_GRACE_DAYS, lastCompletedRenewalMonth, computeRenewalStats } from '../../utils/helpers'
+import { useSaveStatus } from '../../hooks/useSaveStatus'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, FormField, FormActions, Avatar, Select } from '../../components/ui'
 import Modal from '../../components/Modal'
@@ -16,7 +17,7 @@ export default function Renewals() {
     const [notifyModal, setNotifyModal] = useState(null)
     const [reminderChannel, setReminderChannel] = useState('Push Notification')
     const [reminderMessage, setReminderMessage] = useState('')
-    const [sentToast, setSentToast] = useState(false)
+    const { saving, saved, track, reset } = useSaveStatus()
 
     const expiringSoon = useMemo(() => {
         return members
@@ -57,6 +58,7 @@ export default function Renewals() {
                 ? `Hi ${typeof target === 'object' ? target.name : '{name}'}, your gym membership at Forge Fitness is overdue. Please clear your dues to continue your fitness journey!`
                 : `Hi ${typeof target === 'object' ? target.name : '{name}'}, your gym membership at Forge Fitness is expiring soon. Renew now to maintain your streak!`
         )
+        reset()
         setNotifyModal(target)
     }
 
@@ -64,28 +66,26 @@ export default function Renewals() {
     const handleRemindSingle = (member) => openReminderModal(member)
 
     const handleSendReminder = () => {
-        const recipientCount =
-            notifyModal === 'expiring' ? expiringSoon.length :
-            notifyModal === 'overdue' ? overdue.length : 1
-        dispatch({
+        const reminded = notifyModal === 'expiring' ? expiringSoon : notifyModal === 'overdue' ? overdue : [notifyModal]
+        const sending = dispatch({
             type: 'ADD_NOTIFICATION',
-            payload: {
+            payload: reminded.map(m => ({
                 id: generateUuid(),
+                memberId: m.id,
                 title: notifyModal === 'overdue' || notifyModal?.status === 'expired'
                     ? 'Membership Overdue Reminder'
                     : 'Membership Renewal Reminder',
-                message: reminderMessage.trim(),
+                message: reminderMessage.trim().replaceAll('{name}', () => m.name),
                 audience: 'expiring',
                 channel: reminderChannel,
-                recipientCount,
+                recipientCount: 1,
                 sentAt: new Date().toLocaleString('en-IN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }),
-            }
+            }))
         })
-        const reminded = notifyModal === 'expiring' ? expiringSoon : notifyModal === 'overdue' ? overdue : [notifyModal]
-        dispatch({ type: 'ADD_RENEWAL_REMINDERS', payload: reminded.map(m => m.id) })
-        setNotifyModal(null)
-        setSentToast(true)
-        setTimeout(() => setSentToast(false), 2500)
+        track(sending.then(ok => {
+            if (ok) dispatch({ type: 'ADD_RENEWAL_REMINDERS', payload: reminded.map(m => m.id) })
+            return ok
+        }), () => setNotifyModal(null))
     }
 
     const columns = [
@@ -146,7 +146,7 @@ export default function Renewals() {
                 title="Membership"
                 accentTitle="Renewals"
                 subtitle="Manage expiring and overdue accounts"
-                actions={sentToast ? <span className="tag tag-success">✓ Reminder sent</span> : null}
+                actions={saved ? <span className="tag tag-success">✓ Reminder sent</span> : null}
             />
 
             <StatGrid cols={3}>
@@ -186,7 +186,7 @@ export default function Renewals() {
                             onChange={e => setSearch(e.target.value)}
                             style={{ width: 200 }}
                         />
-                        <button className="btn btn-primary btn-sm" onClick={handleRemindAll}>
+                        <button className="btn btn-primary btn-sm" onClick={handleRemindAll} disabled={displayList.length === 0}>
                             <Bell size={15} /> Remind All
                         </button>
                     </>
@@ -224,12 +224,12 @@ export default function Renewals() {
                             <option>Push Notification</option>
                         </Select>
                     </FormField>
-                    <FormField label="Message">
+                    <FormField label="Message" hint={typeof notifyModal === 'string' ? "Each member gets their own private reminder, with {name} replaced by their name." : undefined}>
                         <textarea className="input" rows={4} value={reminderMessage} onChange={e => setReminderMessage(e.target.value)} />
                     </FormField>
                     <FormActions>
                         <button className="btn btn-secondary btn-sm" onClick={() => setNotifyModal(null)}>Cancel</button>
-                        <button className="btn btn-primary btn-sm" onClick={handleSendReminder}>Send Reminder</button>
+                        <button className="btn btn-primary btn-sm" onClick={handleSendReminder} disabled={saving}>{saving ? 'Sending…' : 'Send Reminder'}</button>
                     </FormActions>
                 </div>
             </Modal>

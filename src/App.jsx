@@ -1,3 +1,4 @@
+import { lazy } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useAuth } from './context/AuthContext'
 import { useApp } from './context/AppContext'
@@ -6,53 +7,66 @@ import Onboarding from './pages/Onboarding'
 import ResetPassword from './pages/ResetPassword'
 import ConsentGate from './pages/ConsentGate'
 import AgeGate from './pages/AgeGate'
-import AdminDashboard from './pages/admin/AdminDashboard'
-import AdminGyms from './pages/admin/Gyms'
-import AdminBilling from './pages/admin/Billing'
 import Legal from './pages/Legal'
 import DashboardLayout from './layouts/DashboardLayout'
 
+// Styles still load up front: pages use classes from each other's CSS files, and index.css must stay last
+import.meta.glob('./*/**/*.css', { eager: true })
+
+// Each dashboard page is its own file, downloaded when it is first opened. A new release removes the old files,
+// so an app left open reloads once to get the new version; if that doesn't help, the error screen shows.
+const page = (load) => lazy(() => load().catch((error) => {
+  if (!navigator.onLine || Date.now() - Number(sessionStorage.getItem('forge_page_reload')) < 60000) throw error
+  sessionStorage.setItem('forge_page_reload', String(Date.now()))
+  window.location.reload()
+  return new Promise(() => {}) // keep showing "Loading" until the reload happens
+}))
+
+const AdminDashboard = page(() => import('./pages/admin/AdminDashboard'))
+const AdminGyms = page(() => import('./pages/admin/Gyms'))
+const AdminBilling = page(() => import('./pages/admin/Billing'))
+
 // Owner pages
-import OwnerDashboard from './pages/owner/OwnerDashboard'
-import Members from './pages/owner/Members'
-import Trainers from './pages/owner/Trainers'
-import Revenue from './pages/owner/Revenue'
-import Renewals from './pages/owner/Renewals'
-import Analytics from './pages/owner/Analytics'
-import AttendanceLog from './pages/owner/AttendanceLog'
-import Reports from './pages/owner/Reports'
-import Settings from './pages/owner/Settings'
-import Schedule from './pages/owner/Schedule'
-import Notifications from './pages/owner/Notifications'
-import DataMigration from './pages/owner/DataMigration'
-import OwnerChallenges from './pages/owner/Challenges'
+const OwnerDashboard = page(() => import('./pages/owner/OwnerDashboard'))
+const Members = page(() => import('./pages/owner/Members'))
+const Trainers = page(() => import('./pages/owner/Trainers'))
+const Revenue = page(() => import('./pages/owner/Revenue'))
+const Renewals = page(() => import('./pages/owner/Renewals'))
+const Analytics = page(() => import('./pages/owner/Analytics'))
+const AttendanceLog = page(() => import('./pages/owner/AttendanceLog'))
+const Reports = page(() => import('./pages/owner/Reports'))
+const Settings = page(() => import('./pages/owner/Settings'))
+const Schedule = page(() => import('./pages/owner/Schedule'))
+const Notifications = page(() => import('./pages/owner/Notifications'))
+const DataMigration = page(() => import('./pages/owner/DataMigration'))
+const OwnerChallenges = page(() => import('./pages/owner/Challenges'))
 
 // Trainer pages
-import TrainerDashboard from './pages/trainer/TrainerDashboard'
-import Clients from './pages/trainer/Clients'
-import WorkoutBuilder from './pages/trainer/WorkoutBuilder'
-import DietBuilder from './pages/trainer/DietBuilder'
-import ProgressTracker from './pages/trainer/ProgressTracker'
-import ProgressPhotos from './pages/trainer/ProgressPhotos'
-import TrainerMessages from './pages/trainer/Messages'
+const TrainerDashboard = page(() => import('./pages/trainer/TrainerDashboard'))
+const Clients = page(() => import('./pages/trainer/Clients'))
+const WorkoutBuilder = page(() => import('./pages/trainer/WorkoutBuilder'))
+const DietBuilder = page(() => import('./pages/trainer/DietBuilder'))
+const ProgressTracker = page(() => import('./pages/trainer/ProgressTracker'))
+const ProgressPhotos = page(() => import('./pages/trainer/ProgressPhotos'))
+const TrainerMessages = page(() => import('./pages/trainer/Messages'))
 
 // Member pages
-import MemberDashboard from './pages/member/MemberDashboard'
-import WorkoutLog from './pages/member/WorkoutLog'
-import CaloriesBurnt from './pages/member/CaloriesBurnt'
-import DietPlan from './pages/member/DietPlan'
-import Attendance from './pages/member/Attendance'
-import Leaderboard from './pages/member/Leaderboard'
-import Messages from './pages/member/Messages'
-import BookSessions from './pages/member/BookSessions'
-import MyProgress from './pages/member/MyProgress'
-import Challenges from './pages/member/Challenges'
-import Profile from './pages/member/Profile'
-import UserProfile from './pages/UserProfile'
-import AccountSettings from './pages/AccountSettings'
-import Leads from './pages/Leads'
+const MemberDashboard = page(() => import('./pages/member/MemberDashboard'))
+const WorkoutLog = page(() => import('./pages/member/WorkoutLog'))
+const CaloriesBurnt = page(() => import('./pages/member/CaloriesBurnt'))
+const DietPlan = page(() => import('./pages/member/DietPlan'))
+const Attendance = page(() => import('./pages/member/Attendance'))
+const Leaderboard = page(() => import('./pages/member/Leaderboard'))
+const Messages = page(() => import('./pages/member/Messages'))
+const BookSessions = page(() => import('./pages/member/BookSessions'))
+const MyProgress = page(() => import('./pages/member/MyProgress'))
+const Challenges = page(() => import('./pages/member/Challenges'))
+const Profile = page(() => import('./pages/member/Profile'))
+const UserProfile = page(() => import('./pages/UserProfile'))
+const AccountSettings = page(() => import('./pages/AccountSettings'))
+const Leads = page(() => import('./pages/Leads'))
 
-function AuthLoadingScreen() {
+function AuthLoadingScreen({ onRetry, retrying }) {
   return (
     <div style={{
       minHeight: '100vh',
@@ -66,35 +80,49 @@ function AuthLoadingScreen() {
       fontFamily: 'var(--font-mono, monospace)',
     }}>
       <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: '0.12em' }}>FORGE<span style={{ color: 'var(--accent, #F59E0B)' }}>.</span></div>
-      <div style={{ fontSize: 12, color: 'var(--text-muted, #888)' }}>Restoring session...</div>
+      {onRetry ? (
+        <>
+          <div role="alert" style={{ fontSize: 12, color: 'var(--text-muted, #888)', textAlign: 'center', padding: '0 16px' }}>Couldn&apos;t load your data. Check your connection.</div>
+          <button type="button" className="btn btn-primary" onClick={onRetry} disabled={retrying}>{retrying ? 'Trying again...' : 'Try again'}</button>
+        </>
+      ) : (
+        <div style={{ fontSize: 12, color: 'var(--text-muted, #888)' }}>Restoring session...</div>
+      )}
     </div>
   )
 }
 
+// While the saved session loads, or when it couldn't be: a network problem must not look like being signed out
+function SessionScreen() {
+  const { isLoading, retrySession } = useAuth()
+  return <AuthLoadingScreen onRetry={isLoading ? undefined : retrySession} />
+}
+
 function ProtectedRoute({ children, allowedRole }) {
-  const { user, isLoading } = useAuth()
-  const { isDataLoading } = useApp()
-  if (isLoading) return <AuthLoadingScreen />
+  const { user, isLoading, sessionFailed } = useAuth()
+  const { isDataLoading, isSyncing, loadFailed, refreshData } = useApp()
+  if (isLoading || sessionFailed) return <SessionScreen />
   if (!user) return <Navigate to="/login" replace />
   if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
   if (user.blockedBy) return <AgeGate />
   if (user.pendingConsents?.length) return <ConsentGate />
   if (allowedRole && user.role !== allowedRole) return <Navigate to={`/${user.role}`} replace />
-  if (isDataLoading) return <AuthLoadingScreen />
+  // Never open a gym whose data didn't load: it would look empty, and saving Settings would overwrite the real prices
+  if (isDataLoading) return <AuthLoadingScreen onRetry={loadFailed ? () => refreshData({ silent: false }) : undefined} retrying={isSyncing} />
   return <DashboardLayout>{children}</DashboardLayout>
 }
 
 // Forge's own admin has no gym, so ProtectedRoute's wait for gym data would never end
 function AdminRoute({ children }) {
-  const { user, isLoading } = useAuth()
-  if (isLoading) return <AuthLoadingScreen />
+  const { user, isLoading, sessionFailed } = useAuth()
+  if (isLoading || sessionFailed) return <SessionScreen />
   if (user?.role !== 'admin' || user.mustResetPassword) return <RoleRedirect />
   return <DashboardLayout>{children}</DashboardLayout>
 }
 
 function RoleRedirect() {
-  const { user, isLoading } = useAuth()
-  if (isLoading) return <AuthLoadingScreen />
+  const { user, isLoading, sessionFailed } = useAuth()
+  if (isLoading || sessionFailed) return <SessionScreen />
   if (!user) return <Navigate to="/login" replace />
   if (user.mustResetPassword) return <Navigate to="/reset-password" replace />
   return <Navigate to={`/${user.role}`} replace />

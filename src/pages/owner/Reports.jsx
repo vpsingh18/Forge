@@ -2,11 +2,11 @@ import { useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Download, MessageCircle, Phone } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
-import { buildPaymentHistory, downloadCsv, formatCurrency, formatDate, getMembershipPlansFromSettings, resolveMemberPlan, todayISO, toISODate } from '../../utils/helpers'
+import { addDaysISO, buildPaymentHistory, downloadCsv, formatCurrency, formatDate, getMembershipPlansFromSettings, resolveMemberPlan, todayISO, toISODate } from '../../utils/helpers'
 import { whatsappUrl } from '../../utils/leads'
 import { activeDays, goalForWeek } from '../../utils/goals'
 import {
-    addDaysISO, averageTenureMonths, comebacks, earlyDropOff, engagement, expectedCollections, footfallByWeekday, gstByMonth, memberActivity, memberFlows,
+    averageTenureMonths, comebacks, earlyDropOff, engagement, expectedCollections, footfallByWeekday, gstByMonth, memberActivity, memberFlows,
     overdueDues, renewalRates, renewalsSaved, revenueSplit, trainerOutcomes, trainerReport, usesCheckIns, visitFrequency, winBack,
 } from '../../utils/reports'
 import PageContainer from '../../layouts/PageContainer'
@@ -246,7 +246,7 @@ export default function Reports() {
                 ]}
             />
             <ReportTable
-                title="Client Outcomes by Trainer" subtitle="Clients with 2+ weigh-ins whose weight moved the way their goal needs, first log to latest" file="client-outcomes"
+                title="Client Outcomes by Trainer" subtitle="Clients with 2+ readings that moved the way their goal needs, first log to latest: muscle for Strength, body fat for General Fitness, weight for other goals" file="client-outcomes"
                 rows={trainers.map(t => trainerOutcomes(t, members, state.progressLogs))} emptyText="No trainers added yet."
                 columns={[
                     { key: 'name', label: 'Trainer', render: t => <span style={{ fontWeight: 600 }}>{t.name}</span> },

@@ -1,7 +1,6 @@
 import { useApp } from '../context/AppContext'
 import { goalForWeek, mondayOf, WEEKLY_GOAL_CHOICES } from '../utils/goals'
-import { addDaysISO } from '../utils/reports'
-import { todayISO } from '../utils/helpers'
+import { addDaysISO, todayISO } from '../utils/helpers'
 import { Select } from './ui'
 
 // Picks a member's weekly goal. It applies from next Monday, so a goal can't be lowered to fit the current week.

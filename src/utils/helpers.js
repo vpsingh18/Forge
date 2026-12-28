@@ -84,11 +84,9 @@ export function calculateTotalCalories(exercises, weightKg) {
     }, 0)
 }
 
+// Rupees only for now: a gym with another currency saved also gets rupees
 const CURRENCY_CONFIG = {
     'INR (₹)': { locale: 'en-IN', currency: 'INR' },
-    'USD ($)': { locale: 'en-US', currency: 'USD' },
-    'EUR (€)': { locale: 'en-IE', currency: 'EUR' },
-    'GBP (£)': { locale: 'en-GB', currency: 'GBP' },
 }
 
 /**
@@ -101,6 +99,15 @@ export function formatCurrency(amount, currencySetting = 'INR (₹)') {
         currency: cfg.currency,
         maximumFractionDigits: 0
     }).format(Number(amount) || 0)
+}
+
+/**
+ * Short rupee amount for a KPI card: ₹800, ₹45.5K, ₹1.50L. Rounded down below a lakh, so ₹99,999 is not shown as ₹100K
+ */
+export function formatShortRupees(amount) {
+    if (amount >= 100000) return `₹${(amount / 100000).toFixed(2)}L`
+    if (amount >= 1000) return `₹${Math.floor(amount / 100) / 10}K`
+    return formatCurrency(amount)
 }
 
 /**
@@ -208,6 +215,13 @@ export const HEATMAP_HOURS = ['6a', '7a', '8a', '9a', '10a', '11a', '12p', '1p',
 
 export const toISODate = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 
+// YYYY-MM-DD some days after (or, if negative, before) a date
+export function addDaysISO(iso, days) {
+    const d = parseLocalDate(iso)
+    d.setDate(d.getDate() + days)
+    return toISODate(d)
+}
+
 // [start, end] YYYY-MM-DD of a preset timeframe; This Week / This Month run up to today
 export function getTimeframeRange(timeframe, now = new Date()) {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -283,22 +297,6 @@ export function formatDate(dateString) {
         month: 'short',
         year: 'numeric'
     })
-}
-
-/**
- * Get relative time (e.g., "2 days ago")
- */
-export function timeAgo(dateString) {
-    const now = new Date()
-    const date = new Date(dateString)
-    const diffMs = now - date
-    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24))
-
-    if (diffDays === 0) return 'Today'
-    if (diffDays === 1) return 'Yesterday'
-    if (diffDays < 7) return `${diffDays} days ago`
-    if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`
-    return `${Math.floor(diffDays / 30)} months ago`
 }
 
 /**
@@ -542,20 +540,35 @@ export function resolveMemberPlan(member, settings) {
 }
 
 /**
- * Amount still owed for the member's current plan period: plan price − discount − payments in the period.
+ * What the member's current plan period costs: the price agreed when they joined or renewed, else the plan's
+ * price today (older records). Null without a plan.
+ */
+export function getAgreedPrice(member, settings) {
+    return member?.planPrice ?? resolveMemberPlan(member, settings)?.price ?? null
+}
+
+/**
+ * Amount still owed for the member's current plan period: agreed price − discount − payments in the period.
  * A payment belongs to the period if made on/after joinDate, or up to EXPIRING_WINDOW_DAYS + 1 days before it
  * (early renewals start the day after the old expiry but the payment is stamped on the renewal day).
  */
 export function getMemberPendingAmount(member, payments, settings) {
-    const plan = resolveMemberPlan(member, settings)
-    if (!plan || !member.joinDate) return 0
+    const price = getAgreedPrice(member, settings)
+    if (price == null || !member.joinDate) return 0
     const start = parseLocalDate(member.joinDate)
     if (!start) return 0
     start.setDate(start.getDate() - EXPIRING_WINDOW_DAYS - 1)
     const paid = (payments || [])
         .filter(p => p.memberId === member.id && p.paidAt && new Date(p.paidAt) >= start)
         .reduce((sum, p) => sum + (Number(p.amount) || 0), 0)
-    return Math.max(0, (Number(plan.price) || 0) - (Number(member.discount) || 0) - paid)
+    return Math.max(0, price - (Number(member.discount) || 0) - paid)
+}
+{
+    const settings = { tiers: [{ id: 1, name: 'Basic', price: '1800' }] }
+    const m = { id: 'm', planId: '1', joinDate: '2026-06-01', discount: 0 }
+    const paid = [{ memberId: 'm', amount: 1500, paidAt: '2026-06-01T10:00:00Z' }]
+    console.assert(getMemberPendingAmount({ ...m, planPrice: 1500 }, paid, settings) === 0 && getMemberPendingAmount(m, paid, settings) === 300
+        && getMemberPendingAmount({ ...m, planId: 'gone', planPrice: 2000 }, paid, settings) === 500 && getMemberPendingAmount({ ...m, planId: '' }, paid, settings) === 0, 'getMemberPendingAmount')
 }
 
 /* ── Renewals ──
@@ -563,14 +576,8 @@ export function getMemberPendingAmount(member, payments, settings) {
  * A renewal belongs to the month its previous expiry fell in; plan change compares total list prices. */
 export const RENEWAL_GRACE_DAYS = 15
 
-const shiftISO = (iso, days) => {
-    const d = parseLocalDate(iso)
-    d.setDate(d.getDate() + days)
-    return toISODate(d)
-}
-
 export function classifyRenewal(previousExpiry, renewedOn, previousPrice, newPrice) {
-    const kind = renewedOn <= shiftISO(previousExpiry, RENEWAL_GRACE_DAYS) ? 'renewal' : 'rejoin'
+    const kind = renewedOn <= addDaysISO(previousExpiry, RENEWAL_GRACE_DAYS) ? 'renewal' : 'rejoin'
     const before = Number(previousPrice), after = Number(newPrice)
     const planChange = previousPrice == null || newPrice == null || before === after ? 'none' : after > before ? 'upsell' : 'downgrade'
     return { kind, planChange }
@@ -580,7 +587,7 @@ export function classifyRenewal(previousExpiry, renewedOn, previousPrice, newPri
 export function lastCompletedRenewalMonth(today = todayISO()) {
     const [y, m] = today.split('-').map(Number)
     let end = toISODate(new Date(y, m - 1, 0))
-    if (shiftISO(end, RENEWAL_GRACE_DAYS) >= today) {
+    if (addDaysISO(end, RENEWAL_GRACE_DAYS) >= today) {
         const [ey, em] = end.split('-').map(Number)
         end = toISODate(new Date(ey, em - 1, 0))
     }
@@ -772,7 +779,7 @@ export function getChallengeProgress(challenge, memberId, clientAttendance = [],
 export function personalTarget(challenge, memberId, clientAttendance, workoutLogs, today = todayISO()) {
     if (!challenge.personalIncrease) return null
     const days = Math.round((parseLocalDate(challenge.endDate) - parseLocalDate(challenge.startDate)) / 86400000) + 1
-    const recent = getChallengeProgress({ metric: challenge.metric, startDate: shiftISO(today, -28), endDate: shiftISO(today, -1) }, memberId, clientAttendance, workoutLogs)
+    const recent = getChallengeProgress({ metric: challenge.metric, startDate: addDaysISO(today, -28), endDate: addDaysISO(today, -1) }, memberId, clientAttendance, workoutLogs)
     const target = Math.ceil(recent * days * (100 + challenge.personalIncrease) / 2800)
     return Math.max(challenge.target, challenge.metric === 'checkins' ? Math.min(target, days) : target)
 }
@@ -797,4 +804,5 @@ if (import.meta.env?.DEV) {
     const personal = { metric: 'checkins', startDate: '2026-01-10', endDate: '2026-02-06', target: 1, personalIncrease: 20 } // 28 days
     console.assert(personalTarget(personal, 'm', att, logs, '2026-01-10') === 2 && personalTarget({ ...personal, target: 9 }, 'm', att, logs, '2026-01-10') === 9
         && personalTarget({ ...personal, metric: 'kcal' }, 'm', att, logs, '2026-01-11') === 180, 'personalTarget')
+    console.assert([0, 999, 1000, 45500, 99999, 100000, 150000].map(formatShortRupees).join() === '₹0,₹999,₹1K,₹45.5K,₹99.9K,₹1.00L,₹1.50L', 'formatShortRupees')
 }

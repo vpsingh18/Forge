@@ -7,6 +7,7 @@ import StatCard from '../../components/StatCard'
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from 'recharts'
 import { Activity, Scale } from 'lucide-react'
 import { formatDate, findCurrentMember } from '../../utils/helpers'
+import { usePhotoImages } from '../../hooks/usePhotoImages'
 
 const METRICS = [
     { key: 'weight', label: 'Weight', unit: 'kg', color: '#F59E0B' },
@@ -23,6 +24,7 @@ export default function MyProgress() {
     const memberData = findCurrentMember(state.members, user)
     const entry = state.progressLogs.find(p => p.memberId === memberData?.id)
     const photos = (state.progressPhotos?.[memberData?.id] || [])
+    const { images, failed: photosFailed, retry: retryPhotos } = usePhotoImages(photos)
     const logs = useMemo(() => {
         if (!entry?.logs) return []
         return [...entry.logs].sort((a, b) => new Date(a.date) - new Date(b.date))
@@ -147,10 +149,15 @@ export default function MyProgress() {
 
             {photos.length > 0 && (
                 <Card title={`Progress Photos (${photos.length})`}>
+                    {photosFailed && (
+                        <p role="alert" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 'var(--space-3)' }}>
+                            Some photos couldn’t be loaded. <button className="btn btn-secondary btn-sm" onClick={retryPhotos}>Try again</button>
+                        </p>
+                    )}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(160px, 1fr))', gap: 'var(--space-4)' }}>
                         {photos.map((photo, idx) => (
                             <div key={photo.id || idx} style={{ position: 'relative', aspectRatio: '3/4', borderRadius: 'var(--radius-lg)', overflow: 'hidden', border: '1px solid var(--border)' }}>
-                                <img src={photo.url} alt={`Progress ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                <img src={images[photo.id]} alt={`Progress ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                 {photo.date && (
                                     <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: '6px 10px', background: 'linear-gradient(to top, rgba(0,0,0,0.75), transparent)', fontSize: 10, color: '#fff', fontWeight: 600 }}>
                                         {formatDate(photo.date)}

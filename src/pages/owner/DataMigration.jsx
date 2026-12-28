@@ -9,6 +9,7 @@ import {
     mapMemberRow,
     mapTrainerRow,
     mapMembershipUpdateRow,
+    flagRepeatedRows,
     SAMPLE_TEMPLATES,
 } from '../../utils/csvParser'
 import {
@@ -42,6 +43,8 @@ export default function DataMigration() {
     const [duplicateMode, setDuplicateMode] = useState('skip')
     const [history, setHistory] = useState([])
     const [importSuccess, setImportSuccess] = useState(null)
+    const [importing, setImporting] = useState(false)
+    const [importFailed, setImportFailed] = useState(false)
 
     const parsed = useMemo(() => parseImportInput(rawText), [rawText])
 
@@ -73,16 +76,16 @@ export default function DataMigration() {
     const emailCheckPending = rowEmailsKey !== '' && emailsInUse.key !== rowEmailsKey
 
     const validatedRows = useMemo(() => {
-        if (!checksEmails) return mappedRows
+        if (!checksEmails) return flagRepeatedRows(mappedRows)
         const norm = (e) => (e || '').trim().toLowerCase()
         // Same-role emails in this gym are duplicates (skip/update), not conflicts
         const sameRole = new Set((category === 'members' ? state.members : state.trainers).map(x => norm(x.email)))
         const otherRole = new Set([norm(user?.email), ...(category === 'members' ? state.trainers : state.members).map(x => norm(x.email))])
-        return mappedRows.map(r => {
+        return flagRepeatedRows(mappedRows.map(r => {
             const e = norm(r.data?.email)
             if (!r.valid || !e || sameRole.has(e) || !(otherRole.has(e) || emailsInUse.taken.has(e))) return r
             return { ...r, valid: false, errors: ['Email already used by another Forge account', ...(r.errors || [])] }
-        })
+        }))
     }, [mappedRows, checksEmails, category, state.members, state.trainers, user?.email, emailsInUse])
 
     const stats = useMemo(() => {
@@ -102,6 +105,7 @@ export default function DataMigration() {
         reader.onload = (ev) => {
             setRawText(String(ev.target?.result || ''))
             setImportSuccess(null)
+            setImportFailed(false)
         }
         reader.readAsText(file)
     }
@@ -121,30 +125,40 @@ export default function DataMigration() {
         setRawText(SAMPLE_TEMPLATES[category])
         setFileName(`sample_${category}.csv`)
         setImportSuccess(null)
+        setImportFailed(false)
     }
 
-    const handleImport = () => {
+    const handleImport = async () => {
         const eligible = validatedRows
             .filter(r => r.valid && (!r.isDuplicate || duplicateMode === 'update'))
             .map(r => r.data)
 
-        if (eligible.length === 0 || overLimit) return
+        if (eligible.length === 0 || overLimit || importing) return
 
+        setImporting(true)
+        setImportSuccess(null)
+        setImportFailed(false)
+        let saved
         if (category === 'members') {
-            dispatch({
+            saved = await dispatch({
                 type: 'BULK_IMPORT_MEMBERS',
                 payload: { records: eligible, updateExisting: duplicateMode === 'update' }
             })
         } else if (category === 'trainers') {
-            dispatch({
+            saved = await dispatch({
                 type: 'BULK_IMPORT_TRAINERS',
                 payload: { records: eligible, updateExisting: duplicateMode === 'update' }
             })
         } else {
-            dispatch({
+            saved = await dispatch({
                 type: 'BULK_UPDATE_MEMBERSHIPS',
                 payload: { records: eligible }
             })
+        }
+        setImporting(false)
+        if (!saved) {
+            setImportFailed(true) // the data stays in the box so it can be tried again
+            return
         }
 
         const entry = {
@@ -166,6 +180,7 @@ export default function DataMigration() {
         setRawText('')
         setFileName('')
         setImportSuccess(null)
+        setImportFailed(false)
     }
 
     const previewColumns = useMemo(() => {
@@ -269,6 +284,15 @@ export default function DataMigration() {
                 })}
             </div>
 
+            {importFailed && (
+                <Card accentPosition="left" accentColor="var(--danger)" role="alert">
+                    <p style={{ fontWeight: 700 }}>The import didn&apos;t go through.</p>
+                    <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
+                        Check your connection and try again. Your data is still in the box below.
+                    </p>
+                </Card>
+            )}
+
             {importSuccess && (
                 <Card accentPosition="left" accentColor="var(--success)" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 'var(--space-3)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
@@ -325,6 +349,7 @@ export default function DataMigration() {
                         onChange={e => {
                             setRawText(e.target.value)
                             setImportSuccess(null)
+                            setImportFailed(false)
                         }}
                         style={{ fontSize: 'var(--text-xs)', lineHeight: 1.5 }}
                     />
@@ -346,10 +371,10 @@ export default function DataMigration() {
                             )}
                             <button
                                 className="btn btn-primary btn-sm"
-                                disabled={stats.valid === 0 || emailCheckPending || overLimit}
+                                disabled={stats.valid === 0 || emailCheckPending || overLimit || importing}
                                 onClick={handleImport}
                             >
-                                <Database size={14} /> Import {stats.valid} Record{stats.valid === 1 ? '' : 's'}
+                                <Database size={14} /> {importing ? 'Importing...' : `Import ${stats.valid} Record${stats.valid === 1 ? '' : 's'}`}
                             </button>
                         </>
                     }

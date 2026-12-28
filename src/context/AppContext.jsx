@@ -17,6 +17,7 @@ const initialState = {
     programs: [],
     progressLogs: [],
     progressPhotos: {},
+    photoImages: {}, // photo id -> image, loaded only on the photo pages (usePhotoImages)
     sessions: [],
     trainerAttendance: [],
     clientAttendance: [],
@@ -229,8 +230,12 @@ function appReducer(state, action) {
                     ...state.progressPhotos,
                     [memberId]: [...current, photo],
                 },
+                photoImages: { ...state.photoImages, [photo.id]: photo.url },
             }
         }
+
+        case 'LOAD_PHOTO_IMAGES':
+            return { ...state, photoImages: { ...state.photoImages, ...action.payload } }
 
         case 'DELETE_PROGRESS_PHOTO': {
             const { memberId, photoId } = action.payload
@@ -315,11 +320,18 @@ function appReducer(state, action) {
                 ),
             }
 
-        case 'ADD_NOTIFICATION':
+        case 'ADD_NOTIFICATION': // payload: one broadcast, or a list of personal reminders
             return {
                 ...state,
-                notifications: [action.payload, ...state.notifications],
+                notifications: [].concat(action.payload, state.notifications),
             }
+
+        // A record shown before it was saved, and the save failed: put the earlier version back, or take it off
+        case 'UNDO_UNSAVED': {
+            const { list, id, previous } = action.payload
+            const records = state[list].flatMap(r => (r.id !== id ? [r] : previous ? [previous] : []))
+            return { ...state, [list]: records, ...(list === 'members' && { trainers: recomputeTrainerClients(state.trainers, records) }) }
+        }
 
         case 'ADD_MESSAGE':
             return {
@@ -478,21 +490,39 @@ function isLatestProgressLog(logs, log) {
 }
 
 // Reducer-only actions that load server data; everything else is a user change that gets persisted
-const SYNC_ACTIONS = new Set(['LOAD_ALL_DATA', 'RESET_DATA'])
+// Actions undone on screen when their save fails, so trying again isn't refused as a clash or "already checked in"
+const UNDO_LISTS = {
+    ADD_SESSION: 'sessions',
+    ADD_CLIENT_ATTENDANCE: 'clientAttendance',
+    ADD_TRAINER_ATTENDANCE: 'trainerAttendance',
+    ADD_MESSAGE: 'messages',
+    ADD_PROGRAM: 'programs',
+    UPDATE_SESSION_ATTENDANCE: 'sessions',
+}
+
+// [list, id] of every record to put back after a failed save
+function unsavedRecords({ type, payload, payment, renewal }) {
+    // Otherwise adding the member again is refused as a duplicate, and renewing again extends the unsaved expiry date
+    if (type === 'ADD_MEMBER' || (type === 'UPDATE_MEMBER' && (payment || renewal))) {
+        return [['members', payload.id], ['payments', payment?.id], ['renewals', renewal?.id]].filter(([, id]) => id)
+    }
+    // Not the automatic closing of past sessions (no checkIn): undoing that would start it again, endlessly
+    if (type === 'UPDATE_SESSION_ATTENDANCE' && !payload.checkIn) return []
+    return UNDO_LISTS[type] ? [[UNDO_LISTS[type], payload.id]] : []
+}
+
+const SYNC_ACTIONS = new Set(['LOAD_ALL_DATA', 'RESET_DATA', 'LOAD_PHOTO_IMAGES'])
 
 function persistActionToDb(action, currentState, currentUser) {
     switch (action.type) {
         case 'ADD_MEMBER':
-            // payment row references the member, so insert it only after the member exists
             return action.payment
-                ? db.addMember(action.payload).then(() => db.addPayment(action.payment, currentUser?.id))
+                ? db.saveMemberWithPayment(action.payload, { payment: action.payment, isNew: true, createdBy: currentUser?.id })
                 : db.addMember(action.payload)
         case 'UPDATE_MEMBER':
-            return Promise.all([
-                db.updateMember(action.payload),
-                action.payment && db.addPayment(action.payment, currentUser?.id),
-                action.renewal && db.addRenewal(action.renewal, currentUser?.id),
-            ])
+            return action.payment || action.renewal
+                ? db.saveMemberWithPayment(action.payload, { payment: action.payment, renewal: action.renewal, createdBy: currentUser?.id })
+                : db.updateMember(action.payload)
         case 'CLAIM_MEMBER':
             return db.claimMember(action.payload.id)
         case 'DELETE_MEMBER': {
@@ -617,6 +647,7 @@ export function AppProvider({ children }) {
     const [isSyncing, setIsSyncing] = useState(false)
     const [saveError, setSaveError] = useState(false)
     const [loadedUserId, setLoadedUserId] = useState(null)
+    const [loadFailed, setLoadFailed] = useState(false)
     const { user } = useAuth()
     // Derived in render so the first paint after sign-in already counts as loading (no empty-state flash).
     const isDataLoading = Boolean(isSupabaseConfigured && user && loadedUserId !== user.id)
@@ -636,14 +667,20 @@ export function AppProvider({ children }) {
             return
         }
         isRefreshingRef.current = true
+        const userId = userRef.current.id
         if (!silent) setIsSyncing(true)
         try {
             const data = await fetchAllData()
-            if (data && pendingWritesRef.current === 0) {
+            // Someone else may have signed in while this was loading
+            if (data && pendingWritesRef.current === 0 && userRef.current?.id === userId) {
                 rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
+                setLoadedUserId(userId)
+                setLoadFailed(false)
             }
         } catch (err) {
+            // Keep the data already on screen; before the first load, the loading screen offers a retry
             console.error('Failed to sync Supabase data:', err)
+            if (userRef.current?.id === userId) setLoadFailed(true)
         } finally {
             isRefreshingRef.current = false
             if (!silent) setIsSyncing(false)
@@ -678,25 +715,14 @@ export function AppProvider({ children }) {
             }
             rawDispatch({ type: 'RESET_DATA' })
             setSaveError(false)
+            setLoadedUserId(null)
+            setLoadFailed(false)
             return
         }
         if (!isSupabaseConfigured || user.role === 'admin') return // the Forge admin belongs to no gym
 
         let mounted = true
-        setIsSyncing(true)
-        fetchAllData()
-            .then(data => {
-                if (mounted && data) {
-                    rawDispatch({ type: 'LOAD_ALL_DATA', payload: data })
-                }
-            })
-            .catch(err => console.error('Failed to load Supabase data:', err))
-            .finally(() => {
-                if (mounted) {
-                    setIsSyncing(false)
-                    setLoadedUserId(user.id)
-                }
-            })
+        refreshData({ silent: false })
 
         const unsubscribeRealtime = subscribeToRealtimeChanges(() => {
             if (mounted) scheduleSync(350)
@@ -711,7 +737,7 @@ export function AppProvider({ children }) {
 
         const pollInterval = setInterval(() => {
             if (document.visibilityState === 'visible') refreshData({ silent: true })
-        }, 30000)
+        }, 5 * 60 * 1000) // only a safety net: live updates bring in changes, and each reload is 27+ requests
 
         return () => {
             mounted = false
@@ -758,6 +784,9 @@ export function AppProvider({ children }) {
             .catch(err => {
                 console.error(`Failed to persist ${action.type}:`, err)
                 setSaveError(true)
+                for (const [list, id] of unsavedRecords(action)) {
+                    rawDispatch({ type: 'UNDO_UNSAVED', payload: { list, id, previous: currentState[list].find(r => r.id === id) } })
+                }
                 return false
             })
             .finally(() => {
@@ -780,7 +809,7 @@ export function AppProvider({ children }) {
     }, [state.sessions, isDataLoading, dispatch])
 
     return (
-        <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, refreshData, saveError, clearSaveError: () => setSaveError(false) }}>
+        <AppContext.Provider value={{ state, dispatch, isSyncing, isDataLoading, loadFailed, refreshData, saveError, showSaveError: () => setSaveError(true), clearSaveError: () => setSaveError(false) }}>
             {children}
         </AppContext.Provider>
     )

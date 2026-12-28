@@ -40,6 +40,8 @@ begin
     r := r || 'PASS same email allowed in two gyms'::text;
     insert into public.payments (member_id, member_name, amount, gym_id) values (mA, 'Member A', 100, gA), (mB, 'Member B', 100, gB);
     insert into public.notifications (title, message, gym_id) values ('A', 'for A', gA), ('B', 'for B', gB);
+    insert into public.notifications (title, message, audience, member_id, gym_id)
+        values ('Private', 'Hi Member A', 'expiring', mA, gA), ('Private', 'Hi Shared A', 'expiring', mShA, gA);
     insert into public.sessions (trainer_id, member_id, client_name, date, time_from, status, gym_id)
         values (tA, mA, 'Member A', (ist + interval '3 days')::date, '10:00', 'Confirmed', gA) returning id into sFar;
     insert into public.sessions (trainer_id, member_id, client_name, date, time_from, status, gym_id)
@@ -73,6 +75,7 @@ begin
                       and (select count(*) from public.members where id = mA) = 1 then 'PASS' else 'FAIL' end) || ' owner A sees own members, none of gym B');
     r := r || ((case when (select count(*) from public.payments where gym_id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' owner A sees no gym B payments');
     r := r || ((case when (select count(*) from public.notifications where gym_id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' owner A sees no gym B notifications');
+    r := r || ((case when (select count(*) from public.notifications where title = 'Private') = 2 then 'PASS' else 'FAIL' end) || ' owner A sees every personal reminder they sent');
     r := r || ((case when (select count(*) from public.profiles where id = uB) = 0 then 'PASS' else 'FAIL' end) || ' owner A cannot read gym B profiles');
     r := r || ((case when (select count(*) from public.gyms where id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' owner A sees only own gym row');
     r := r || ((case when (select count(*) from public.get_leaderboard() where id in (mB, mShB)) = 0 then 'PASS' else 'FAIL' end) || ' leaderboard RPC excludes gym B');
@@ -109,6 +112,8 @@ begin
     r := r || ((case when b then 'PASS' else 'FAIL' end) || ' trainer A can claim own-gym member (control)');
     r := r || ((case when (select count(*) from public.members where gym_id <> gA) = 0 then 'PASS' else 'FAIL' end) || ' trainer A sees no gym B members');
     r := r || ((case when (select count(*) from public.sessions where id = sB) = 0 then 'PASS' else 'FAIL' end) || ' trainer A sees no gym B sessions');
+    r := r || ((case when (select count(*) from public.notifications where title = 'Private') = 0
+                      and exists (select 1 from public.notifications where title = 'A') then 'PASS' else 'FAIL' end) || ' trainer sees broadcasts but no personal reminders');
     update public.sessions set status = 'Cancelled' where id = sB;
     get diagnostics n = row_count;
     r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' trainer A cannot cancel a gym B session');
@@ -118,6 +123,8 @@ begin
     -- ---------------------------------------------------------------- member A
     perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
     perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select array_agg(member_id) from public.notifications where title = 'Private') = array[mA]
+                      and exists (select 1 from public.notifications where title = 'A') then 'PASS' else 'FAIL' end) || ' member sees broadcasts and only their own personal reminder');
     ok := false;
     begin update public.profiles set gym_id = gB where id = uMemA; exception when others then ok := true; end;
     r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot move own profile to gym B');
@@ -276,6 +283,9 @@ begin
         from generate_series(1, 12) i join public.members m on m.email = 'iso-rank-' || i || '@forge.test' cross join lateral generate_series(1, i) k;
     update public.members set hide_from_leaderboard = true where email = 'iso-rank-12@forge.test';
     insert into public.workouts (member_id, name, exercises, gym_id) values (mA, 'W', '[{"id":"e1","name":"Squat","sets":3,"completed":false}]', gA) returning id into wA;
+    insert into public.workouts (member_id, name, exercises, gym_id) values (mShA, 'Other', '[]', gA);
+    insert into public.messages (sender_id, receiver_id, content, gym_id) values (uTA, uMemA, 'Hi', gA), (uA, uTA, 'Not for members', gA);
+    insert into public.diets (member_id, trainer_id, target_calories, gym_id) values (mA, tA, 2000, gA), (mShA, null, 2100, gA);
     insert into public.challenges (title, metric, target, reward_points, target_silver, silver_points, start_date, end_date, gym_id)
         values ('Tiers', 'workouts', 1, 70, 5, 80, ist::date - 3, ist::date + 3, gA) returning id into cA;
     insert into public.challenges (title, metric, target, reward_points, personal_increase, start_date, end_date, gym_id)
@@ -300,6 +310,27 @@ begin
     delete from public.workouts where id = wA;
     get diagnostics n = row_count;
     r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' member cannot delete a workout');
+    update public.diets set target_calories = 9999;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 and (select count(*) from public.diets) = 1 then 'PASS' else 'FAIL' end) || ' member reads only their own diet and cannot change it');
+    delete from public.diets;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' member cannot delete a diet');
+    -- messages: Trainer A wrote to Member A before this
+    ok := false;
+    begin insert into public.messages (sender_id, receiver_id, content) values (uTA, uMemA, 'fake'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot send a message as their trainer');
+    ok := false;
+    begin insert into public.messages (sender_id, receiver_id, content, sent_at) values (uMemA, uTA, 'old', now() - interval '7 days'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot backdate a message');
+    insert into public.messages (sender_id, receiver_id, content) values (uMemA, uTA, 'Hello');
+    r := r || ((case when (select array_agg(content order by content) from public.messages) = array['Hello', 'Hi'] then 'PASS' else 'FAIL' end) || ' member can send, and reads only their own messages (control)');
+    update public.messages set content = 'edited';
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' nobody can edit a message, sent or received');
+    delete from public.messages;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' nobody can delete a message');
     select month_points into n from public.get_my_points();
     ok := false;
     begin insert into public.workout_logs (member_id, workout_id, log_date) values (mA, wA, ist::date - 5); exception when others then ok := true; end;
@@ -316,6 +347,9 @@ begin
     r := r || ((case when (select count(*) from public.client_attendance) = 10 then 'PASS' else 'FAIL' end) || ' member still sees own check-ins (control)');
     update public.members set points = 99999, streak = 99, goal = 'Strength' where id = mA;
     r := r || ((case when (select points = 0 and streak = 0 and goal = 'Strength' from public.members where id = mA) then 'PASS' else 'FAIL' end) || ' member cannot set own points; the rest of the edit is saved');
+    ok := false;
+    begin update public.members set plan_price = 1 where id = mA; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' member cannot change their agreed plan price');
     insert into public.challenge_participants (challenge_id, member_id) values (cA, mA);
     ok := false;
     begin update public.challenge_participants set completed_at = now() where challenge_id = cA; exception when others then ok := true; end;
@@ -389,6 +423,50 @@ begin
     update public.workouts set name = 'T2' where member_id = mA and name = 'T';
     get diagnostics n = row_count;
     r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can create and change a workout (control)');
+    -- one check-in per member per day (Member A has one the day before this week, at 07:00)
+    insert into public.client_attendance (member_id, member_name, date, time) values (mA, 'Member A', ist::date, '08:00');
+    delete from public.client_attendance where member_id = mA and date = ist::date and time = '08:00';
+    get diagnostics n = row_count;
+    r := r || ((case when n = 1 then 'PASS' else 'FAIL' end) || ' trainer can check a member in (control)');
+    ok := false;
+    begin insert into public.client_attendance (member_id, member_name, date, time) values (mA, 'Member A', wk - 1, '09:00'); exception when unique_violation then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' a second check-in on the same day is refused');
+    insert into public.client_attendance (member_id, member_name, date, time) values (mA, 'Member A', wk - 1, '09:00') on conflict (member_id, date) do nothing;
+    r := r || ((case when (select array_agg(time) from public.client_attendance where member_id = mA and date = wk - 1) = array['07:00'] then 'PASS' else 'FAIL' end) || ' checking in twice from the app keeps the first time');
+    ok := false;
+    begin insert into public.client_attendance (member_id, member_name, date, time) values (mB, 'Member B', ist::date, '09:00'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer A cannot check in a gym B member');
+    ok := false;
+    begin update public.client_attendance set member_id = mB where member_id = mA and date = wk - 1; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer A cannot move a check-in to a gym B member');
+    -- Member A is trainer A's client, Shared A is not
+    ok := false;
+    begin insert into public.workouts (member_id, name, exercises) values (mShA, 'T', '[]'); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot give a workout to someone else''s client');
+    update public.workouts set archived_at = now() where member_id = mShA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 and (select count(*) from public.workouts where member_id = mShA) = 1 then 'PASS' else 'FAIL' end) || ' trainer can read but not change another member''s workout');
+    delete from public.workouts where member_id = mShA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' trainer cannot delete another member''s workout');
+    ok := false;
+    begin update public.workouts set member_id = mShA where member_id = mA and name = 'T2'; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot move a workout to another member');
+    ok := false;
+    begin perform public.save_member_with_payment(jsonb_build_object('id', mA, 'expiry_date', '2030-01-31'), jsonb_build_object('member_id', mA, 'amount', 500)); exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot renew a member or record a payment');
+    -- saved the way the app does it
+    insert into public.diets (member_id, trainer_id, target_calories) values (mA, tA, 2200) on conflict (member_id) do update set target_calories = excluded.target_calories;
+    r := r || ((case when (select target_calories from public.diets where member_id = mA) = 2200 then 'PASS' else 'FAIL' end) || ' trainer can save their own client''s diet (control)');
+    ok := false;
+    begin insert into public.diets (member_id, trainer_id, target_calories) values (mShA, tA, 2200) on conflict (member_id) do update set target_calories = excluded.target_calories; exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot save a diet for someone else''s client');
+    update public.diets set target_calories = 9999 where member_id = mShA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 and (select target_calories from public.diets where member_id = mShA) = 2100 then 'PASS' else 'FAIL' end) || ' trainer can read but not change another member''s diet');
+    ok := false;
+    begin update public.diets set member_id = mShB where member_id = mA; exception when others then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' trainer cannot move a diet to another member');
     insert into public.weekly_goals (member_id, week_start, goal) values (mA, wk + 7, 4) on conflict (member_id, week_start) do update set goal = 4;
     r := r || ((case when (select goal from public.weekly_goals where member_id = mA) = 4 then 'PASS' else 'FAIL' end) || ' trainer can adjust a client''s weekly goal');
     ok := false;
@@ -409,6 +487,24 @@ begin
     r := r || ((case when not exists (select 1 from public.members where email = 'iso-rank-3@forge.test') then 'PASS' else 'FAIL' end) || ' owner can delete a member who referred converted leads (control)');
     update public.leads set status = 'contacted' where id = lA;
     r := r || ((case when (select converted_at is null from public.leads where id = lA) then 'PASS' else 'FAIL' end) || ' undoing a conversion clears its time');
+    -- renewal, payment and renewal record: all or nothing
+    perform public.save_member_with_payment(jsonb_build_object('id', mShA, 'expiry_date', '2030-01-31', 'amount_paid', 500, 'badges', jsonb_build_array('champion')),
+        jsonb_build_object('member_id', mShA, 'member_name', 'Shared A', 'amount', 500, 'method', 'UPI', 'discount', 0, 'paid_at', now(), 'created_by', uA),
+        jsonb_build_object('member_id', mShA, 'previous_expiry', '2029-12-31', 'new_expiry', '2030-01-31', 'kind', 'renewal', 'plan_change', 'none', 'renewed_at', now()));
+    r := r || ((case when (select expiry_date = '2030-01-31' and amount_paid = 500 and badges = array['champion'] and name = 'Shared A' and gym_id = gA from public.members where id = mShA)
+                      and (select count(*) from public.payments where member_id = mShA and amount = 500 and method = 'UPI' and gym_id = gA) = 1
+                      and (select count(*) from public.membership_renewals where member_id = mShA and gym_id = gA) = 1 then 'PASS' else 'FAIL' end) || ' owner saves a renewal, its payment and its record together (control)');
+    ok := false;
+    begin perform public.save_member_with_payment(jsonb_build_object('id', mShA, 'expiry_date', '2031-01-31'), jsonb_build_object('member_id', mShA, 'amount', -1),
+        jsonb_build_object('member_id', mShA, 'previous_expiry', '2030-01-31', 'kind', 'renewal')); exception when check_violation then ok := true; end;
+    r := r || ((case when ok and (select expiry_date from public.members where id = mShA) = '2030-01-31' and (select count(*) from public.membership_renewals where member_id = mShA) = 1 then 'PASS' else 'FAIL' end) || ' payment refused: the member is not renewed either');
+    v := gen_random_uuid();
+    perform public.save_member_with_payment(jsonb_build_object('id', v, 'name', 'New', 'email', 'iso-new@forge.test', 'amount_paid', 700), jsonb_build_object('member_id', v, 'amount', 700), null, true);
+    r := r || ((case when (select gym_id = gA and amount_paid = 700 and goal is not null from public.members where id = v) and (select count(*) from public.payments where member_id = v) = 1 then 'PASS' else 'FAIL' end) || ' owner adds a member with a first payment together');
+    delete from public.members where id = v;
+    ok := false;
+    begin perform public.save_member_with_payment(jsonb_build_object('id', mB, 'expiry_date', '2030-01-31'), jsonb_build_object('member_id', mB, 'amount', 500)); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' owner A cannot renew a gym B member');
     insert into public.renewal_reminders (member_id) values (mA);
     ok := false;
     begin update public.gyms set member_limit = 9999; if not found then raise exception 'x'; end if; exception when others then ok := true; end;
@@ -424,6 +520,80 @@ begin
 
     update public.gyms set founding = true where id = gB;
     r := r || ((case when (select trial_ends_at = created_at + interval '30 days' from public.gyms where id = gB) then 'PASS' else 'FAIL' end) || ' founding gym gets a 30-day trial');
+
+    -- ---------------------------------------------------------------- removed accounts (their login still works)
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    perform public.revoke_deleted_user(uTA, null);
+    perform public.revoke_deleted_user(uMemA, null);
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uTA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.members) = 0 and (select count(*) from public.sessions) = 0
+                      and (select count(*) from public.leads) = 0 and (select count(*) from public.notifications) = 0
+                      and (select count(*) from public.progress_logs) = 0 and (select count(*) from public.messages) = 0
+                      and (select count(*) from public.gyms) = 0 and (select count(*) from public.get_leaderboards()) = 0 then 'PASS' else 'FAIL' end) || ' removed trainer sees no gym data');
+    r := r || ((case when (select count(*) from public.profiles) = 1 and (select deleted_at from public.profiles where id = uTA) is not null then 'PASS' else 'FAIL' end) || ' removed trainer can read only their own profile (the app needs it to say the account was removed)');
+    update public.profiles set deleted_at = null where id = uTA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' removed trainer cannot restore themselves');
+    ok := false;
+    begin insert into public.leads (name, phone, gym_id) values ('Removed', '9000000005', gA); exception when insufficient_privilege then ok := true; end;
+    r := r || ((case when ok then 'PASS' else 'FAIL' end) || ' removed trainer cannot add a lead');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.members) = 0 and (select count(*) from public.sessions) = 0
+                      and (select count(*) from public.leads) = 0 and (select count(*) from public.notifications) = 0
+                      and (select count(*) from public.progress_logs) = 0 and (select count(*) from public.messages) = 0
+                      and (select count(*) from public.gyms) = 0 and (select count(*) from public.get_leaderboards()) = 0 then 'PASS' else 'FAIL' end) || ' removed member sees no gym data');
+    r := r || ((case when (select count(*) from public.profiles) = 1 and (select deleted_at from public.profiles where id = uMemA) is not null then 'PASS' else 'FAIL' end) || ' removed member can read only their own profile (the app needs it to say the account was removed)');
+    update public.profiles set deleted_at = null where id = uMemA;
+    get diagnostics n = row_count;
+    r := r || ((case when n = 0 then 'PASS' else 'FAIL' end) || ' removed member cannot restore themselves');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    perform public.restore_user_access('iso-trainer-a@forge.test');
+    perform public.restore_user_access('iso-member-a@forge.test');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uTA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.members where gym_id = gA) > 0 then 'PASS' else 'FAIL' end) || ' restored trainer sees the gym again (control)');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    perform set_config('request.jwt.claims', json_build_object('sub', uMemA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    r := r || ((case when (select count(*) from public.members where id = mA) = 1 then 'PASS' else 'FAIL' end) || ' restored member sees their own record again (control)');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+
+    -- a removed person added again starts fresh: Shared A (a member of gym A) becomes a trainer at gym B
+    insert into auth.identities (provider_id, user_id, identity_data, provider) values (uProv::text, uProv, jsonb_build_object('sub', uProv, 'email', 'iso-shared@forge.test'), 'email');
+    perform set_config('request.jwt.claims', json_build_object('sub', uA, 'role', 'authenticated')::text, true);
+    perform set_config('role', 'authenticated', true);
+    perform public.revoke_deleted_user(uProv, null);
+    perform set_config('request.jwt.claims', json_build_object('sub', uB, 'role', 'authenticated')::text, true);
+    insert into public.trainers (name, email) values ('Back again', 'ISO-shared@forge.test'), ('In use', 'iso-member-a@forge.test');
+    reset role;
+    perform set_config('request.jwt.claims', '', true);
+    r := r || ((case when (select count(*) from auth.users where email = 'iso-shared@forge.test') = 0
+                      and (select email from auth.identities where user_id = uProv) like 'forgefitnessapp.team+retired-%'
+                      and (select email like 'forgefitnessapp.team+retired-%' and deleted_at is not null from public.profiles where id = uProv) then 'PASS' else 'FAIL' end) || ' adding a removed person again frees their email; the old account stays removed');
+    v := gen_random_uuid();
+    insert into auth.users (id, email, raw_user_meta_data, raw_app_meta_data) values (v, 'iso-shared@forge.test', '{"role":"trainer"}', '{}');
+    r := r || ((case when (select profile_id from public.trainers where name = 'Back again' and gym_id = gB) = v
+                      and (select gym_id = gB and role = 'trainer' and deleted_at is null from public.profiles where id = v) then 'PASS' else 'FAIL' end) || ' they can sign up again and join the gym that added them');
+    r := r || ((case when (select email from auth.users where id = uMemA) = 'iso-member-a@forge.test' then 'PASS' else 'FAIL' end) || ' an active person''s login is never touched');
 
     -- ---------------------------------------------------------------- read-only (inactive) gym A
     update public.gyms set subscription_status = 'inactive' where id = gA;

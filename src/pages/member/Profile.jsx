@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
-import { formatDate, daysUntil, findCurrentMember, isMinor, resolveMemberPlan, formatCurrency, getMemberPendingAmount } from '../../utils/helpers'
+import { formatDate, daysUntil, findCurrentMember, isMinor, resolveMemberPlan, getAgreedPrice, formatCurrency, getMemberPendingAmount } from '../../utils/helpers'
+import { useSaveStatus } from '../../hooks/useSaveStatus'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, ProfileBanner, FormField, FormGrid, FormActions, Select } from '../../components/ui'
 import { Save, Award, ShieldCheck, CheckCircle2 } from 'lucide-react'
@@ -15,7 +16,7 @@ const BADGE_INFO = {
 }
 
 export default function Profile() {
-    const { state, dispatch } = useApp()
+    const { state, dispatch, showSaveError } = useApp()
     const { user, updateUserProfile } = useAuth()
     const memberData = findCurrentMember(state.members, user)
     const myTrainer = memberData?.trainerId ? state.trainers.find(t => t.id === memberData.trainerId) : null
@@ -23,7 +24,7 @@ export default function Profile() {
     const photosNeedParent = isMinor(memberData?.dob) && !state.parentalConsents.find(c => c.memberId === memberData.id)?.photosAllowed
 
     const [draft, setDraft] = useState(null)
-    const [saved, setSaved] = useState(false)
+    const { saving, saved, track } = useSaveStatus()
 
     const form = draft ?? {
         name: memberData?.name || '',
@@ -36,9 +37,9 @@ export default function Profile() {
 
     const handleSave = (e) => {
         e.preventDefault()
-        if (!memberData) return
+        if (!memberData || saving) return
         const nextName = form.name.trim() || memberData.name
-        dispatch({
+        const savingMember = dispatch({
             type: 'UPDATE_MEMBER',
             payload: {
                 id: memberData.id,
@@ -49,18 +50,22 @@ export default function Profile() {
                 height: Number(form.height) || memberData.height,
             }
         })
-        updateUserProfile({ name: nextName })
-        setDraft(null)
-        setSaved(true)
-        setTimeout(() => setSaved(false), 2500)
+        const savingName = updateUserProfile({ name: nextName }).then(ok => {
+            if (!ok) showSaveError()
+            return ok
+        })
+        // edits made while it was saving stay
+        track(Promise.all([savingMember, savingName]).then(done => done.every(Boolean)),
+            () => setDraft(current => (current === draft ? null : current)))
     }
 
     const daysLeft = memberData?.expiryDate ? daysUntil(memberData.expiryDate) : 0
     const myPlan = resolveMemberPlan(memberData, state.settings)
+    const planPrice = getAgreedPrice(memberData, state.settings)
     const currency = state.settings?.currency
     const membershipRows = memberData ? [
         { label: 'Plan', value: myPlan?.name || memberData.plan || '—' },
-        { label: 'Plan Price', value: myPlan ? formatCurrency(myPlan.price, currency) : '—' },
+        { label: 'Plan Price', value: planPrice != null ? formatCurrency(planPrice, currency) : '—' },
         ...(Number(memberData.discount) > 0 ? [{ label: 'Discount', value: formatCurrency(Number(memberData.discount), currency) }] : []),
         { label: 'Joined', value: memberData.joinDate ? formatDate(memberData.joinDate) : '—' },
         { label: 'Expires', value: memberData.expiryDate ? formatDate(memberData.expiryDate) : '—' },
@@ -158,8 +163,8 @@ export default function Profile() {
                     </FormGrid>
 
                     <FormActions>
-                        <button type="submit" className="btn btn-primary btn-sm">
-                            <Save size={15} /> Update Profile
+                        <button type="submit" className="btn btn-primary btn-sm" disabled={saving}>
+                            <Save size={15} /> {saving ? 'Saving…' : 'Update Profile'}
                         </button>
                     </FormActions>
                 </div>

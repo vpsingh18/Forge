@@ -65,12 +65,14 @@ export default function Revenue() {
     }
 
     const handleDownloadInvoice = (payment) => {
+        // Typed text must stay text: a name containing HTML would otherwise run when the invoice is opened
+        const esc = text => String(text ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
         const gymName = state.settings?.gymName || 'Forge Fitness Hub'
         const html = `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
-<title>Invoice ${payment.receipt}</title>
+<title>Invoice ${esc(payment.receipt)}</title>
 <style>
   body { font-family: system-ui, -apple-system, sans-serif; max-width: 640px; margin: 40px auto; padding: 32px; color: #111827; border: 1px solid #e5e7eb; border-radius: 12px; }
   .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #f59e0b; padding-bottom: 16px; margin-bottom: 24px; }
@@ -85,21 +87,21 @@ export default function Revenue() {
 <body>
   <div class="header">
     <div>
-      <div class="brand">${gymName}</div>
+      <div class="brand">${esc(gymName)}</div>
       <div style="font-size:12px;color:#6b7280;margin-top:4px;">Membership Payment Receipt</div>
     </div>
     <div class="meta">
-      <div><strong>Receipt:</strong> ${payment.receipt}</div>
-      <div><strong>Date:</strong> ${formatDate(payment.date)}</div>
+      <div><strong>Receipt:</strong> ${esc(payment.receipt)}</div>
+      <div><strong>Date:</strong> ${esc(formatDate(payment.date))}</div>
     </div>
   </div>
-  <div><strong>Billed To:</strong> ${payment.member}</div>
+  <div><strong>Billed To:</strong> ${esc(payment.member)}</div>
   <table>
     <thead><tr><th>Description</th><th>Payment Method</th><th>Amount</th></tr></thead>
     <tbody>
       <tr>
-        <td>${payment.plan || (payment.type === 'pt' ? 'Premium (PT)' : 'Standard Membership')}</td>
-        <td>${payment.method}</td>
+        <td>${esc(payment.plan || (payment.type === 'pt' ? 'Premium (PT)' : 'Standard Membership'))}</td>
+        <td>${esc(payment.method)}</td>
         <td>${formatCurrency(payment.amount)}</td>
       </tr>
     </tbody>

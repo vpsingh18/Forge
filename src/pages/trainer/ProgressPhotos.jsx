@@ -7,8 +7,28 @@ import { isSupabaseConfigured } from '../../lib/supabase'
 import PageContainer from '../../layouts/PageContainer'
 import Modal from '../../components/Modal'
 import { useUndoableDelete } from '../../hooks/useUndoableDelete'
+import { usePhotoImages } from '../../hooks/usePhotoImages'
 import { PageHeader, Card, Avatar, EmptyState } from '../../components/ui'
 import './ProgressPhotos.css'
+
+// Redraws a photo at most 1,280 px on its longer side as a JPEG (a few hundred KB instead of several MB).
+// This also drops the hidden details phones add, such as where it was taken. Rejects if the browser can't read the file.
+async function shrinkPhoto(file) {
+    const src = URL.createObjectURL(file)
+    try {
+        const img = new Image()
+        img.src = src
+        await img.decode()
+        const scale = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight))
+        const canvas = document.createElement('canvas')
+        canvas.width = Math.round(img.naturalWidth * scale)
+        canvas.height = Math.round(img.naturalHeight * scale)
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+        return canvas.toDataURL('image/jpeg', 0.8)
+    } finally {
+        URL.revokeObjectURL(src)
+    }
+}
 
 export default function ProgressPhotos() {
     const { state, dispatch } = useApp()
@@ -39,30 +59,34 @@ export default function ProgressPhotos() {
     }, [lightbox])
     const fileRef = useRef(null)
 
-    function handleUpload(e) {
+    const [uploading, setUploading] = useState(false)
+    const [unreadable, setUnreadable] = useState([])
+
+    async function handleUpload(e) {
         const files = Array.from(e.target.files)
+        e.target.value = ''
         if (!files.length || !selectedClientId) return
-        files.forEach(file => {
-            const reader = new FileReader()
-            reader.onload = ev => {
-                const newPhoto = {
-                    id: generateUuid(),
-                    memberId: selectedClientId,
-                    url: ev.target.result,
-                    caption: '',
-                    date: todayISO(),
-                }
+        setUploading(true)
+        setUnreadable([])
+        const failed = []
+        // One at a time, so several large photos don't fill a phone's memory
+        for (const file of files) {
+            try {
+                const url = await shrinkPhoto(file)
                 dispatch({
                     type: 'ADD_PROGRESS_PHOTO',
-                    payload: { memberId: selectedClientId, photo: newPhoto },
+                    payload: { memberId: selectedClientId, photo: { id: generateUuid(), memberId: selectedClientId, url, caption: '', date: todayISO() } },
                 })
+            } catch {
+                failed.push(file.name)
             }
-            reader.readAsDataURL(file)
-        })
-        e.target.value = ''
+        }
+        setUnreadable(failed)
+        setUploading(false)
     }
 
     const clientPhotos = photos[selectedClientId] ?? []
+    const { images, failed: photosFailed, retry: retryPhotos } = usePhotoImages(clientPhotos)
     const selectedClient = ptClients.find(c => c.id === selectedClientId)
 
     // Demo mode keeps nothing between logins, so a member could never have allowed photos there
@@ -135,8 +159,8 @@ export default function ProgressPhotos() {
                             </div>
                             <>
                                 <input type="file" accept="image/*" multiple ref={fileRef} style={{ display: 'none' }} onChange={handleUpload} />
-                                <button className="btn btn-primary btn-sm" onClick={() => fileRef.current?.click()} disabled={!canUpload}>
-                                    <Upload size={15} /> Upload Photos
+                                <button className="btn btn-primary btn-sm" onClick={() => fileRef.current?.click()} disabled={!canUpload || uploading}>
+                                    <Upload size={15} /> {uploading ? 'Adding...' : 'Upload Photos'}
                                 </button>
                             </>
                         </div>
@@ -144,6 +168,18 @@ export default function ProgressPhotos() {
                         {!canUpload && (
                             <p role="status" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
                                 {selectedClient?.name} {selectedClient?.photosAllowed === false ? 'doesn’t allow' : 'hasn’t allowed'} new progress photos. They can turn them on in their Forge profile.
+                            </p>
+                        )}
+
+                        {unreadable.length > 0 && (
+                            <p role="alert" style={{ fontSize: 'var(--text-sm)', color: 'var(--danger)' }}>
+                                Couldn’t open {unreadable.join(', ')}. Use a JPG or PNG photo.
+                            </p>
+                        )}
+
+                        {photosFailed && (
+                            <p role="alert" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
+                                Some photos couldn’t be loaded. <button className="btn btn-secondary btn-sm" onClick={retryPhotos}>Try again</button>
                             </p>
                         )}
 
@@ -172,7 +208,7 @@ export default function ProgressPhotos() {
                                             e.currentTarget.querySelector('.del-btn').style.opacity = '0'
                                         }}
                                     >
-                                        <img src={photo.url} alt={`Progress ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                                        <img src={images[photo.id]} alt={`Progress ${idx + 1}`} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
                                         <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, padding: 'var(--space-2) var(--space-3)', background: 'linear-gradient(to top, rgba(0,0,0,0.75), transparent)', fontSize: 10, color: '#fff', fontWeight: 600 }}>
                                             {new Date(photo.date + 'T00:00:00').toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                                         </div>
@@ -187,7 +223,7 @@ export default function ProgressPhotos() {
                                     </div>
                                 ))}
 
-                                {canUpload && <div
+                                {canUpload && !uploading && <div
                                     onClick={() => fileRef.current?.click()}
                                     style={{ aspectRatio: '3/4', borderRadius: 'var(--radius-lg)', border: '2px dashed var(--border)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer', color: 'var(--text-muted)', transition: 'all 0.15s' }}
                                     onMouseEnter={e => { e.currentTarget.style.borderColor = 'var(--accent)'; e.currentTarget.style.color = 'var(--accent)' }}
@@ -222,7 +258,7 @@ export default function ProgressPhotos() {
                         )}
 
                         <div onClick={e => e.stopPropagation()} style={{ maxWidth: 480, width: '100%', borderRadius: 'var(--radius-xl)', overflow: 'hidden', boxShadow: 'var(--shadow-lg)' }}>
-                            <img src={photo.url} alt="Progress" style={{ width: '100%', display: 'block', maxHeight: '80vh', objectFit: 'contain', background: '#000' }} />
+                            <img src={images[photo.id]} alt="Progress" style={{ width: '100%', display: 'block', maxHeight: '80vh', objectFit: 'contain', background: '#000' }} />
                             <div style={{ background: 'var(--bg-card)', padding: 'var(--space-4) var(--space-5)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                                 <div>
                                     <p style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>{client?.name}</p>

@@ -15,6 +15,8 @@ export default function TrainerMessages() {
     const { state: navState } = useLocation()
     const [text, setText] = useState(navState?.draft || '') // text prepared by the page that opened the chat
     const messagesEndRef = useRef(null)
+    const [unsent, setUnsent] = useState({}) // client id -> a message that failed to send while another chat was open
+    const openClient = useRef('')
 
     const trainerData = findCurrentTrainer(state.trainers, user)
     // Most recent chat first (state.messages is oldest→newest); clients with no chat follow, PT first
@@ -88,9 +90,15 @@ export default function TrainerMessages() {
     }, [openChatId, incomingByClient, seenKey])
     const hasUnread = c => c.id !== openChatId && (incomingByClient.get(c.id) || []).some(id => !seenIds.has(id))
 
+    useEffect(() => { openClient.current = selectedMemberId }, [selectedMemberId])
+    const putBack = content => setText(current => (current ? `${content}\n${current}` : content))
     const setSelectedMemberId = id => {
         markSeen(openChatId, id)
         if (text === navState?.draft) setText('') // the draft greets one client by name
+        if (unsent[id]) {
+            putBack(unsent[id])
+            setUnsent(current => ({ ...current, [id]: '' }))
+        }
         setSelectedId(id)
         setMobileChatOpen(true)
     }
@@ -130,15 +138,22 @@ export default function TrainerMessages() {
 
     const handleSend = () => {
         if (!canSend) return
+        const content = text.trim()
+        const clientId = selectedMemberId
         dispatch({
             type: 'ADD_MESSAGE',
             payload: {
                 id: generateUuid(),
                 senderId: trainerChatId,
                 receiverId: clientChatId,
-                content: text.trim(),
+                content,
                 sentAt: todayISO(),
             },
+        }).then(ok => {
+            if (ok) return
+            // not sent: put it back in the box, but never into another client's chat
+            if (openClient.current === clientId) putBack(content)
+            else setUnsent(current => ({ ...current, [clientId]: content }))
         })
         setText('')
     }

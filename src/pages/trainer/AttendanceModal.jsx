@@ -17,10 +17,12 @@ export default function AttendanceModal({
     const [mode,            setMode]            = useState(autoScan ? 'client' : 'self')
     const [scanning,        setScanning]        = useState(false)
     const [cameraError,     setCameraError]     = useState(null)
-    const [scanResult,      setScanResult]      = useState(null)   // { success, name }
+    const [scanResult,      setScanResult]      = useState(null)   // { success, name }, or { waiting, name } while it saves
     const [sessionComplete, setSessionComplete] = useState(false)  // after clock-out
     const [manualOpen,      setManualOpen]      = useState(false)  // manual check-in search, for when the camera can't be used
     const [query,           setQuery]           = useState('')
+    const [clocking,        setClocking]        = useState('')     // 'in' or 'out' while that saves
+    const closes = useRef(0) // goes up on every close, so a late answer isn't shown the next time it opens
 
     const videoRef  = useRef(null)
     const canvasRef = useRef(null)
@@ -51,6 +53,7 @@ export default function AttendanceModal({
     }
 
     function handleClose() {
+        closes.current++
         stopCamera()
         setScanResult(null)
         setSessionComplete(false)
@@ -60,9 +63,12 @@ export default function AttendanceModal({
     }
 
     // ── Clock-Out: save record then show completion screen ────────────────────
-    function handleClockOut() {
-        onClockOut()            // dispatches ADD_TRAINER_ATTENDANCE with clockOut time
-        setSessionComplete(true) // show "Session Complete" UI
+    async function handleClock(way) {
+        const opened = closes.current
+        setClocking(way)
+        const ok = await (way === 'in' ? onClockIn() : onClockOut())
+        setClocking('')
+        if (ok && way === 'out' && opened === closes.current) setSessionComplete(true) // show "Session Complete" UI
     }
 
     // ── Reset after "Session Complete" screen is dismissed ────────────────────
@@ -119,9 +125,12 @@ export default function AttendanceModal({
 
     async function handleQRDecode(data) {
         stopCamera()
+        const opened = closes.current
         // PT session pass from the member's PT Sessions page: "session:<id>"
         if (data.startsWith('session:')) {
-            const r = onSessionCheckIn(data.slice(8))
+            setScanResult({ waiting: true, name: 'PT session' })
+            const r = await onSessionCheckIn(data.slice(8))
+            if (opened !== closes.current) return
             const msg = {
                 notMine: 'Not one of your sessions',
                 notToday: `This session is on ${formatDate(r.date)}, not today`,
@@ -150,8 +159,11 @@ export default function AttendanceModal({
     }
 
     // Shared by QR scan and manual check-in, so both follow the same expired / already-in rules
-    function checkInMember(member, manual = false) {
-        const outcome = onMarkClientAttendance(member)
+    async function checkInMember(member, manual = false) {
+        const opened = closes.current
+        setScanResult({ waiting: true, name: member.name })
+        const outcome = await onMarkClientAttendance(member)
+        if (opened !== closes.current) return
         setScanResult({
             manual,
             ...(outcome?.blocked === 'expired'
@@ -250,15 +262,15 @@ export default function AttendanceModal({
                             </div>
 
                             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-3)' }}>
-                                <button className="btn btn-primary" disabled={alreadyIn} onClick={onClockIn}
+                                <button className="btn btn-primary" disabled={alreadyIn} onClick={() => handleClock('in')}
                                     style={{ opacity: alreadyIn ? 0.4 : 1, gap: 8 }}>
                                     <Clock size={15} />
-                                    {alreadyIn ? '✓ Clocked In' : 'Clock In'}
+                                    {clocking === 'in' ? 'Saving…' : alreadyIn ? '✓ Clocked In' : 'Clock In'}
                                 </button>
-                                <button className="btn btn-secondary" disabled={!alreadyIn || alreadyOut} onClick={handleClockOut}
+                                <button className="btn btn-secondary" disabled={!alreadyIn || alreadyOut || !!clocking} onClick={() => handleClock('out')}
                                     style={{ opacity: (!alreadyIn || alreadyOut) ? 0.4 : 1, gap: 8 }}>
                                     <Clock size={15} />
-                                    Clock Out
+                                    {clocking === 'out' ? 'Saving…' : 'Clock Out'}
                                 </button>
                             </div>
 
@@ -300,8 +312,10 @@ export default function AttendanceModal({
 
                             {/* Scan result overlay */}
                             {scanResult && (
-                                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, background: scanResult.success ? 'rgba(34,197,94,0.15)' : scanResult.already ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)' }}>
-                                    {scanResult.success ? (
+                                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, background: scanResult.waiting ? 'var(--bg-input)' : scanResult.success ? 'rgba(34,197,94,0.15)' : scanResult.already ? 'rgba(245,158,11,0.15)' : 'rgba(239,68,68,0.15)' }}>
+                                    {scanResult.waiting ? (
+                                        <p role="status" style={{ fontWeight: 700 }}>Checking in {scanResult.name}…</p>
+                                    ) : scanResult.success ? (
                                         <>
                                             <CheckCircle2 size={44} color="#22c55e" />
                                             <p style={{ fontWeight: 800, color: '#22c55e', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
@@ -317,7 +331,7 @@ export default function AttendanceModal({
                                         <>
                                             <CameraOff size={44} color="#ef4444" />
                                             <p style={{ fontWeight: 800, color: '#ef4444', fontSize: 'var(--text-base)' }}>{scanResult.name}</p>
-                                            <p style={{ fontSize: 11, color: '#ef4444', textAlign: 'center', padding: '0 var(--space-4)' }}>{scanResult.message || "Couldn't record attendance. Reload the page and try again."}</p>
+                                            <p style={{ fontSize: 11, color: '#ef4444', textAlign: 'center', padding: '0 var(--space-4)' }}>{scanResult.message || "Couldn't record attendance. Check your connection and try again."}</p>
                                         </>
                                     ) : scanResult.expired ? (
                                         <>
@@ -334,7 +348,7 @@ export default function AttendanceModal({
                                             <p style={{ fontSize: 11, color: 'var(--text-muted)' }}>Not a registered member</p>
                                         </>
                                     )}
-                                    {scanResult.manual ? (
+                                    {scanResult.waiting ? null : scanResult.manual ? (
                                         <button className="btn btn-primary btn-sm" style={{ marginTop: 4, minWidth: 120 }} onClick={() => setScanResult(null)}>
                                             OK
                                         </button>
@@ -407,7 +421,7 @@ export default function AttendanceModal({
                                             <div style={{ fontSize: 'var(--text-sm)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.name}</div>
                                             {m.phone && <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{m.phone}</div>}
                                         </div>
-                                        <button type="button" className="btn btn-primary btn-sm" onClick={() => handleManualCheckIn(m)}>
+                                        <button type="button" className="btn btn-primary btn-sm" disabled={scanResult?.waiting} onClick={() => handleManualCheckIn(m)}>
                                             Check in
                                         </button>
                                     </div>

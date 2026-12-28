@@ -1,14 +1,8 @@
-import { computeMemberStatus, computeRenewalStats, daysUntil, getMemberPendingAmount, lastCompletedRenewalMonth, parseLocalDate, RENEWAL_GRACE_DAYS, resolveMemberPlan, todayISO, toISODate } from './helpers'
-import { analyzeTrends, mapGoalToEnum } from './trendEngine'
+import { addDaysISO, computeMemberStatus, computeRenewalStats, daysUntil, getMemberPendingAmount, lastCompletedRenewalMonth, parseLocalDate, RENEWAL_GRACE_DAYS, resolveMemberPlan, todayISO, toISODate } from './helpers'
+import { goalTrend } from './trendEngine'
 
 // Definitions shared by every report: an active member has an unexpired membership; churn is not renewing
 // within the 15-day grace period, counted in the month the renewal was due (computeRenewalStats).
-
-export function addDaysISO(iso, days) {
-    const d = parseLocalDate(iso)
-    d.setDate(d.getDate() + days)
-    return toISODate(d)
-}
 
 const isActive = m => computeMemberStatus(m.expiryDate, m.status) !== 'expired'
 const localDay = iso => (iso ? toISODate(new Date(iso)) : '')
@@ -255,11 +249,11 @@ export function renewalsSaved(renewals, reminders, members, settings, today = to
     })
 }
 
-// Clients whose weight moved the way their goal needs, first progress log against the latest
+// Clients whose measurement moved the way their goal needs, first progress log that has it against the latest
 export function trainerOutcomes(trainer, members, progressLogs) {
     const results = members.filter(m => m.trainerId === trainer.id).flatMap(m => {
-        const logs = (progressLogs.find(p => p.memberId === m.id)?.logs || []).filter(l => l.weight != null)
-        return logs.length < 2 ? [] : [analyzeTrends(logs[logs.length - 1], logs[0], mapGoalToEnum(m.goal)).metrics?.weight?.sentiment === 'POSITIVE']
+        const { sentiment } = goalTrend(progressLogs.find(p => p.memberId === m.id)?.logs || [], m.goal)
+        return sentiment ? [sentiment === 'POSITIVE'] : []
     })
     const improved = results.filter(Boolean).length
     return { id: trainer.id, name: trainer.name, measured: results.length, improved, share: pct(improved, results.length) }
@@ -316,5 +310,12 @@ if (import.meta.env?.DEV) {
     const saved = renewalsSaved([{ id: 'r', memberId: 'a', renewedAt: '2026-06-20T10:00:00Z', newPlanId: '' }, { id: 's', memberId: 'b', renewedAt: '2026-06-20T10:00:00Z', newPlanId: '' }],
         [{ memberId: 'a', sentAt: '2026-06-10T10:00:00Z' }, { memberId: 'b', sentAt: '2026-06-25T10:00:00Z' }], [], {}, T)
     console.assert(saved.map(r => r.id).join() === 'r', 'renewalsSaved', saved)
+    const outcome = (goal, ...logs) => { const o = trainerOutcomes({ id: 't' }, [{ id: 'm', trainerId: 't', goal }], [{ memberId: 'm', logs }]); return `${o.improved}/${o.measured}` }
+    const before = { weight: 80, muscleMass: 35, bodyFat: 25 }
+    console.assert([
+        outcome('Strength', before, { ...before, muscleMass: 37 }), outcome('Strength', before, { ...before, weight: 85 }),
+        outcome('General Fitness', before, { ...before, bodyFat: 22 }), outcome('General Fitness', before, { ...before, weight: 75, bodyFat: 27 }),
+        outcome('General Fitness', { weight: 80 }, before), outcome('Weight Loss', before, { ...before, weight: 76 }), outcome('Muscle Gain', before, { ...before, weight: 76 }),
+    ].join() === '1/1,0/1,1/1,0/1,0/0,1/1,0/1', 'trainerOutcomes')
     console.assert(footfallByWeekday([visit('a', 1), visit('b', 1), visit('a', 8)], T)[0].average === 0.8, 'footfallByWeekday')
 }

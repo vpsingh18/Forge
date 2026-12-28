@@ -33,7 +33,7 @@ const ROLE_PAGES = {
         { label: 'Push Notifications', keywords: 'broadcast announcements alerts', path: '/owner/notifications', icon: Bell },
         { label: 'Gym Challenges', keywords: 'streak goals badges points rewards', path: '/owner/challenges', icon: Flame },
         { label: 'Data Migration', keywords: 'import csv json bulk upload', path: '/owner/migration', icon: Database },
-        { label: 'System Settings', keywords: 'gym name currency theme tiers logo', path: '/owner/settings', icon: Settings },
+        { label: 'System Settings', keywords: 'gym name theme tiers logo', path: '/owner/settings', icon: Settings },
         { label: 'My Profile', keywords: 'account admin details', path: '/owner/profile', icon: UserCircle },
     ],
     trainer: [
@@ -108,16 +108,17 @@ export default function TopBar() {
 
     const visibleNotifications = useMemo(() => {
         const list = state.notifications || []
-        if (role === 'owner') return list
+        // Personal reminders the owner sent are in Sent History; here they would bury the owner's alerts
+        if (role === 'owner') return list.filter(n => !n.memberId)
         if (role === 'trainer') return list.filter(n => n.audience === 'trainers' || n.audience === 'all')
         if (role === 'member') {
             const isPt = memberData?.membershipType === 'pt'
             const isExpiring = memberData?.expiryDate && daysUntil(memberData.expiryDate) <= EXPIRING_WINDOW_DAYS
-            return list.filter(n =>
+            return list.filter(n => (!n.memberId || n.memberId === memberData?.id) && (
                 n.audience === 'all' ||
                 (n.audience === 'pt' && isPt) ||
                 (n.audience === 'expiring' && isExpiring)
-            )
+            ))
         }
         return list
     }, [state.notifications, role, memberData])

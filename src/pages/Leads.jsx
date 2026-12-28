@@ -3,19 +3,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { CalendarPlus, Download, MessageCircle, Pencil, Phone, Plus, RotateCcw, UserPlus, X } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import { useAuth } from '../context/AuthContext'
-import { formatDate, generateUuid, daysUntil, downloadCsv, parseLocalDate, rankBySearch, todayISO, toISODate } from '../utils/helpers'
+import { addDaysISO, formatDate, generateUuid, daysUntil, downloadCsv, rankBySearch, todayISO, toISODate } from '../utils/helpers'
 import { LEAD_SOURCES, LEAD_STATUSES, LOST_REASONS, MEMBER_GOALS, computeLeadReport, dueFollowUps, isOpenLead, phoneKey, whatsappUrl } from '../utils/leads'
 import Modal from '../components/Modal'
 import StatCard from '../components/StatCard'
 import PageContainer from '../layouts/PageContainer'
 import { PageHeader, Card, DataTable, DateInput, FormField, FormGrid, FormActions, Select, EmptyState } from '../components/ui'
 import './Leads.css'
-
-const inDays = n => {
-    const d = parseLocalDate(todayISO())
-    d.setDate(d.getDate() + n)
-    return toISODate(d)
-}
 
 const OPEN_STATUSES = Object.keys(LEAD_STATUSES).filter(s => s !== 'converted' && s !== 'lost')
 
@@ -92,8 +86,8 @@ export default function Leads() {
         closeModal()
     }
 
-    const openAdd = () => setModal({ type: 'add', form: { name: '', phone: '', source: 'walk_in', status: 'new', nextFollowUp: inDays(1) } })
-    const openContacted = lead => setModal({ type: 'contacted', form: { ...lead, nextFollowUp: inDays(3) } })
+    const openAdd = () => setModal({ type: 'add', form: { name: '', phone: '', source: 'walk_in', status: 'new', nextFollowUp: addDaysISO(todayISO(), 1) } })
+    const openContacted = lead => setModal({ type: 'contacted', form: { ...lead, nextFollowUp: addDaysISO(todayISO(), 3) } })
     const reopen = lead => update(lead, { status: 'contacted', lostReason: null, archivedAt: null, nextFollowUp: today })
     const convert = lead => navigate('/owner/members', { state: { convertLead: lead } })
 

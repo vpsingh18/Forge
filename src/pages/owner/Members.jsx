@@ -4,7 +4,7 @@ import { useApp } from '../../context/AppContext'
 import { useAuth } from '../../context/AuthContext'
 import { provisionMemberAccount, changeAccountEmail } from '../../services/supabaseService'
 import { useEmailInUse } from '../../hooks/useEmailInUse'
-import { ageFromDob, isMinor, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, parseLocalDate, rankBySearch, downloadCsv } from '../../utils/helpers'
+import { addDaysISO, ageFromDob, isMinor, formatDate, daysUntil, getInitials, generateUuid, computeMemberStatus, getMembershipPlansFromSettings, resolveMemberPlan, getMemberPendingAmount, formatCurrency, EXPIRING_WINDOW_DAYS, classifyRenewal, todayISO, toISODate, rankBySearch, downloadCsv } from '../../utils/helpers'
 import { MEMBER_GOALS } from '../../utils/leads'
 import { Plus, Pencil, Trash2, RefreshCw, UserCheck, Star, Users, Copy, Check, Mail, Wallet, Download, ShieldCheck } from 'lucide-react'
 import Modal from '../../components/Modal'
@@ -25,12 +25,6 @@ function freshMember() {
 }
 
 const GENDERS = ['Male', 'Female', 'Others', 'Prefer not to Say']
-
-function addDays(dateStr, days) {
-    const d = parseLocalDate(dateStr)
-    d.setDate(d.getDate() + days)
-    return toISODate(d)
-}
 
 /* ── Percent of plan price → discount amount string, rounded to 2 decimals ── */
 function pctToAmount(price, pct) {
@@ -131,6 +125,11 @@ export default function Members() {
     const availablePlans = getMembershipPlansFromSettings(state.settings)
     const currencySetting = state.settings?.currency
     const selectedPlan = availablePlans.find(p => String(p.id) === String(form.planId)) || resolveMemberPlan(form, state.settings)
+    // Editing keeps the price the member agreed to; joining, renewing or switching plan takes today's price
+    const editing = mode === 'edit' ? state.members.find(m => m.id === form.id) : null
+    const keepsPlan = planId => Boolean(editing) && String(editing.planId || '') === String(planId || '')
+    const priceOf = plan => (keepsPlan(plan?.id) ? editing.planPrice : null) ?? (plan ? Number(plan.price) || 0 : null)
+    const planPrice = priceOf(selectedPlan)
 
     const modalOpen = mode !== null
     const config = mode ? MODAL_CONFIG[mode] : null
@@ -179,10 +178,10 @@ export default function Members() {
         // Expiring: start the day after current expiry for continuity
         // Expired: start from today
         const renewStart = effectiveStatus === 'expiring' && member.expiryDate
-            ? addDays(member.expiryDate, 1)
+            ? addDaysISO(member.expiryDate, 1)
             : today
         const prevPlan = resolveMemberPlan(member, state.settings) || availablePlans[0]
-        const expiry = prevPlan ? addDays(renewStart, prevPlan.duration) : ''
+        const expiry = prevPlan ? addDaysISO(renewStart, prevPlan.duration) : ''
 
         setMode('renew')
         setStep(2)
@@ -275,8 +274,8 @@ export default function Members() {
     }
 
     const selectPlan = (plan) => {
-        const expiry = form.joinDate ? addDays(form.joinDate, plan.duration) : ''
-        const discount = discountMode === 'percent' ? pctToAmount(plan.price, discountPct) : form.discount
+        const expiry = form.joinDate ? addDaysISO(form.joinDate, plan.duration) : ''
+        const discount = discountMode === 'percent' ? pctToAmount(priceOf(plan), discountPct) : form.discount
         const disc = Number(discount) || 0
         setForm(prev => ({
             ...prev,
@@ -303,12 +302,12 @@ export default function Members() {
 
     const handleDiscountPct = (val) => {
         setDiscountPct(val)
-        handleDiscount(pctToAmount(selectedPlan?.price, val))
+        handleDiscount(pctToAmount(planPrice, val))
     }
 
     const handleDiscountMode = (nextMode) => {
         setDiscountMode(nextMode)
-        const price = Number(selectedPlan?.price) || 0
+        const price = planPrice || 0
         if (nextMode === 'percent') {
             setDiscountPct(form.discount !== '' && price > 0 ? String(Math.round((Number(form.discount) / price) * 10000) / 100) : '')
         }
@@ -316,7 +315,7 @@ export default function Members() {
 
     const handleJoinDateChange = (date) => {
         const selectedPlanObj = availablePlans.find(p => String(p.id) === String(form.planId))
-        const nextExpiry = selectedPlanObj ? addDays(date, selectedPlanObj.duration) : form.expiryDate
+        const nextExpiry = selectedPlanObj ? addDaysISO(date, selectedPlanObj.duration) : form.expiryDate
         setForm(prev => ({
             ...prev,
             joinDate: date,
@@ -352,7 +351,6 @@ export default function Members() {
     const dobError = form.dob && form.dob > today ? 'Date of birth cannot be in the future' : ''
     const originalJoinError = form.originalJoinDate && form.originalJoinDate > today ? 'Cannot be in the future' : ''
     const isDobOk = mode !== 'add' || form.dob !== '' // required for new members; older records may lack one
-    const planPrice = selectedPlan ? Number(selectedPlan.price) || 0 : null
     const discountError = discountMode === 'percent'
         ? (discountPct === '' || (Number(discountPct) >= 0 && Number(discountPct) <= 100) ? '' : 'Discount must be between 0% and 100%')
         : (form.discount === '' || (Number(form.discount) >= 0 && (planPrice == null || Number(form.discount) <= planPrice))
@@ -381,6 +379,7 @@ export default function Members() {
             height: Number(form.height) || 0,
             amountPaid: Number(form.amountPaid) || 0,
             discount: Number(form.discount) || 0,
+            planPrice: keepsPlan(form.planId) ? editing.planPrice : planPrice,
             trainerId: form.trainerId || null
         }
 
@@ -390,16 +389,17 @@ export default function Members() {
             if (!canProceedStep1 || !canSavePlan) return
             setProvisioning(true)
             const id = generateUuid()
-            dispatch({
+            const saved = await dispatch({
                 type: 'ADD_MEMBER',
                 payload: { ...payload, id, createdAt: new Date().toISOString() },
                 payment: payload.amountPaid > 0 ? makePayment(id, payload.name, payload.amountPaid, paymentMethod, payload.discount) : undefined,
-            }).then(saved => {
-                // Only once the member is stored: the lead refers to it
-                if (saved && convertLeadId) dispatch({
-                    type: 'UPDATE_LEAD',
-                    payload: { id: convertLeadId, status: 'converted', convertedMemberId: id, convertedAt: new Date().toISOString(), nextFollowUp: '' },
-                })
+            })
+            // Not stored: no login for someone who isn't on the list. The form stays open to try again
+            if (!saved) { setProvisioning(false); return }
+            // Only once the member is stored: the lead refers to it
+            if (convertLeadId) dispatch({
+                type: 'UPDATE_LEAD',
+                payload: { id: convertLeadId, status: 'converted', convertedMemberId: id, convertedAt: new Date().toISOString(), nextFollowUp: '' },
             })
             const gymName = state.settings?.gymName || user?.gymName || 'Forge Fitness Hub'
             const result = await provisionMemberAccount({
@@ -816,7 +816,7 @@ export default function Members() {
                                         <span>Duration</span><strong>{selectedPlan.duration} days</strong>
                                     </div>
                                     <div className="plan-summary-row">
-                                        <span>Price</span><strong>{formatCurrency(selectedPlan.price, currencySetting)}</strong>
+                                        <span>Price</span><strong>{formatCurrency(planPrice, currencySetting)}</strong>
                                     </div>
                                     {Number(form.discount) > 0 && !discountError && (
                                         <div className="plan-summary-row">
@@ -824,7 +824,7 @@ export default function Members() {
                                         </div>
                                     )}
                                     <div className="plan-summary-row" style={{ fontWeight: 800 }}>
-                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, (Number(selectedPlan.price) || 0) - (discountError ? 0 : Number(form.discount) || 0)), currencySetting)}</strong>
+                                        <span style={{ color: 'var(--text-primary)' }}>Final Amount</span><strong style={{ color: 'var(--accent)', fontSize: 'var(--text-base)' }}>{formatCurrency(Math.max(0, planPrice - (discountError ? 0 : Number(form.discount) || 0)), currencySetting)}</strong>
                                     </div>
                                     {form.expiryDate && (
                                         <div className="plan-summary-row">

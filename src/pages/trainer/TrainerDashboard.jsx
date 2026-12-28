@@ -6,7 +6,7 @@ import { useAuth } from '../../context/AuthContext'
 import PageContainer from '../../layouts/PageContainer'
 import { PageHeader, Card, StatGrid, DataTable, Avatar, EmptyState } from '../../components/ui'
 import StatCard from '../../components/StatCard'
-import { generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes, formatTime12, rememberSelfCancelled } from '../../utils/helpers'
+import { addDaysISO, generateUuid, findCurrentTrainer, computeMemberStatus, todayISO, sessionDisplay, timeToMinutes, formatTime12, rememberSelfCancelled } from '../../utils/helpers'
 import { analyzeTrends, mapGoalToEnum } from '../../utils/trendEngine'
 import { memberActivity, trainerReport, usesCheckIns } from '../../utils/reports'
 import SessionBookingModal from './SessionBookingModal'
@@ -15,13 +15,6 @@ import './TrainerDashboard.css'
 
 function nowTime() {
     return new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
-}
-
-// Local YYYY-MM-DD for n days before today
-function isoDaysAgo(n) {
-    const d = new Date()
-    d.setDate(d.getDate() - n)
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 export default function TrainerDashboard() {
@@ -67,9 +60,10 @@ export default function TrainerDashboard() {
     const [sessionModal, setSessionModal] = useState(false)
     const [attendanceModal, setAttendanceModal] = useState(false)
 
-    function handleBookSession(form) {
-        if (!trainerData) return
-        dispatch({
+    // These resolve once the save has worked or failed, so the popups confirm only what was really saved
+    async function handleBookSession(form) {
+        if (!trainerData) return false
+        return dispatch({
             type: 'ADD_SESSION',
             payload: {
                 id: generateUuid(),
@@ -81,40 +75,41 @@ export default function TrainerDashboard() {
         })
     }
 
-    function handleClockIn() {
-        if (!trainerData) return
-        dispatch({
+    async function handleClockIn() {
+        if (!trainerData) return false
+        return dispatch({
             type: 'ADD_TRAINER_ATTENDANCE',
             payload: { id: generateUuid(), trainerId: trainerData.id, date: today, clockIn: nowTime(), clockOut: null }
         })
     }
 
-    function handleClockOut() {
-        if (!trainerData) return
-        dispatch({
+    async function handleClockOut() {
+        if (!trainerData) return false
+        return dispatch({
             type: 'ADD_TRAINER_ATTENDANCE',
             payload: { ...(trainerRecord || {}), trainerId: trainerData.id, date: today, clockOut: nowTime() }
         })
     }
 
-    function handleMarkClientAttendance(member) {
+    async function handleMarkClientAttendance(member) {
         if (!trainerData) return { blocked: 'error' }
         const existing = (state.clientAttendance || []).find(
             r => r.memberId === member.id && r.date === today
         )
         if (existing) return { blocked: 'already', time: existing.time }
         if (computeMemberStatus(member.expiryDate, member.status) === 'expired') return { blocked: 'expired' }
-        dispatch({
+        const ok = await dispatch({
             type: 'ADD_CLIENT_ATTENDANCE',
             payload: {
                 id: generateUuid(), memberId: member.id, memberName: member.name,
                 date: today, time: nowTime(), markedBy: trainerData.id,
             }
         })
+        return ok ? {} : { blocked: 'error' }
     }
 
     // One check-in for a PT session: marks the session Attended and records the client's gym attendance
-    function handleSessionCheckIn(sessionId) {
+    async function handleSessionCheckIn(sessionId) {
         const session = (state.sessions || []).find(s => s.id === sessionId)
         if (!session || session.trainerId !== trainerData?.id) return { blocked: 'notMine' }
         const name = session.clientName
@@ -123,11 +118,12 @@ export default function TrainerDashboard() {
         if (session.status !== 'Confirmed') return { blocked: 'notConfirmed', name, status: session.status }
         const member = state.members.find(m => m.id === session.memberId)
         if (member) {
-            const gym = handleMarkClientAttendance(member)
-            if (gym?.blocked === 'expired') return { blocked: 'expired', name, expiryDate: member.expiryDate }
+            const gym = await handleMarkClientAttendance(member)
+            if (gym.blocked === 'expired') return { blocked: 'expired', name, expiryDate: member.expiryDate }
+            if (gym.blocked === 'error') return { blocked: 'error', name }
         }
-        dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: session.id, status: 'Completed', checkIn: nowTime() } })
-        return { name }
+        const ok = await dispatch({ type: 'UPDATE_SESSION_ATTENDANCE', payload: { id: session.id, status: 'Completed', checkIn: nowTime() } })
+        return ok ? { name } : { blocked: 'error', name }
     }
 
     // PT clients first; sort is stable so existing order holds within each group
@@ -146,15 +142,15 @@ export default function TrainerDashboard() {
         // Real gym check-ins: days visited in the last 30 days; no check-ins ever -> "—"
         const visitDates = new Set((state.clientAttendance || []).filter(r => r.memberId === m.id).map(r => r.date))
         const hasVisits = visitDates.size > 0
-        const daysVisited = [...visitDates].filter(d => d >= isoDaysAgo(29) && d <= today).length
+        const daysVisited = [...visitDates].filter(d => d >= addDaysISO(today, -29) && d <= today).length
         const attendanceRate = hasVisits ? Math.round(daysVisited / 30 * 100) : null
         // At Risk = no visit for 10+ days, as in the owner's reports
-        const status = !hasVisits ? '—' : [...visitDates].some(d => d >= isoDaysAgo(9) && d <= today) ? 'Active' : 'At Risk'
+        const status = !hasVisits ? '—' : [...visitDates].some(d => d >= addDaysISO(today, -9) && d <= today) ? 'Active' : 'At Risk'
         const statusColor = status === 'At Risk' ? 'var(--danger)' : status === 'Active' ? 'var(--success)' : 'var(--text-muted)'
         const colors = ['#3B82F6', '#8B5CF6', '#EC4899', '#22C55E', '#EF4444', '#F59E0B']
         // Needs attention: missing a workout or diet plan, or no progress log in the last 14 days
         const noPlan = !state.workouts.some(x => x.memberId === m.id) || !state.diets.some(x => x.memberId === m.id)
-        const noRecentLog = !logs.some(l => l.date && l.date >= isoDaysAgo(13))
+        const noRecentLog = !logs.some(l => l.date && l.date >= addDaysISO(today, -13))
         return {
             id: m.id || idx,
             name: m.name,
